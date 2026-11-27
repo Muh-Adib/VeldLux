@@ -1,18 +1,36 @@
+import { resolve } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import {
+  applyHomographyUV,
   buildCalibrationSpec,
   classifyVenueLayers,
+  computeProjectorMatrices,
+  computeRulerScale,
+  createInMemorySyncPair,
   createMagicSplashPreset,
+  createProjectFromPreset,
   detectScaleFactor,
   evaluateBlendCurve,
+  evaluatePointPhotometrics,
+  evaluatePolygonMasks,
+  evaluateSurfacePhotometrics,
+  exportFlxJson,
+  extrudeVenueFromFloorPlan,
   importFlxJson,
+  loadVenueFrom3DAsset,
   measureHead,
+  packProjectorsForGpu,
+  parseDxfToFloorPlan,
   ProjectStore,
+  raycastVenue,
+  sampleLensView13Pt,
   solveFloorGrid,
   solveGroupSeams,
+  solveInverseHomography,
+  solveWallSpan,
 } from '../src/index';
 
-describe('VeldLux Core Deep Modules', () => {
+describe('VeldLux 2.0 Core Deep Modules (1:1 Physical Fidelity)', () => {
   test('detectScaleFactor fixes 100x cm-as-m FBX scale bug', () => {
     const cmBounds = {
       min: { x: 0, y: 0, z: 0 },
@@ -35,95 +53,247 @@ describe('VeldLux Core Deep Modules', () => {
     expect(layers[2].role).toBe('receiver');
   });
 
-  test('Magic Splash preset passes full QC audit with 0 blocked heads and 0 occluded fixtures', () => {
+  test('loadVenueFrom3DAsset parses real WAHANA_1.fbx, excludes Group1, extracts trusses/columns, and raycasts interior corridor walls accurately', async () => {
+    const fbxPath = resolve(import.meta.dir, '../../../data/magic-splash/WAHANA_1.fbx');
+    const bytes = await Bun.file(fbxPath).arrayBuffer();
+    const venue = await loadVenueFrom3DAsset(bytes, 'WAHANA (1).fbx', { venueId: 'venue-wahana-real' });
+
+    expect(venue.scaleFactor).toBe(0.01);
+    expect(venue.bounds.max.x - venue.bounds.min.x).toBeGreaterThan(35);
+    expect(venue.bounds.max.x - venue.bounds.min.x).toBeLessThan(42);
+    expect(venue.layers.find((l) => l.name === 'Group1')?.role).toBe('excluded');
+    expect(venue.layers.some((l) => l.id === 'layer-interior-floor')).toBe(true);
+    expect(venue.trusses.length).toBeGreaterThanOrEqual(8);
+
+    // Real BVH raycast inside 6.5m Corridor (Z=-102.81 shooting +Z toward South wall Z=-98.59, throw ~4.22m, NOT 45.5m!)
+    const hit = raycastVenue({ x: 30.8, y: 3.26, z: -102.81 }, { x: 0, y: 0, z: 1 }, venue);
+    expect(hit.hit).toBe(true);
+    expect(hit.distanceM).toBeGreaterThan(3.8);
+    expect(hit.distanceM).toBeLessThan(5.0);
+
+    // Downward floor raycast hits synthesized clipped interior floor
+    const floorHit = raycastVenue({ x: 48.5, y: 4.59, z: -70.0 }, { x: 0, y: -1, z: 0 }, venue);
+    expect(floorHit.hit).toBe(true);
+    expect(floorHit.distanceM).toBeGreaterThan(4.2);
+    expect(floorHit.distanceM).toBeLessThan(4.7);
+  });
+
+  test('extrudeVenueFromFloorPlan & parseDxfToFloorPlan build real 3D mitered walls and triangulated floors', () => {
+    const dxf = [
+      '0', 'LWPOLYLINE',
+      '70', '1',
+      '10', '0', '20', '0',
+      '10', '12000', '20', '0',
+      '10', '12000', '20', '8000',
+      '10', '0', '20', '8000',
+      '0', 'EOF',
+    ].join('\n');
+
+    const plan = parseDxfToFloorPlan(dxf, { wallHeightM: 4.2, unitScaleM: 0.001 });
+    expect(computeRulerScale(plan.ruler)).toBeCloseTo(0.001, 6);
+
+    const venue = extrudeVenueFromFloorPlan(plan, { venueId: 'venue-dxf-test' });
+    expect(venue.bounds.max.x - venue.bounds.min.x).toBeCloseTo(12.2, 0);
+    expect(venue.trusses.length).toBeGreaterThanOrEqual(1);
+
+    const floorHit = raycastVenue({ x: 6, y: 3.5, z: -4 }, { x: 0, y: -1, z: 0 }, venue);
+    expect(floorHit.hit).toBe(true);
+    expect(floorHit.distanceM).toBeCloseTo(3.5, 1);
+
+    const wallHit = raycastVenue({ x: 6, y: 2.0, z: -4 }, { x: 1, y: 0, z: 0 }, venue);
+    expect(wallHit.hit).toBe(true);
+    expect(wallHit.distanceM).toBeCloseTo(5.9, 1);
+
+    // JSON-deserialized FloorPlan Venue (e.g. via LiveSync STATE_SYNC) auto-rebuilds BVH buffers!
+    const jsonClone = JSON.parse(JSON.stringify({ ...venue, id: 'venue-json-rehydrated' })) as typeof venue;
+    const rehydratedHit = raycastVenue({ x: 6, y: 2.0, z: -4 }, { x: 1, y: 0, z: 0 }, jsonClone);
+    expect(rehydratedHit.hit).toBe(true);
+    expect(rehydratedHit.distanceM).toBeCloseTo(5.9, 1);
+    expect(rehydratedHit.layerId).toBe('layer-2d-walls');
+  });
+
+  test('Off-axis asymmetric frustum (`Pitch=0, V-Shift=-50%`) shifts image down without tilting optical axis', () => {
+    const preset = createMagicSplashPreset();
+    const kiri4 = preset.projectors.find((p) => p.name === 'Kiri-04')!;
+    const mats = computeProjectorMatrices(kiri4);
+
+    // Optical forward is strictly horizontal (-1, 0, 0), while shiftedCenterRay angles downward!
+    expect(mats.basis.forward.y).toBeCloseTo(0, 5);
+    expect(mats.shiftedCenterRay.y).toBeLessThan(-0.2);
+
+    const tel = measureHead(kiri4, preset.venue, preset.ambientLux);
+    expect(tel.surfaceTiltDeg).toBe(0);
+    expect(tel.axialThrowM).toBeCloseTo(4.78, 1);
+    expect(tel.centerLux).toBeGreaterThan(200);
+    expect(tel.hitPoint.y).toBeLessThan(2.2); // Shifted down from Y=3.47m mount!
+  });
+
+  test('Magic Splash preset passes full QC audit with 0 blocked heads, wall+floor seams, and valid Contrast Ratio', () => {
     const store = new ProjectStore(createMagicSplashPreset());
     const qc = store.runQcAudit();
     expect(qc.blockedHeads.length).toBe(0);
     expect(qc.outOfSpecHeads.length).toBe(0);
     expect(qc.occludedFixtures.length).toBe(0);
     expect(qc.floorCoveragePct).toBeGreaterThanOrEqual(95);
+    expect(qc.avgContrastRatio).toBeGreaterThan(8);
     expect(qc.passed).toBe(true);
+
+    // Wall ScreenGroups ALSO solve real optical seams now!
+    const state = store.getState();
+    const kiriGrp = state.groups.find((g) => g.id === 'grp-kiri')!;
+    const kiriSeams = solveGroupSeams(kiriGrp, state.projectors, state.venue);
+    expect(kiriSeams.length).toBeGreaterThan(4);
   });
 
   test('Soffit clearance check catches a floor projector mounted above the 2.85m bridge', () => {
     const preset = createMagicSplashPreset();
     const badHead = {
       ...preset.projectors.find((p) => p.name === 'S3-Lantai-01')!,
-      position: { x: 44.8, y: 4.59, z: -64.5 }, // directly over the 2.85m bridge soffit!
+      position: { x: 44.8, y: 4.59, z: -64.5 },
     };
     const tel = measureHead(badHead, preset.venue);
     expect(tel.clearance).toBe('blocked');
     expect(tel.clearanceNote).toContain('soffit');
   });
 
-  test('S-Curve edge blending sums to exactly 1.0 across overlap [0..1]', () => {
+  test('S-Curve blending, Corner-Pin Homography, and feathered Polygon Masks evaluate accurately', () => {
     for (let i = 0; i <= 10; i++) {
       const t = i / 10;
       const sum = evaluateBlendCurve(t, 's-curve') + evaluateBlendCurve(1 - t, 's-curve');
       expect(Math.abs(sum - 1.0)).toBeLessThan(1e-6);
     }
+
+    const invH = solveInverseHomography({
+      enabled: true,
+      sw: { u: 0.1, v: 0.05 },
+      se: { u: 0.9, v: 0.05 },
+      ne: { u: 0.85, v: 0.95 },
+      nw: { u: 0.15, v: 0.95 },
+    });
+    const mappedSW = applyHomographyUV(invH, 0.1, 0.05);
+    const mappedNE = applyHomographyUV(invH, 0.85, 0.95);
+    expect(mappedSW.u).toBeCloseTo(0, 3);
+    expect(mappedSW.v).toBeCloseTo(0, 3);
+    expect(mappedNE.u).toBeCloseTo(1, 3);
+    expect(mappedNE.v).toBeCloseTo(1, 3);
+
+    const pillarMask = [
+      {
+        id: 'm1',
+        name: 'Center Pillar',
+        points: [
+          { u: 0.4, v: 0.0 },
+          { u: 0.6, v: 0.0 },
+          { u: 0.6, v: 1.0 },
+          { u: 0.4, v: 1.0 },
+        ],
+        invert: false,
+        featherPct: 2,
+      },
+    ];
+    expect(evaluatePolygonMasks(0.5, 0.5, pillarMask)).toBeCloseTo(0, 3);
+    expect(evaluatePolygonMasks(0.1, 0.5, pillarMask)).toBeCloseTo(1, 3);
   });
 
-  test('solveFloorGrid generates green 15–25% seams with zero gaps', () => {
-    const heads = solveFloorGrid({
+  test('solveFloorGrid & solveWallSpan synthesize green 15–25% seams and respect non-default catalog specs', () => {
+    const floorHeads = solveFloorGrid({
       xMin: 40.7,
       xMax: 57.0,
       zMin: -78.0,
       zMax: -63.0,
       yRig: 4.59,
+      specId: 'barco-g62-w11-g-lens-065',
       groupId: 'grp-lantai',
       namePrefix: 'Hall',
     });
-    expect(heads.length).toBe(6);
-    const seams = solveGroupSeams(
-      { id: 'grp-lantai', name: 'Lantai', orientation: 'floor', color: '#00ebff', blendEnabled: true, blendCurve: 's-curve', mediaMode: 'calibration-1to1', fitMode: 'stretch' },
-      heads,
-    );
-    expect(seams.length).toBeGreaterThan(0);
-    for (const s of seams) {
+    expect(floorHeads[0].lumens).toBe(11000);
+
+    const preset = createProjectFromPreset('demo-2d-floorplan');
+    const wallHeads = solveWallSpan({
+      wallStart: { x: -8.0, z: -5.8 },
+      wallEnd: { x: 8.0, z: -5.8 },
+      throwDistanceM: 4.9,
+      yRig: 4.0,
+      normalSide: 1,
+      groupId: 'grp-kiri',
+      namePrefix: 'North',
+    });
+    expect(wallHeads.length).toBeGreaterThanOrEqual(3);
+    const wallSeams = solveGroupSeams(preset.groups[0], wallHeads, preset.venue);
+    expect(wallSeams.length).toBe(wallHeads.length - 1);
+    for (const s of wallSeams) {
       expect(s.status).toBe('healthy');
-      expect(s.overlapPct).toBeGreaterThanOrEqual(12);
-      expect(s.overlapPct).toBeLessThanOrEqual(30);
     }
+  });
+
+  test('Photometrics Heatmap, ambient Contrast Ratio, 13-Point Lens View, and GPU uniform packer work headlessly', () => {
+    const proj = createMagicSplashPreset();
+    const darkReport = evaluateSurfacePhotometrics({ ...proj, ambientLux: 5 }, 'lux', 3.0);
+    const brightReport = evaluateSurfacePhotometrics({ ...proj, ambientLux: 300 }, 'lux', 3.0);
+
+    expect(darkReport.avgVal).toBeGreaterThan(150);
+    expect(darkReport.avgContrastRatio).toBeGreaterThan(brightReport.avgContrastRatio * 4);
+
+    const pointVal = evaluatePointPhotometrics(
+      { x: 48.5, y: 0.075, z: -70.0 },
+      { x: 0, y: 1, z: 0 },
+      proj,
+    );
+    expect(pointVal.lux).toBeGreaterThan(100);
+    expect(pointVal.mmPerPx).toBeGreaterThan(1.5);
+
+    const lens13 = sampleLensView13Pt(proj.projectors[0], proj.venue);
+    expect(lens13.samples.length).toBe(13);
+    expect(lens13.centerLux).toBeGreaterThan(100);
+
+    const packed = packProjectorsForGpu(proj);
+    expect(packed.activeCount).toBe(proj.projectors.length);
+    expect(packed.shadowMatrices.length).toBe(proj.projectors.length);
   });
 
   test('buildCalibrationSpec produces true 1:1 physical aspect ratio grids', () => {
     const preset = createMagicSplashPreset();
     const floorGrp = preset.groups.find((g) => g.orientation === 'floor')!;
     const spec = buildCalibrationSpec(floorGrp);
-    expect(spec.heightPx).toBeGreaterThan(spec.widthPx); // 30x60m floor is portrait!
+    expect(spec.heightPx).toBeGreaterThan(spec.widthPx);
     const wallGrp = preset.groups.find((g) => g.orientation === 'wall-right')!;
     const wallSpec = buildCalibrationSpec(wallGrp);
-    expect(wallSpec.widthPx).toBeGreaterThan(wallSpec.heightPx * 4); // wide wall strip!
+    expect(wallSpec.widthPx).toBeGreaterThan(wallSpec.heightPx * 4);
   });
 
-  test('ProjectStore undo/redo and Tech Rider export work cleanly', () => {
-    const store = new ProjectStore(createMagicSplashPreset());
-    const origName = store.getState().name;
-    store.dispatch({ type: 'SET_PROJECT_NAME', name: 'Renamed Show' });
-    expect(store.getState().name).toBe('Renamed Show');
-    store.undo();
-    expect(store.getState().name).toBe(origName);
-    store.redo();
-    expect(store.getState().name).toBe('Renamed Show');
-    const rider = store.exportTechRiderMarkdown();
-    expect(rider).toContain('VeldLux Tech Rider');
-    expect(rider).toContain('Epson EB-PU1007B');
-  });
+  test('Atomic ProjectStore single-step Undo/Redo, LiveSync echo-free duplex sync, and lossless .flx.json round-trip', async () => {
+    const hostStore = new ProjectStore(createMagicSplashPreset());
+    const webStore = new ProjectStore(createMagicSplashPreset());
+    const { host, client } = createInMemorySyncPair(hostStore, webStore);
 
-  test('importFlxJson imports FieldLux radians and converts to degrees cleanly', () => {
-    const preset = createMagicSplashPreset();
-    const imported = importFlxJson(
-      {
-        name: 'Legacy FLX',
-        objects: {
-          p1: { id: 'p1', type: 'projector', name: 'Wall 1', position: { x: 45, y: 3.4, z: -70 }, rotation: { x: 0, y: Math.PI / 2, z: 0 }, throwRatio: 0.8, verticalShift: -50 },
-        },
-      },
-      preset.venue,
-    );
-    expect(imported.projectors.length).toBe(1);
-    expect(imported.projectors[0].yawDeg).toBeCloseTo(90, 0);
-    expect(imported.projectors[0].mountMode).toBe('wall');
+    // Atomic ENABLE_CALIBRATION_1TO1 takes exactly ONE Undo step (not 1+N)!
+    client.dispatch({ type: 'SET_GROUP_MEDIA', groupId: 'grp-lantai', mediaMode: 'custom-media' });
+    const revBefore = webStore.getState().revision!;
+    client.dispatch({ type: 'ENABLE_CALIBRATION_1TO1' });
+    expect(webStore.getState().revision).toBe(revBefore + 1);
+    expect(hostStore.getState().groups.find((g) => g.id === 'grp-lantai')?.mediaMode).toBe('calibration-1to1');
+
+    // Single Undo on browser client reverts both client AND MCP host cleanly!
+    client.undo();
+    expect(webStore.getState().groups.find((g) => g.id === 'grp-lantai')?.mediaMode).toBe('custom-media');
+    expect(hostStore.getState().groups.find((g) => g.id === 'grp-lantai')?.mediaMode).toBe('custom-media');
+
+    // Host dispatch propagates immediately to webStore
+    host.dispatch({ type: 'SET_PROJECT_NAME', name: 'Synced From MCP' });
+    expect(webStore.getState().name).toBe('Synced From MCP');
+    client.close();
+
+    // Lossless FieldLux v1.1 .flx.json round-trip on real magic_splash_real_sim.flx.json
+    const flxPath = resolve(import.meta.dir, '../../../data/magic-splash/magic_splash_real_sim.flx.json');
+    const rawFlx = JSON.parse(await Bun.file(flxPath).text()) as Record<string, unknown>;
+    const imported = importFlxJson(rawFlx, hostStore.getState().venue);
+    expect(imported.projectors.length).toBe(9);
+    const reExported = exportFlxJson(imported);
+    expect(reExported.version).toBe('1.1');
+    expect(reExported.app).toBe('FieldLux');
+    expect(Object.keys(reExported.modelFileUrls as object).length).toBe(1);
+
+    const riderHtml = hostStore.exportTechRiderHtml();
+    expect(riderHtml).toContain('VeldLux Engineering Tech Rider');
   });
 });

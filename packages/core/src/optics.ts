@@ -1,58 +1,241 @@
-import { validateHeadAgainstSpec } from './catalog';
-import { checkClearance, raycastVenueAnalytic } from './geometry';
-import type { ProjectorHead, ThrowTelemetry, Vec3, Venue } from './types';
+import * as THREE from 'three';
+import { getProjectorSpec, hydrateProjectorHead, validateHeadAgainstSpec } from './catalog';
+import { checkClearance, findNearestTruss, raycastVenue } from './geometry';
+import type {
+  LensDistribution13Pt,
+  LensSamplePoint,
+  ProjectorHead,
+  ThrowTelemetry,
+  Vec3,
+  Venue,
+} from './types';
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
 
+export interface ProjectorBasis {
+  right: Vec3;
+  up: Vec3;
+  backward: Vec3; // -forward (OpenGL camera +Z)
+  forward: Vec3; // Optical axis
+}
+
+export interface ProjectorMatrices {
+  basis: ProjectorBasis;
+  viewMatrix: THREE.Matrix4;
+  projMatrix: THREE.Matrix4;
+  viewProjMatrix: THREE.Matrix4;
+  shiftedCenterRay: Vec3;
+  cornerRays: [Vec3, Vec3, Vec3, Vec3]; // SW, SE, NE, NW
+}
+
 /**
- * Computes unit forward vector for a ProjectorHead.
- * Nadir mode locks Pitch = -90° cleanly with ZERO Euler gimbal lock.
+ * Computes gimbal-lock-free orthonormal basis for a ProjectorHead.
+ * - `nadir`: locks optical axis strictly to (0, -1, 0) and rotates cleanly around World-Y by `yawDeg`.
+ * - `wall`: uses YXZ Euler (`yawDeg`, `pitchDeg`, `rollDeg + portrait`).
  */
-export function headForwardVector(head: ProjectorHead): Vec3 {
+export function computeProjectorBasis(head: ProjectorHead): ProjectorBasis {
   if (head.mountMode === 'nadir') {
-    return { x: 0, y: -1, z: 0 };
+    const psi = (head.yawDeg + (head.isPortrait ? 90 : 0)) * DEG2RAD;
+    const c = Math.cos(psi);
+    const s = Math.sin(psi);
+    // Right x Up = (c,0,s) x (s,0,-c) = (0, +1, 0) = backward (-forward)!
+    return {
+      right: { x: c, y: 0, z: s },
+      up: { x: s, y: 0, z: -c },
+      backward: { x: 0, y: 1, z: 0 },
+      forward: { x: 0, y: -1, z: 0 },
+    };
   }
-  const pitch = head.pitchDeg * DEG2RAD;
-  const yaw = head.yawDeg * DEG2RAD;
-  const cp = Math.cos(pitch);
+
+  const rollTotal = (head.rollDeg ?? 0) + (head.isPortrait ? 90 : 0);
+  const euler = new THREE.Euler(
+    head.pitchDeg * DEG2RAD,
+    head.yawDeg * DEG2RAD,
+    rollTotal * DEG2RAD,
+    'YXZ',
+  );
+  const m = new THREE.Matrix4().makeRotationFromEuler(euler);
+  const e = m.elements;
+  const right = { x: e[0], y: e[1], z: e[2] };
+  const up = { x: e[4], y: e[5], z: e[6] };
+  const backward = { x: e[8], y: e[9], z: e[10] };
   return {
-    x: -Math.sin(yaw) * cp,
-    y: Math.sin(pitch),
-    z: -Math.cos(yaw) * cp,
+    right,
+    up,
+    backward,
+    forward: { x: -backward.x, y: -backward.y, z: -backward.z },
   };
 }
 
 /**
- * Computes exact optical radiometry & clearance telemetry for a ProjectorHead.
+ * Computes unit optical-axis forward vector for a ProjectorHead.
  */
-export function measureHead(head: ProjectorHead, venue: Venue): ThrowTelemetry {
-  const dir = headForwardVector(head);
-  const clearanceCheck = checkClearance(head.position, dir, venue, 1.5);
+export function headForwardVector(head: ProjectorHead): Vec3 {
+  return computeProjectorBasis(head).forward;
+}
+
+/**
+ * Computes exact world-space unit ray direction for normalized raster coordinate (u, v) in [0..1]^2,
+ * accounting for off-axis lens shift (`hShiftPct`, `vShiftPct`) WITHOUT tilting the optical axis!
+ * (u=0 left, u=1 right, v=0 bottom, v=1 top).
+ */
+export function projectorRasterRay(head: ProjectorHead, u: number, v: number): Vec3 {
+  const basis = computeProjectorBasis(head);
+  const tr = Math.max(0.15, head.throwRatio);
+  const aspect = Math.max(0.25, head.resX / Math.max(1, head.resY));
+  const sh = (head.hShiftPct ?? 0) / 100;
+  const sv = (head.vShiftPct ?? 0) / 100;
+
+  const cx = ((2 * u - 1) + 2 * sh) / (2 * tr);
+  const cy = ((2 * v - 1) + 2 * sv) / (2 * tr * aspect);
+  const cz = -1.0;
+
+  const wx = cx * basis.right.x + cy * basis.up.x + cz * basis.backward.x;
+  const wy = cx * basis.right.y + cy * basis.up.y + cz * basis.backward.y;
+  const wz = cx * basis.right.z + cy * basis.up.z + cz * basis.backward.z;
+  const len = Math.hypot(wx, wy, wz) || 1;
+  return { x: wx / len, y: wy / len, z: wz / len };
+}
+
+/**
+ * Computes full off-axis asymmetric frustum matrices (`viewMatrix`, `projMatrix`, `viewProjMatrix`)
+ * matching `THREE.Matrix4.makePerspective(l, r, t, b, near, far)`.
+ */
+export function computeProjectorMatrices(
+  head: ProjectorHead,
+  near = 0.2,
+  far = 90,
+): ProjectorMatrices {
+  const basis = computeProjectorBasis(head);
+  const worldMat = new THREE.Matrix4().set(
+    basis.right.x, basis.up.x, basis.backward.x, head.position.x,
+    basis.right.y, basis.up.y, basis.backward.y, head.position.y,
+    basis.right.z, basis.up.z, basis.backward.z, head.position.z,
+    0, 0, 0, 1,
+  );
+  const viewMatrix = worldMat.clone().invert();
+
+  const tr = Math.max(0.15, head.throwRatio);
+  const aspect = Math.max(0.25, head.resX / Math.max(1, head.resY));
+  const sh = (head.hShiftPct ?? 0) / 100;
+  const sv = (head.vShiftPct ?? 0) / 100;
+
+  const w0 = near / (2 * tr);
+  const h0 = near / (2 * tr * aspect);
+  const left = w0 * (-1 + 2 * sh);
+  const right = w0 * (1 + 2 * sh);
+  const bottom = h0 * (-1 + 2 * sv);
+  const top = h0 * (1 + 2 * sv);
+
+  const projMatrix = new THREE.Matrix4().makePerspective(left, right, top, bottom, near, far);
+  const viewProjMatrix = new THREE.Matrix4().multiplyMatrices(projMatrix, viewMatrix);
+
+  return {
+    basis,
+    viewMatrix,
+    projMatrix,
+    viewProjMatrix,
+    shiftedCenterRay: projectorRasterRay(head, 0.5, 0.5),
+    cornerRays: [
+      projectorRasterRay(head, 0, 0),
+      projectorRasterRay(head, 1, 0),
+      projectorRasterRay(head, 1, 1),
+      projectorRasterRay(head, 0, 1),
+    ],
+  };
+}
+
+/**
+ * Computes exact optical radiometry, off-axis shifted center hit, corner on-face status,
+ * and soffit/spec clearance telemetry for a ProjectorHead against the Venue BVH.
+ */
+export function measureHead(
+  head: ProjectorHead,
+  venue: Venue,
+  ambientLux = 0,
+): ThrowTelemetry {
+  const basis = computeProjectorBasis(head);
+  const shiftedRay = projectorRasterRay(head, 0.5, 0.5);
+  const clearanceCheck = checkClearance(head.position, basis.forward, venue, 1.5);
   const specCheck = validateHeadAgainstSpec(
     head.specId,
     head.throwRatio,
     head.vShiftPct,
     head.hShiftPct,
   );
-  const hit = raycastVenueAnalytic(head.position, dir, venue);
 
-  const axialThrowM = hit.distanceM;
-  const beamWidthM = axialThrowM / Math.max(0.1, head.throwRatio);
-  const aspect = head.resX / Math.max(1, head.resY);
+  // Raycast along shifted center ray first; if extreme V-shift (-50%) grazes floor edge,
+  // also measure axial depth along optical forward axis onto the target plane.
+  const shiftedHit = raycastVenue(head.position, shiftedRay, venue);
+  const axialHit = raycastVenue(head.position, basis.forward, venue);
+
+  const useHit = shiftedHit.hit ? shiftedHit : axialHit;
+  const dx = useHit.hitPoint.x - head.position.x;
+  const dy = useHit.hitPoint.y - head.position.y;
+  const dz = useHit.hitPoint.z - head.position.z;
+
+  // Axial perpendicular depth along optical axis f: z_axial = (hit - pos) . f
+  const rawAxial = dx * basis.forward.x + dy * basis.forward.y + dz * basis.forward.z;
+  const axialThrowM = Math.max(0.2, rawAxial > 0.2 ? rawAxial : axialHit.distanceM);
+  const shiftedDistanceM = useHit.distanceM;
+
+  const tr = Math.max(0.15, head.throwRatio);
+  const aspect = Math.max(0.25, head.resX / Math.max(1, head.resY));
+  const beamWidthM = axialThrowM / tr;
   const beamHeightM = beamWidthM / aspect;
   const areaM2 = Math.max(0.01, beamWidthM * beamHeightM);
 
-  // Dot product between incoming ray (-dir) and surface normal
-  const cosTheta = Math.max(
+  // Surface Tilt = angle between optical axis (-forward) and surface normal!
+  // With Pitch=0° and V-Shift=-50% on a vertical wall, forward is perpendicular -> Surface Tilt = 0°!
+  const cosOptical = Math.max(
     0,
-    Math.min(1, -dir.x * hit.hitNormal.x - dir.y * hit.hitNormal.y - dir.z * hit.hitNormal.z),
+    Math.min(
+      1,
+      Math.abs(
+        -basis.forward.x * useHit.hitNormal.x -
+          basis.forward.y * useHit.hitNormal.y -
+          basis.forward.z * useHit.hitNormal.z,
+      ),
+    ),
   );
-  const surfaceTiltDeg = Math.round(Math.acos(cosTheta) * RAD2DEG * 10) / 10;
+  const surfaceTiltDeg = Math.round(Math.acos(cosOptical) * RAD2DEG * 10) / 10;
 
-  const centerLux = Math.round((head.lumens / areaM2) * cosTheta);
-  const centerNit = Math.round(((centerLux * venue.reflectance) / Math.PI) * 10) / 10;
-  const pixelDensityMmPerPx = Math.round(((beamWidthM * 1000) / head.resX) * 100) / 100;
+  // Incidence cosine of actual shifted ray at hit point for radiometry
+  const cosIncidence = Math.max(
+    0.05,
+    Math.min(
+      1,
+      -shiftedRay.x * useHit.hitNormal.x -
+        shiftedRay.y * useHit.hitNormal.y -
+        shiftedRay.z * useHit.hitNormal.z,
+    ),
+  );
+
+  const effLumens =
+    head.lumens *
+    ((head.brightnessFactorPct ?? 100) / 100) *
+    Math.max(1, head.stackCount ?? 1);
+
+  const centerLux = Math.round((effLumens / areaM2) * cosIncidence);
+  const gain = venue.screenGain ?? 1.0;
+  const centerNit = Math.round(((centerLux * venue.reflectance * gain) / Math.PI) * 10) / 10;
+  const contrastRatio =
+    Math.round((1 + (centerLux * gain) / Math.max(0.5, ambientLux)) * 10) / 10;
+  const pixelDensityMmPerPx = Math.round(((beamWidthM * 1000) / Math.max(1, head.resX)) * 100) / 100;
+
+  // Check 4 inset corners (0.04, 0.96) for off-face misses
+  let offFaceCorners = 0;
+  for (const [cu, cv] of [
+    [0.04, 0.08],
+    [0.96, 0.08],
+    [0.96, 0.92],
+    [0.04, 0.92],
+  ]) {
+    const cr = projectorRasterRay(head, cu, cv);
+    const ch = raycastVenue(head.position, cr, venue);
+    if (!ch.hit || ch.distanceM > 60) offFaceCorners++;
+  }
 
   let clearance: ThrowTelemetry['clearance'] = 'ok';
   let clearanceNote: string | undefined;
@@ -67,47 +250,170 @@ export function measureHead(head: ProjectorHead, venue: Venue): ThrowTelemetry {
   return {
     headId: head.id,
     axialThrowM: Math.round(axialThrowM * 1000) / 1000,
+    shiftedDistanceM: Math.round(shiftedDistanceM * 1000) / 1000,
     beamWidthM: Math.round(beamWidthM * 1000) / 1000,
     beamHeightM: Math.round(beamHeightM * 1000) / 1000,
     centerLux,
     centerNit,
+    contrastRatio,
     pixelDensityMmPerPx,
     surfaceTiltDeg,
+    offFaceCorners,
     clearance,
     clearanceNote,
-    hitPoint: hit.hitPoint,
-    hitNormal: hit.hitNormal,
+    hitPoint: useHit.hitPoint,
+    hitNormal: useHit.hitNormal,
+    hitLayerId: useHit.layerId,
   };
 }
 
 /**
- * Computes axis-aligned floor footprint (XZ rectangle) for a nadir floor projector.
+ * Samples the 13-point ANSI + Extreme-Corner optical distribution (`Lens View`)
+ * from a ProjectorHead's perspective.
+ */
+export function sampleLensView13Pt(
+  head: ProjectorHead,
+  venue: Venue,
+): LensDistribution13Pt {
+  const basis = computeProjectorBasis(head);
+  const tr = Math.max(0.15, head.throwRatio);
+  const aspect = Math.max(0.25, head.resX / Math.max(1, head.resY));
+  const effLumens =
+    head.lumens *
+    ((head.brightnessFactorPct ?? 100) / 100) *
+    Math.max(1, head.stackCount ?? 1);
+  const gain = venue.screenGain ?? 1.0;
+
+  const gridSpec: Array<[string, string, number, number]> = [
+    ['tl', 'TL', 0.1, 0.9],
+    ['tc', 'TC', 0.5, 0.9],
+    ['tr', 'TR', 0.9, 0.9],
+    ['ml', 'ML', 0.1, 0.5],
+    ['c', 'C', 0.5, 0.5],
+    ['mr', 'MR', 0.9, 0.5],
+    ['bl', 'BL', 0.1, 0.1],
+    ['bc', 'BC', 0.5, 0.1],
+    ['br', 'BR', 0.9, 0.1],
+    ['ext-nw', 'NW', 0.02, 0.98],
+    ['ext-ne', 'NE', 0.98, 0.98],
+    ['ext-se', 'SE', 0.98, 0.04],
+    ['ext-sw', 'SW', 0.02, 0.04],
+  ];
+
+  const samples: LensSamplePoint[] = [];
+  let offFaceCount = 0;
+
+  for (const [id, label, u, v] of gridSpec) {
+    const dir = projectorRasterRay(head, u, v);
+    const hit = raycastVenue(head.position, dir, venue);
+    const onFace = hit.hit && hit.distanceM < 55;
+    if (!onFace) offFaceCount++;
+
+    const r = Math.max(0.2, hit.distanceM);
+    const zAxial = Math.max(
+      0.2,
+      (hit.hitPoint.x - head.position.x) * basis.forward.x +
+        (hit.hitPoint.y - head.position.y) * basis.forward.y +
+        (hit.hitPoint.z - head.position.z) * basis.forward.z,
+    );
+    const cosInc = Math.max(
+      0,
+      -dir.x * hit.hitNormal.x - dir.y * hit.hitNormal.y - dir.z * hit.hitNormal.z,
+    );
+
+    // Exact flux-conserving rectilinear Jacobian:
+    // E = Phi * TR^2 * AR * (r * cos(theta_inc) / z_axial^3)
+    const lux = onFace
+      ? Math.round(effLumens * tr * tr * aspect * ((r * cosInc) / (zAxial * zAxial * zAxial)))
+      : 0;
+    const nit = Math.round(((lux * venue.reflectance * gain) / Math.PI) * 10) / 10;
+    const mmPerPx = Math.round(
+      ((1000 * r) / (tr * Math.max(1, head.resX) * Math.max(0.15, cosInc))) * 100,
+    ) / 100;
+
+    samples.push({
+      id,
+      label,
+      u,
+      v,
+      onFace,
+      distanceM: Math.round(r * 100) / 100,
+      lux,
+      nit,
+      mmPerPx,
+      hitPoint: hit.hitPoint,
+    });
+  }
+
+  const ansi9 = samples.slice(0, 9);
+  const luxVals = ansi9.map((s) => s.lux);
+  const centerLux = samples[4].lux;
+  const averageLux = Math.round(luxVals.reduce((a, b) => a + b, 0) / luxVals.length);
+  const minLux = Math.min(...luxVals);
+  const maxLux = Math.max(...luxVals);
+  const uniformity = averageLux > 0 ? Math.round((minLux / averageLux) * 100) / 100 : 0;
+
+  return {
+    headId: head.id,
+    headName: head.name,
+    centerLux,
+    averageLux,
+    minLux,
+    maxLux,
+    uniformity,
+    offFaceCount,
+    samples,
+  };
+}
+
+/**
+ * Computes floor footprint (XZ rectangle) for a nadir floor projector,
+ * respecting `hShiftPct` and `vShiftPct` offsets!
  */
 export function floorFootprintXZ(
   head: ProjectorHead,
   floorY = 0.075,
 ): { minX: number; maxX: number; minZ: number; maxZ: number; widthM: number; heightM: number } {
+  const basis = computeProjectorBasis(head);
   const d = Math.max(0.1, head.position.y - floorY);
-  const w = d / Math.max(0.1, head.throwRatio);
-  const h = w * (head.resY / Math.max(1, head.resX));
-  // Heading 0°/180°: long side (W) along X, short side (H) along Z
-  // Heading 90°/270°: long side (W) along Z, short side (H) along X
-  const rot90 = Math.abs(Math.sin(head.yawDeg * DEG2RAD)) > 0.7;
-  const spanX = rot90 ? h : w;
-  const spanZ = rot90 ? w : h;
+  const tr = Math.max(0.15, head.throwRatio);
+  const aspect = Math.max(0.25, head.resX / Math.max(1, head.resY));
+  const w = d / tr;
+  const h = w / aspect;
+
+  const sh = (head.hShiftPct ?? 0) / 100;
+  const sv = (head.vShiftPct ?? 0) / 100;
+  const cx = head.position.x + basis.right.x * (w * sh) + basis.up.x * (h * sv);
+  const cz = head.position.z + basis.right.z * (w * sh) + basis.up.z * (h * sv);
+
+  const spanX = Math.abs(basis.right.x) * w + Math.abs(basis.up.x) * h;
+  const spanZ = Math.abs(basis.right.z) * w + Math.abs(basis.up.z) * h;
+
   return {
-    minX: head.position.x - spanX / 2,
-    maxX: head.position.x + spanX / 2,
-    minZ: head.position.z - spanZ / 2,
-    maxZ: head.position.z + spanZ / 2,
+    minX: cx - spanX / 2,
+    maxX: cx + spanX / 2,
+    minZ: cz - spanZ / 2,
+    maxZ: cz + spanZ / 2,
     widthM: spanX,
     heightM: spanZ,
   };
 }
 
 /**
+ * Snaps a ProjectorHead directly underneath the nearest overhead RiggingTruss.
+ */
+export function snapHeadToNearestTruss(head: ProjectorHead, venue: Venue): ProjectorHead {
+  const truss = findNearestTruss(head.position, venue.trusses);
+  if (!truss) return head;
+  const pos = { ...head.position, y: truss.yRig };
+  if (truss.axis === 'x') pos.z = truss.position.z;
+  else pos.x = truss.position.x;
+  return { ...head, position: pos };
+}
+
+/**
  * Auto-solves a clean, gap-free nadir floor array for a rectangular floor zone
- * with guaranteed 18–24% overlap (green seam zone).
+ * with guaranteed 18–24% overlap (green seam zone) and true catalog hydration.
  */
 export function solveFloorGrid(params: {
   xMin: number;
@@ -123,23 +429,24 @@ export function solveFloorGrid(params: {
   specId?: string;
   namePrefix: string;
 }): ProjectorHead[] {
+  const spec = getProjectorSpec(params.specId ?? 'epson-eb-pu1007b-elplu03s');
   const floorY = params.floorY ?? 0.075;
-  const tr = params.throwRatio ?? 0.48;
+  const tr = params.throwRatio ?? spec.throwRatioMin;
   const overlap = (params.targetOverlapPct ?? 20) / 100;
   const heading = params.headingDeg ?? 0;
   const d = Math.max(0.5, params.yRig - floorY);
   const wLong = d / tr;
-  const hShort = wLong * (1200 / 1920);
+  const hShort = wLong * (spec.resY / Math.max(1, spec.resX));
   const tileX = heading === 90 ? hShort : wLong;
   const tileZ = heading === 90 ? wLong : hShort;
 
-  const spanX = params.xMax - params.xMin;
-  const spanZ = params.zMax - params.zMin;
+  const spanX = Math.max(0.5, params.xMax - params.xMin);
+  const spanZ = Math.max(0.5, params.zMax - params.zMin);
   const stepX = tileX * (1 - overlap);
   const stepZ = tileZ * (1 - overlap);
 
-  const cols = Math.max(1, Math.ceil((spanX - tileX) / stepX) + 1);
-  const rows = Math.max(1, Math.ceil((spanZ - tileZ) / stepZ) + 1);
+  const cols = spanX <= tileX ? 1 : Math.max(1, Math.ceil((spanX - tileX) / stepX) + 1);
+  const rows = spanZ <= tileZ ? 1 : Math.max(1, Math.ceil((spanZ - tileZ) / stepZ) + 1);
 
   const heads: ProjectorHead[] = [];
   let idx = 1;
@@ -153,32 +460,104 @@ export function solveFloorGrid(params: {
         cols === 1
           ? (params.xMin + params.xMax) / 2
           : params.xMin + tileX / 2 + (c * (spanX - tileX)) / Math.max(1, cols - 1);
-      heads.push({
-        id: `${params.namePrefix.toLowerCase()}-${idx}`,
-        name: `${params.namePrefix}-${String(idx).padStart(2, '0')}`,
-        specId: params.specId ?? 'epson-eb-pu1007b-elplu03s',
-        groupId: params.groupId,
-        power: true,
-        beamPreview: true,
-        position: {
-          x: Math.round(x * 100) / 100,
-          y: params.yRig,
-          z: Math.round(z * 100) / 100,
-        },
-        mountMode: 'nadir',
-        pitchDeg: -90,
-        yawDeg: heading,
-        rollDeg: 0,
-        throwRatio: tr,
-        vShiftPct: 0,
-        hShiftPct: 0,
-        lumens: 7000,
-        resX: 1920,
-        resY: 1200,
-        masks: [],
-      });
+      heads.push(
+        hydrateProjectorHead({
+          id: `${params.namePrefix.toLowerCase()}-${idx}`,
+          name: `${params.namePrefix}-${String(idx).padStart(2, '0')}`,
+          specId: spec.id,
+          groupId: params.groupId,
+          position: {
+            x: Math.round(x * 100) / 100,
+            y: params.yRig,
+            z: Math.round(z * 100) / 100,
+          },
+          mountMode: 'nadir',
+          pitchDeg: -90,
+          yawDeg: heading,
+          throwRatio: tr,
+          vShiftPct: 0,
+          hShiftPct: 0,
+        }),
+      );
       idx++;
     }
   }
+  return heads;
+}
+
+/**
+ * Auto-solves a cross-room zero-keystone (`Pitch = 0°, V-Shift = -50%`) wall projector array
+ * along any arbitrary 2D wall segment `(startX, startZ) -> (endX, endZ)` with 15–22% green seams!
+ */
+export function solveWallSpan(params: {
+  wallStart: { x: number; z: number };
+  wallEnd: { x: number; z: number };
+  throwDistanceM: number;
+  yRig: number;
+  normalSide?: 1 | -1; // +1 left-hand inward normal, -1 right-hand inward normal
+  specId?: string;
+  throwRatio?: number;
+  vShiftPct?: number;
+  targetOverlapPct?: number;
+  groupId: string;
+  namePrefix: string;
+}): ProjectorHead[] {
+  const spec = getProjectorSpec(params.specId ?? 'epson-eb-l630su');
+  const tr = params.throwRatio ?? spec.throwRatioMin;
+  const vShiftPct = params.vShiftPct ?? -50;
+  const overlap = (params.targetOverlapPct ?? 18) / 100;
+  const side = params.normalSide ?? 1;
+
+  const dx = params.wallEnd.x - params.wallStart.x;
+  const dz = params.wallEnd.z - params.wallStart.z;
+  const wallLen = Math.max(0.5, Math.hypot(dx, dz));
+  const tx = dx / wallLen;
+  const tz = dz / wallLen;
+
+  // Inward normal pointing from wall into the room where projectors hang
+  const nx = -tz * side;
+  const nz = tx * side;
+
+  // Projector forward points opposite to inward normal (from room -> wall): (-nx, 0, -nz)
+  // Since forward = (-sin(yaw), 0, -cos(yaw)), yaw = atan2(nx, nz)!
+  const yawDeg = Math.round(Math.atan2(nx, nz) * RAD2DEG * 10) / 10;
+
+  const d = Math.max(1.5, params.throwDistanceM);
+  const wBeam = d / tr;
+  const step = wBeam * (1 - overlap);
+  const count = wallLen <= wBeam ? 1 : Math.max(1, Math.ceil((wallLen - wBeam) / step) + 1);
+
+  const heads: ProjectorHead[] = [];
+  for (let i = 0; i < count; i++) {
+    const s =
+      count === 1
+        ? wallLen / 2
+        : wBeam / 2 + (i * (wallLen - wBeam)) / Math.max(1, count - 1);
+    const wx = params.wallStart.x + tx * s;
+    const wz = params.wallStart.z + tz * s;
+    const px = wx + nx * d;
+    const pz = wz + nz * d;
+
+    heads.push(
+      hydrateProjectorHead({
+        id: `${params.namePrefix.toLowerCase()}-${i + 1}`,
+        name: `${params.namePrefix}-${String(i + 1).padStart(2, '0')}`,
+        specId: spec.id,
+        groupId: params.groupId,
+        position: {
+          x: Math.round(px * 100) / 100,
+          y: params.yRig,
+          z: Math.round(pz * 100) / 100,
+        },
+        mountMode: 'wall',
+        pitchDeg: 0,
+        yawDeg,
+        throwRatio: tr,
+        vShiftPct,
+        hShiftPct: 0,
+      }),
+    );
+  }
+
   return heads;
 }

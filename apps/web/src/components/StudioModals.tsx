@@ -1,0 +1,960 @@
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, Eye, Flame, Grid, Plus, Ruler, ShieldAlert, X } from 'lucide-react';
+import {
+  computeRulerScale,
+  parseDxfToFloorPlan,
+  PROJECTOR_CATALOG,
+  sampleLensView13Pt,
+  solveFloorGrid,
+  solveWallSpan,
+  type EnvironmentPatch,
+  type FloorPlanSpec,
+  type HeatmapMode,
+  type HeatmapScale,
+  type ProjectorHead,
+  type QcAuditReport,
+  type Vec2,
+  type VeldLuxProject,
+} from '@veldlux/core';
+
+function useEscapeClose(onClose: () => void) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+}
+
+/* ============================================================================
+ * 1. Floating Heatmap Control Panel
+ * ========================================================================== */
+export const HeatmapOverlayPanel: React.FC<{
+  project: VeldLuxProject;
+  onPatchEnvironment: (patch: EnvironmentPatch) => void;
+  onClose: () => void;
+}> = ({ project, onPatchEnvironment, onClose }) => {
+  const mode = project.heatmapMode ?? 'off';
+  const scale = project.heatmapScale ?? 'absolute';
+
+  return (
+    <div
+      role="region"
+      aria-label="Photometric Heatmap controls"
+      className="pointer-events-auto absolute right-3 top-14 z-20 w-72 rounded-lg border border-slate-700 bg-[#0d121b]/95 p-3 text-xs shadow-2xl backdrop-blur"
+    >
+      <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+        <span className="flex items-center gap-1.5 font-semibold text-white">
+          <Flame className="h-3.5 w-3.5 text-amber-400" />
+          Photometric Heatmap
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close Heatmap panel"
+          className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      <div className="mt-2.5 space-y-2.5">
+        <div>
+          <span className="text-[11px] text-slate-400">Radiometric Metric</span>
+          <div className="mt-1 grid grid-cols-2 gap-1">
+            {(
+              [
+                ['off', 'Optical Sim'],
+                ['lux', 'Surface Lux (lx)'],
+                ['nit', 'Luminance (nit)'],
+                ['mm-per-px', 'Pitch (mm/px)'],
+                ['contrast-ratio', 'Contrast (CR)'],
+              ] as Array<[HeatmapMode, string]>
+            ).map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => onPatchEnvironment({ heatmapMode: m })}
+                className={`rounded px-2 py-1.5 text-left text-[11px] font-medium transition ${
+                  mode === m
+                    ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40'
+                    : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <span className="text-[11px] text-slate-400">Scale Mode</span>
+          <div className="mt-1 grid grid-cols-3 gap-1">
+            {(
+              [
+                ['absolute', 'Absolute'],
+                ['normalized', 'Norm'],
+                ['deviation', 'Deviation'],
+              ] as Array<[HeatmapScale, string]>
+            ).map(([sc, label]) => (
+              <button
+                key={sc}
+                type="button"
+                onClick={() => onPatchEnvironment({ heatmapScale: sc })}
+                className={`rounded px-2 py-1 font-medium ${
+                  scale === sc
+                    ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/40'
+                    : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block">
+            <span className="text-[10px] text-slate-400">Max Lux</span>
+            <input
+              type="number"
+              min={20}
+              max={5000}
+              step={25}
+              value={project.heatmapMaxLux ?? 380}
+              onChange={(e) => onPatchEnvironment({ heatmapMaxLux: Number(e.target.value) })}
+              className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+            />
+          </label>
+          <label className="block">
+            <span className="text-[10px] text-slate-400">Target Lux</span>
+            <input
+              type="number"
+              min={20}
+              max={2000}
+              step={10}
+              value={project.heatmapTargetLux ?? 220}
+              onChange={(e) => onPatchEnvironment({ heatmapTargetLux: Number(e.target.value) })}
+              className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+            />
+          </label>
+        </div>
+
+        {/* False-color legend */}
+        <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+          <div
+            className="h-2.5 w-full rounded"
+            style={{
+              background:
+                'linear-gradient(90deg, #1d107a 0%, #08b9e8 25%, #3feb64 50%, #fcd125 75%, #ef2a25 100%)',
+            }}
+          />
+          <div className="mt-1 flex justify-between font-mono text-[10px] text-slate-400">
+            <span>0</span>
+            <span>{Math.round((project.heatmapMaxLux ?? 380) * 0.5)}</span>
+            <span>{project.heatmapMaxLux ?? 380}+</span>
+          </div>
+        </div>
+
+        <label className="flex cursor-pointer items-center justify-between pt-0.5 text-slate-200">
+          <span>Show 3D Numeric Probes</span>
+          <input
+            type="checkbox"
+            checked={Boolean(project.showHeatmapValues)}
+            onChange={(e) => onPatchEnvironment({ showHeatmapValues: e.target.checked })}
+            className="accent-cyan-400"
+          />
+        </label>
+      </div>
+    </div>
+  );
+};
+
+/* ============================================================================
+ * 2. 13-Point Lens View Distribution Modal
+ * ========================================================================== */
+export const LensViewModal: React.FC<{
+  head: ProjectorHead;
+  project: VeldLuxProject;
+  onClose: () => void;
+}> = ({ head, project, onClose }) => {
+  useEscapeClose(onClose);
+  const dist = sampleLensView13Pt(head, project.venue);
+  const ansi9 = dist.samples.slice(0, 9);
+  const corners4 = dist.samples.slice(9);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`13-Point Lens View for ${head.name}`}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+    >
+      <div className="w-full max-w-xl rounded-xl border border-slate-700 bg-[#0d121b] p-4 text-xs shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+              <Eye className="h-4 w-4 text-cyan-400" />
+              Lens View · 13-Point Distribution — {head.name}
+            </h2>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              TR {head.throwRatio.toFixed(2)} · V-Shift {head.vShiftPct}% · H-Shift {head.hShiftPct}% ·{' '}
+              {head.resX}×{head.resY}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Lens View"
+            className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Summary KPIs */}
+        <div className="mt-3 grid grid-cols-4 gap-2">
+          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+            <div className="text-[10px] uppercase text-slate-400">Center (C)</div>
+            <div className="font-mono text-sm font-semibold text-amber-300">{dist.centerLux} lx</div>
+          </div>
+          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+            <div className="text-[10px] uppercase text-slate-400">ANSI 9 Avg</div>
+            <div className="font-mono text-sm font-semibold text-white">{dist.averageLux} lx</div>
+          </div>
+          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+            <div className="text-[10px] uppercase text-slate-400">Uniformity (U)</div>
+            <div className="font-mono text-sm font-semibold text-cyan-300">
+              {Math.round(dist.uniformity * 100)}%
+            </div>
+          </div>
+          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+            <div className="text-[10px] uppercase text-slate-400">Off-Face Rays</div>
+            <div
+              className={`font-mono text-sm font-semibold ${
+                dist.offFaceCount === 0 ? 'text-emerald-300' : 'text-rose-400'
+              }`}
+            >
+              {dist.offFaceCount} / 13
+            </div>
+          </div>
+        </div>
+
+        {/* Optical Raster Reticle */}
+        <div className="relative mt-3 aspect-[16/10] w-full rounded-lg border-2 border-cyan-500/40 bg-[#070b11] p-4">
+          <div className="grid h-full w-full grid-cols-3 grid-rows-3 gap-2">
+            {ansi9.map((s) => (
+              <div
+                key={s.id}
+                className={`flex flex-col items-center justify-center rounded border p-1.5 ${
+                  s.onFace
+                    ? 'border-slate-700/80 bg-slate-900/80 text-slate-100'
+                    : 'border-rose-500/60 bg-rose-950/40 text-rose-200'
+                }`}
+              >
+                <span className="font-mono text-[10px] font-bold text-cyan-300">{s.label}</span>
+                <span className="font-mono text-sm font-semibold">{s.lux} lx</span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  {s.nit} nit · {s.mmPerPx} mm/px
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {/* 4 Extreme Corner Badges */}
+          {corners4.map((c) => {
+            const posCls =
+              c.label === 'NW'
+                ? 'left-1.5 top-1.5'
+                : c.label === 'NE'
+                  ? 'right-1.5 top-1.5'
+                  : c.label === 'SE'
+                    ? 'bottom-1.5 right-1.5'
+                    : 'bottom-1.5 left-1.5';
+            return (
+              <div
+                key={c.id}
+                className={`absolute ${posCls} rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                  c.onFace
+                    ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                    : 'bg-rose-500/25 text-rose-200 ring-1 ring-rose-500/50'
+                }`}
+              >
+                {c.label}: {c.onFace ? `${c.lux}lx` : 'OFF-FACE'}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ============================================================================
+ * 3. 2D Floor Plan Calibration & 3D Wall Extrusion Studio Modal
+ * ========================================================================== */
+export const FloorPlanStudioModal: React.FC<{
+  initialPlan?: FloorPlanSpec;
+  onExtrude: (spec: FloorPlanSpec, venueName: string) => void;
+  onClose: () => void;
+}> = ({ initialPlan, onExtrude, onClose }) => {
+  useEscapeClose(onClose);
+
+  const [venueName, setVenueName] = useState('Custom Extruded 2D Venue');
+  const [bgImageUrl, setBgImageUrl] = useState<string | undefined>(initialPlan?.imageUrl);
+  const [rulerP1, setRulerP1] = useState<Vec2>(initialPlan?.ruler.p1 ?? { u: 100, v: 460 });
+  const [rulerP2, setRulerP2] = useState<Vec2>(initialPlan?.ruler.p2 ?? { u: 500, v: 460 });
+  const [realDistanceM, setRealDistanceM] = useState<number>(initialPlan?.ruler.realDistanceM ?? 16.0);
+  const [wallHeightM, setWallHeightM] = useState<number>(4.2);
+  const [wallThicknessM, setWallThicknessM] = useState<number>(0.22);
+  const [tool, setTool] = useState<'trace-room' | 'ruler-p1' | 'ruler-p2' | 'add-pillar'>('trace-room');
+  const [polyPts, setPolyPts] = useState<Vec2[]>(
+    initialPlan?.walls[0]?.points ?? [
+      { u: 100, v: 90 },
+      { u: 500, v: 90 },
+      { u: 500, v: 390 },
+      { u: 280, v: 390 },
+      { u: 280, v: 460 },
+      { u: 100, v: 460 },
+    ],
+  );
+  const [pillars, setPillars] = useState<Array<{ u: number; v: number }>>([
+    { u: 300, v: 230 },
+  ]);
+
+  const scaleMPerPx = computeRulerScale({
+    p1: rulerP1,
+    p2: rulerP2,
+    realDistanceM,
+    origin: { u: 300, v: 275 },
+    rotationDeg: 0,
+  });
+
+  const handleSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const u = Math.round(((e.clientX - rect.left) / rect.width) * 600);
+    const v = Math.round(((e.clientY - rect.top) / rect.height) * 520);
+    if (tool === 'ruler-p1') {
+      setRulerP1({ u, v });
+      setTool('ruler-p2');
+    } else if (tool === 'ruler-p2') {
+      setRulerP2({ u, v });
+      setTool('trace-room');
+    } else if (tool === 'add-pillar') {
+      setPillars((p) => [...p, { u, v }]);
+    } else {
+      setPolyPts((pts) => [...pts, { u, v }]);
+    }
+  };
+
+  const handleUploadDrawing = async (file: File) => {
+    const ext = file.name.split('.').pop()?.toLowerCase();
+    if (ext === 'dxf') {
+      const txt = await file.text();
+      const parsed = parseDxfToFloorPlan(txt, { wallHeightM, wallThicknessM });
+      onExtrude(parsed, `DXF — ${file.name}`);
+      onClose();
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setBgImageUrl(url);
+    setVenueName(`2D Plan — ${file.name.replace(/\.[^.]+$/, '')}`);
+  };
+
+  const handleApplyExtrude = () => {
+    if (polyPts.length < 3) return;
+    const spec: FloorPlanSpec = {
+      fileName: `${venueName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`,
+      imageUrl: bgImageUrl,
+      widthUnits: 600,
+      heightUnits: 520,
+      ruler: {
+        p1: rulerP1,
+        p2: rulerP2,
+        realDistanceM: Math.max(0.5, realDistanceM),
+        origin: { u: 300, v: 260 },
+        rotationDeg: 0,
+      },
+      walls: [
+        {
+          id: 'wall-perimeter-2d',
+          name: 'Perimeter Walls',
+          points: polyPts,
+          closed: true,
+          heightM: wallHeightM,
+          baseElevationM: 0,
+          thicknessM: wallThicknessM,
+        },
+      ],
+      rooms: [
+        {
+          id: 'room-floor-2d',
+          name: 'Interior Floor',
+          outer: polyPts,
+          elevationM: 0,
+          sectorHint: venueName,
+        },
+      ],
+      pillars: pillars.map((p, idx) => ({
+        id: `pil-2d-${idx + 1}`,
+        name: `Column-${idx + 1}`,
+        center: p,
+        widthM: 0.45,
+        depthM: 0.45,
+        heightM: wallHeightM,
+      })),
+    };
+    onExtrude(spec, venueName);
+    onClose();
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="2D Floor Plan to 3D Wall Extrusion Studio"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+    >
+      <div className="flex w-full max-w-4xl flex-col rounded-xl border border-slate-700 bg-[#0d121b] p-4 text-xs shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+              <Ruler className="h-4 w-4 text-cyan-400" />
+              2D Floor Plan Calibration & 3D Wall Extrusion (`Modeling`)
+            </h2>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              Upload a 2D drawing (`PNG`, `JPG`, `SVG`) or CAD `.dxf`, calibrate real meters with the
+              2-point ruler, trace perimeter walls, and extrude directly into a BVH 3D Venue.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close 2D Floor Plan Studio"
+            className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-[1fr_250px]">
+          {/* Interactive 2D CAD Canvas */}
+          <div className="overflow-hidden rounded-lg border border-slate-800 bg-[#070a10]">
+            <svg
+              viewBox="0 0 600 520"
+              onClick={handleSvgClick}
+              className="h-[380px] w-full cursor-crosshair select-none"
+              aria-label="Interactive 2D floor plan tracing canvas"
+            >
+              <defs>
+                <pattern id="cadGrid" width="30" height="30" patternUnits="userSpaceOnUse">
+                  <path d="M 30 0 L 0 0 0 30" fill="none" stroke="#1e293b" strokeWidth="1" />
+                </pattern>
+              </defs>
+              <rect width="600" height="520" fill="url(#cadGrid)" />
+              {bgImageUrl && (
+                <image href={bgImageUrl} x="0" y="0" width="600" height="520" opacity="0.45" />
+              )}
+
+              {/* Closed Room Polygon */}
+              {polyPts.length >= 2 && (
+                <polygon
+                  points={polyPts.map((p) => `${p.u},${p.v}`).join(' ')}
+                  fill="rgba(6, 182, 212, 0.14)"
+                  stroke="#22d3ee"
+                  strokeWidth="3"
+                />
+              )}
+              {polyPts.map((p, idx) => (
+                <g key={idx}>
+                  <circle cx={p.u} cy={p.v} r="5" fill="#f8fafc" stroke="#0891b2" strokeWidth="2" />
+                  <text x={p.u + 7} y={p.v - 6} fill="#cbd5e1" fontSize="10" fontFamily="monospace">
+                    W{idx + 1}
+                  </text>
+                </g>
+              ))}
+
+              {/* Structural Pillars */}
+              {pillars.map((p, idx) => (
+                <rect
+                  key={idx}
+                  x={p.u - 7}
+                  y={p.v - 7}
+                  width="14"
+                  height="14"
+                  fill="#f59e0b"
+                  stroke="#fffbeb"
+                  strokeWidth="1.5"
+                />
+              ))}
+
+              {/* 2-Point Calibration Ruler */}
+              <line
+                x1={rulerP1.u}
+                y1={rulerP1.v}
+                x2={rulerP2.u}
+                y2={rulerP2.v}
+                stroke="#f43f5e"
+                strokeWidth="2.5"
+                strokeDasharray="6 4"
+              />
+              <circle cx={rulerP1.u} cy={rulerP1.v} r="5.5" fill="#f43f5e" />
+              <circle cx={rulerP2.u} cy={rulerP2.v} r="5.5" fill="#f43f5e" />
+              <text
+                x={(rulerP1.u + rulerP2.u) / 2}
+                y={(rulerP1.v + rulerP2.v) / 2 - 8}
+                fill="#fda4af"
+                fontSize="12"
+                fontWeight="bold"
+                textAnchor="middle"
+                fontFamily="monospace"
+              >
+                Ruler: {realDistanceM}m ({(scaleMPerPx * 100).toFixed(2)} cm/px)
+              </text>
+            </svg>
+          </div>
+
+          {/* Controls Sidebar */}
+          <div className="flex flex-col justify-between space-y-3">
+            <div className="space-y-2.5">
+              <label className="block">
+                <span className="text-[11px] text-slate-400">Venue Name</span>
+                <input
+                  type="text"
+                  value={venueName}
+                  onChange={(e) => setVenueName(e.target.value)}
+                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2.5 py-1.5 text-white"
+                />
+              </label>
+
+              <label className="block">
+                <span className="text-[11px] text-slate-400">Upload Underlay (`PNG/JPG/DXF`)</span>
+                <input
+                  type="file"
+                  accept=".png,.jpg,.jpeg,.webp,.svg,.dxf"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleUploadDrawing(f);
+                  }}
+                  className="mt-1 block w-full text-[11px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-slate-800 file:px-2.5 file:py-1 file:text-xs file:text-cyan-300"
+                />
+              </label>
+
+              <div className="space-y-1.5 rounded border border-slate-800 bg-[#090d14] p-2.5">
+                <div className="font-semibold text-slate-200">Active Canvas Tool</div>
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setTool('trace-room')}
+                    className={`rounded px-2 py-1 font-medium ${
+                      tool === 'trace-room' ? 'bg-cyan-500/25 text-cyan-200' : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    + Wall Vertex
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTool('ruler-p1')}
+                    className={`rounded px-2 py-1 font-medium ${
+                      tool.startsWith('ruler') ? 'bg-rose-500/25 text-rose-200' : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    Pick 2-Pt Ruler
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTool('add-pillar')}
+                    className={`rounded px-2 py-1 font-medium ${
+                      tool === 'add-pillar' ? 'bg-amber-500/25 text-amber-200' : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    + Column
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPolyPts([]);
+                      setPillars([]);
+                    }}
+                    className="rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700"
+                  >
+                    Clear Trace
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                <label className="block">
+                  <span className="text-[10px] text-slate-400">Ruler (m)</span>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    value={realDistanceM}
+                    onChange={(e) => setRealDistanceM(Number(e.target.value))}
+                    className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[10px] text-slate-400">Height (m)</span>
+                  <input
+                    type="number"
+                    step="0.2"
+                    min="1.5"
+                    value={wallHeightM}
+                    onChange={(e) => setWallHeightM(Number(e.target.value))}
+                    className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[10px] text-slate-400">Thick (m)</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0.08"
+                    value={wallThicknessM}
+                    onChange={(e) => setWallThicknessM(Number(e.target.value))}
+                    className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={polyPts.length < 3}
+              onClick={handleApplyExtrude}
+              className="w-full rounded-md bg-cyan-600 py-2 font-semibold text-white hover:bg-cyan-500 disabled:opacity-40"
+            >
+              Extrude Mitered 3D Venue ({polyPts.length} pts)
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ============================================================================
+ * 4. Automated Projector Array Placement Tool Modal
+ * ========================================================================== */
+export const PlacementToolModal: React.FC<{
+  project: VeldLuxProject;
+  onApplyHeads: (heads: ProjectorHead[]) => void;
+  onClose: () => void;
+}> = ({ project, onApplyHeads, onClose }) => {
+  useEscapeClose(onClose);
+  const b = project.venue.bounds;
+  const [kind, setKind] = useState<'floor-grid' | 'wall-span'>('floor-grid');
+  const [groupId, setGroupId] = useState(project.groups[0]?.id ?? 'grp-lantai');
+  const [specId, setSpecId] = useState('epson-eb-pu1007b-elplu03s');
+  const [namePrefix, setNamePrefix] = useState('AutoPJ');
+  const [yRig, setYRig] = useState(4.1);
+  const [xMin, setXMin] = useState(Math.round((b.min.x + 1) * 10) / 10);
+  const [xMax, setXMax] = useState(Math.round((b.max.x - 1) * 10) / 10);
+  const [zMin, setZMin] = useState(Math.round((b.min.z + 1) * 10) / 10);
+  const [zMax, setZMax] = useState(Math.round((b.max.z - 1) * 10) / 10);
+  const [throwDist, setThrowDist] = useState(5.0);
+
+  const previewHeads =
+    kind === 'floor-grid'
+      ? solveFloorGrid({
+          xMin,
+          xMax,
+          zMin,
+          zMax,
+          yRig,
+          specId,
+          groupId,
+          namePrefix,
+        })
+      : solveWallSpan({
+          wallStart: { x: xMin, z: zMin },
+          wallEnd: { x: xMax, z: zMin },
+          throwDistanceM: throwDist,
+          yRig,
+          normalSide: -1,
+          specId,
+          groupId,
+          namePrefix,
+        });
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Automated Projector Array Placement Tool"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+    >
+      <div className="w-full max-w-md rounded-xl border border-slate-700 bg-[#0d121b] p-4 text-xs shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+            <Grid className="h-4 w-4 text-cyan-400" />
+            Projector Array Placement Solver
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Placement Tool"
+            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="mt-3 space-y-3">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setKind('floor-grid');
+                setSpecId('epson-eb-pu1007b-elplu03s');
+              }}
+              className={`rounded py-1.5 font-medium ${
+                kind === 'floor-grid'
+                  ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40'
+                  : 'bg-slate-800 text-slate-300'
+              }`}
+            >
+              Nadir Floor Grid (18–24%)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setKind('wall-span');
+                setSpecId('epson-eb-l630su');
+              }}
+              className={`rounded py-1.5 font-medium ${
+                kind === 'wall-span'
+                  ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40'
+                  : 'bg-slate-800 text-slate-300'
+              }`}
+            >
+              Zero-Keystone Wall Span
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block">
+              <span className="text-[11px] text-slate-400">Target Screen Group</span>
+              <select
+                value={groupId}
+                onChange={(e) => setGroupId(e.target.value)}
+                className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+              >
+                {project.groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-[11px] text-slate-400">Projector Spec</span>
+              <select
+                value={specId}
+                onChange={(e) => setSpecId(e.target.value)}
+                className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+              >
+                {Object.values(PROJECTOR_CATALOG).map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.brand} {s.model}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <label className="block">
+              <span className="text-[10px] text-slate-400">Prefix</span>
+              <input
+                type="text"
+                value={namePrefix}
+                onChange={(e) => setNamePrefix(e.target.value)}
+                className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 text-white"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] text-slate-400">Rig Y (m)</span>
+              <input
+                type="number"
+                step="0.1"
+                value={yRig}
+                onChange={(e) => setYRig(Number(e.target.value))}
+                className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+              />
+            </label>
+            {kind === 'wall-span' && (
+              <label className="block">
+                <span className="text-[10px] text-slate-400">Throw D (m)</span>
+                <input
+                  type="number"
+                  step="0.2"
+                  value={throwDist}
+                  onChange={(e) => setThrowDist(Number(e.target.value))}
+                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                />
+              </label>
+            )}
+          </div>
+
+          <div className="grid grid-cols-4 gap-2">
+            <label className="block">
+              <span className="text-[10px] text-slate-400">X Min</span>
+              <input
+                type="number"
+                value={xMin}
+                onChange={(e) => setXMin(Number(e.target.value))}
+                className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] text-slate-400">X Max</span>
+              <input
+                type="number"
+                value={xMax}
+                onChange={(e) => setXMax(Number(e.target.value))}
+                className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] text-slate-400">Z Min</span>
+              <input
+                type="number"
+                value={zMin}
+                onChange={(e) => setZMin(Number(e.target.value))}
+                className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] text-slate-400">Z Max</span>
+              <input
+                type="number"
+                value={zMax}
+                onChange={(e) => setZMax(Number(e.target.value))}
+                className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+              />
+            </label>
+          </div>
+
+          <div className="rounded border border-slate-800 bg-[#090d14] p-2.5 text-slate-300">
+            Synthesizes <strong className="font-mono text-cyan-300">{previewHeads.length}</strong>{' '}
+            calibrated Projector Heads with healthy 18–22% seams.
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              onApplyHeads(previewHeads);
+              onClose();
+            }}
+            className="flex w-full items-center justify-center gap-1.5 rounded-md bg-cyan-600 py-2 font-semibold text-white hover:bg-cyan-500"
+          >
+            <Plus className="h-4 w-4" />
+            Add {previewHeads.length} Projectors to Scene
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ============================================================================
+ * 5. QC Audit & Gap Diagnostic Modal
+ * ========================================================================== */
+export const QcAuditModal: React.FC<{
+  qc: QcAuditReport;
+  onSelectHead: (id: string) => void;
+  onClose: () => void;
+}> = ({ qc, onSelectHead, onClose }) => {
+  useEscapeClose(onClose);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Engineering QC Audit Report"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+    >
+      <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-[#0d121b] p-4 text-xs shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+            {qc.passed ? (
+              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+            ) : (
+              <ShieldAlert className="h-4 w-4 text-amber-400" />
+            )}
+            1:1 Engineering QC Audit Report
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close QC Audit Report"
+            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <p className="mt-2.5 rounded border border-slate-800 bg-[#090d14] p-2.5 text-slate-200">
+          {qc.summary}
+        </p>
+
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+            <div className="text-[10px] text-slate-400">Floor Coverage</div>
+            <div className="font-mono text-sm font-semibold text-cyan-300">{qc.floorCoveragePct}%</div>
+          </div>
+          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+            <div className="text-[10px] text-slate-400">Wall Alignment</div>
+            <div className="font-mono text-sm font-semibold text-emerald-300">
+              {qc.wallCoveragePct ?? 100}%
+            </div>
+          </div>
+          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+            <div className="text-[10px] text-slate-400">Avg Contrast (CR)</div>
+            <div className="font-mono text-sm font-semibold text-amber-300">
+              {qc.avgContrastRatio ?? 12}:1
+            </div>
+          </div>
+        </div>
+
+        {qc.blockedHeads.length > 0 && (
+          <div className="mt-3 space-y-1">
+            <div className="font-semibold text-rose-300">Blocked Projectors ({qc.blockedHeads.length})</div>
+            {qc.blockedHeads.map((b) => (
+              <button
+                key={b.headId}
+                type="button"
+                onClick={() => {
+                  onSelectHead(b.headId);
+                  onClose();
+                }}
+                className="block w-full rounded bg-rose-950/40 px-2.5 py-1.5 text-left text-rose-200 hover:bg-rose-900/50"
+              >
+                {b.headId}: {b.clearanceNote}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {qc.floorGaps.length > 0 && (
+          <div className="mt-3 max-h-32 overflow-y-auto rounded border border-slate-800 bg-[#090d14] p-2">
+            <div className="font-semibold text-amber-300">
+              Uncovered Floor Sample Coordinates ({qc.floorGaps.length})
+            </div>
+            <div className="mt-1 flex flex-wrap gap-1 font-mono text-[10px] text-slate-400">
+              {qc.floorGaps.slice(0, 16).map((g, i) => (
+                <span key={i} className="rounded bg-slate-800 px-1.5 py-0.5">
+                  ({g.x}m, {g.z}m · {g.sectorHint})
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

@@ -1,19 +1,35 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
-import { Grid, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
+import { Grid, Line, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
 import * as THREE from 'three';
 import {
   buildCalibrationSpec,
-  floorFootprintXZ,
+  createVenueReceiverMaterial,
+  ensureDefaultMagicSplashMesh,
+  evaluateSurfacePhotometrics,
+  getVenueMeshBuffers,
   headForwardVector,
   measureHead,
+  packProjectorsForGpu,
+  updateVenueReceiverUniforms,
   type CameraMode,
+  type PackedProjectorGpuData,
   type ProjectorHead,
   type ScreenGroup,
   type StageFixture,
+  type Vec3,
   type VeldLuxProject,
 } from '@veldlux/core';
-import { createCalibrationTexture } from '../lib/calibrationCanvas';
+import {
+  createCalibrationTexture,
+  createTechnicalPatternTexture,
+  getOrLoadMediaTexture,
+} from '../lib/calibrationCanvas';
+
+export interface MeasurePoints {
+  p1: Vec3 | null;
+  p2: Vec3 | null;
+}
 
 interface Viewport3DProps {
   project: VeldLuxProject;
@@ -22,90 +38,349 @@ interface Viewport3DProps {
   showBeams: boolean;
   showTrusses: boolean;
   showSoffits: boolean;
-  walkthroughProgress: number; // 0..1 along visitor path
+  measureMode: boolean;
+  measurePts: MeasurePoints;
+  onMeasurePoint: (pt: Vec3) => void;
+  walkthroughProgress: number;
 }
 
+const SHADOW_ATLAS_SIZE = 2048;
+const SHADOW_TILE = 256; // 8x8 tiles = 64 projectors
+
+const DEPTH_PACK_VERT = /* glsl */ `
+varying float vClipZ;
+varying float vClipW;
+varying vec3 vWorldPos;
+varying vec3 vWorldNorm;
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  vWorldNorm = normalize(mat3(modelMatrix) * normal);
+  vec4 cp = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vClipZ = cp.z;
+  vClipW = cp.w;
+  gl_Position = cp;
+}
+`;
+
+const DEPTH_PACK_FRAG = /* glsl */ `
+precision highp float;
+varying float vClipZ;
+varying float vClipW;
+varying vec3 vWorldPos;
+varying vec3 vWorldNorm;
+uniform int uClipCeilingLid;
+uniform float uCeilingClipY;
+void main() {
+  if (uClipCeilingLid == 1 && vWorldPos.y > uCeilingClipY && abs(vWorldNorm.y) > 0.75) {
+    discard;
+  }
+  float ndcZ = vClipZ / max(0.0001, vClipW);
+  float d = clamp(0.5 * (ndcZ + 1.0), 0.0, 1.0);
+  gl_FragColor = vec4(d, d, d, 1.0);
+}
+`;
+
 /**
- * Procedural architectural shell matching exact WAHANA_1.fbx meter coordinates
- * (Entrance -> Pool -> Main Hall -> Trapezoid -> L-Bend -> 20m Corridor)
+ * Renders every visible layer of `Venue` directly from its triangle buffers:
+ * - `receiver` layers use the 64-projector GPU Projective Receiver ShaderMaterial
+ *   with an 8x8 Depth Shadow Atlas so columns & soffits cast real optical shadows
+ *   and zero light ever spills outside walls!
+ * - `truss` and `occluder` layers render structural steel & concrete pillars.
  */
-function WahanaArchitecture({
+function VenueMeshRenderer({
+  project,
   showTrusses,
   showSoffits,
-  trusses,
-  soffits,
-  brightness,
+  measureMode,
+  onPickSurfacePoint,
+  contextEpoch,
 }: {
+  project: VeldLuxProject;
   showTrusses: boolean;
   showSoffits: boolean;
-  trusses: VeldLuxProject['venue']['trusses'];
-  soffits: VeldLuxProject['venue']['soffits'];
-  brightness: number;
+  measureMode: boolean;
+  onPickSurfacePoint: (pt: Vec3) => void;
+  contextEpoch: number;
 }) {
-  const wallColor = useMemo(() => {
-    const v = Math.round(32 + brightness * 42);
-    return `rgb(${v}, ${v + 5}, ${v + 12})`;
-  }, [brightness]);
+  const { gl } = useThree();
+  const [texTick, setTexTick] = useState(0);
 
-  // Exact interior floor segments (Y = 0.075m)
-  const floorRects: Array<[number, number, number, number]> = [
-    [53.35, -55.0, 7.3, 4.4], // Sektor 1 Entrance
-    [53.25, -60.0, 8.8, 6.2], // Sektor 2 Pool
-    [48.85, -70.5, 16.4, 15.2], // Sektor 3A Main Hall
-    [48.2, -86.0, 12.6, 16.4], // Sektor 3B Trapezoid
-    [44.5, -99.0, 9.2, 10.6], // L-Bend Siku
-    [30.5, -101.45, 22.0, 6.5], // Sektor 4-5 Corridor 20m
-  ];
+  ensureDefaultMagicSplashMesh(project.venue);
+  const rawBuffers = getVenueMeshBuffers(project.venue.id) ?? [];
 
-  // Key interior perimeter wall segments [cx, cz, w, d, rotY]
-  const walls: Array<[number, number, number, number, number]> = [
-    // Entrance left/right
-    [49.6, -55.0, 0.25, 4.6, 0],
-    [57.1, -55.0, 0.25, 4.6, 0],
-    // Pool left/right
-    [48.8, -60.2, 0.25, 6.2, 0],
-    [57.8, -60.2, 0.25, 6.2, 0],
-    // Main Hall left/right
-    [40.6, -70.5, 0.25, 15.2, 0],
-    [57.1, -70.5, 0.25, 15.2, 0],
-    // Hall-to-Pool step wall (502mm)
-    [44.7, -63.0, 8.2, 0.25, 0],
-    // Trapezoid left/right angled walls
-    [42.2, -86.5, 0.25, 16.5, -0.17],
-    [54.6, -86.5, 0.25, 16.5, 0.22],
-    // Bend outer angled wall (497mm - 507mm)
-    [47.5, -99.5, 0.25, 9.8, 0.42],
-    // Corridor North (right) & South (left) walls
-    [32.0, -104.7, 25.0, 0.25, 0],
-    [30.8, -98.2, 22.0, 0.25, 0],
-    // Corridor Exit end wall
-    [19.8, -101.45, 0.25, 6.5, 0],
-  ];
+  // Build BufferGeometries for all registered Venue layers
+  const layerGeometries = useMemo(() => {
+    const map = new Map<string, THREE.BufferGeometry>();
+    for (const buf of rawBuffers) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(buf.positions, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(buf.normals, 3));
+      if (buf.indices) {
+        geo.setIndex(new THREE.BufferAttribute(buf.indices, 1));
+      }
+      geo.computeBoundingSphere();
+      map.set(buf.layerId, geo);
+    }
+    return map;
+  }, [rawBuffers, project.venue.id, project.revision, contextEpoch]);
+
+  useEffect(() => {
+    return () => {
+      for (const g of layerGeometries.values()) g.dispose();
+    };
+  }, [layerGeometries]);
+
+  // Build per-ScreenGroup textures (1:1 Calibration Grid, Magic Splash Show Art, or Tech Pattern)
+  const groupTextures = useMemo(() => {
+    return project.groups.slice(0, 4).map((g) => {
+      if (g.mediaMode === 'custom-media' && g.mediaUrl) {
+        return getOrLoadMediaTexture(g.mediaUrl, () => setTexTick((t) => t + 1));
+      }
+      if (g.mediaMode === 'test-pattern') {
+        return createTechnicalPatternTexture(g.name, g.color);
+      }
+      return createCalibrationTexture(buildCalibrationSpec(g));
+    });
+  }, [project.groups, contextEpoch]);
+
+  // Pack active projectors into GPU DataTextures
+  const packedRef = useRef<PackedProjectorGpuData | undefined>(undefined);
+  const packed = useMemo(() => {
+    const next = packProjectorsForGpu(project, packedRef.current);
+    packedRef.current = next;
+    return next;
+  }, [project, contextEpoch]);
+
+  // 8x8 Depth Shadow Atlas RenderTarget (rendered cleanly on state change, not every idle frame!)
+  const shadowAtlasRT = useMemo(() => {
+    return new THREE.WebGLRenderTarget(SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE, {
+      minFilter: THREE.NearestFilter,
+      magFilter: THREE.NearestFilter,
+      format: THREE.RGBAFormat,
+      type: THREE.HalfFloatType,
+      depthBuffer: true,
+    });
+  }, [contextEpoch]);
+
+  useEffect(() => {
+    return () => shadowAtlasRT.dispose();
+  }, [shadowAtlasRT]);
+
+  useEffect(() => {
+    if (packed.activeCount === 0) return;
+
+    const shadowScene = new THREE.Scene();
+    const depthMat = new THREE.ShaderMaterial({
+      vertexShader: DEPTH_PACK_VERT,
+      fragmentShader: DEPTH_PACK_FRAG,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uClipCeilingLid: { value: project.venue.ceilingLidHidden === false ? 0 : 1 },
+        uCeilingClipY: { value: Math.min(3.65, project.venue.bounds.max.y - 0.6) },
+      },
+    });
+
+    const hasIsolated = project.venue.layers.some((l) => l.isolated);
+    for (const layer of project.venue.layers) {
+      // Overhead steel trusses are rigging mounts (projectors hang on drop brackets beneath them);
+      // receiver walls, interior floors, KOL columns ('occluder'), and soffits cast physical shadows.
+      if (layer.role === 'excluded' || layer.role === 'truss' || !layer.visible) continue;
+      if (layer.id.includes('floor') || layer.id === 'layer-magic-splash1') continue;
+      if (hasIsolated && !layer.isolated) continue;
+      const geo = layerGeometries.get(layer.id);
+      if (geo) {
+        shadowScene.add(new THREE.Mesh(geo, depthMat));
+      }
+    }
+    // Also add explicit soffit boxes into shadow caster scene
+    const extraGeos: THREE.BufferGeometry[] = [];
+    for (const s of project.venue.soffits) {
+      const b = s.bounds;
+      const bg = new THREE.BoxGeometry(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
+      bg.translate((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
+      extraGeos.push(bg);
+      shadowScene.add(new THREE.Mesh(bg, depthMat));
+    }
+
+    const cam = new THREE.Camera();
+    cam.matrixAutoUpdate = false;
+
+    const prevTarget = gl.getRenderTarget();
+    const prevScissorTest = gl.getScissorTest();
+    const prevClearColor = gl.getClearColor(new THREE.Color());
+    const prevClearAlpha = gl.getClearAlpha();
+
+    gl.setRenderTarget(shadowAtlasRT);
+    gl.setScissorTest(false);
+    gl.setClearColor(new THREE.Color(1, 1, 1), 1);
+    gl.clear(true, true, false);
+    gl.setScissorTest(true);
+
+    for (let i = 0; i < packed.shadowMatrices.length; i++) {
+      const col = i % 8;
+      const row = Math.floor(i / 8);
+      const vx = col * SHADOW_TILE;
+      const vy = row * SHADOW_TILE;
+      gl.setViewport(vx, vy, SHADOW_TILE, SHADOW_TILE);
+      gl.setScissor(vx, vy, SHADOW_TILE, SHADOW_TILE);
+      gl.clear(true, true, false);
+
+      cam.projectionMatrix.copy(packed.shadowMatrices[i]);
+      cam.projectionMatrixInverse.copy(packed.shadowMatrices[i]).invert();
+      gl.render(shadowScene, cam);
+    }
+
+    gl.setScissorTest(prevScissorTest);
+    gl.setRenderTarget(prevTarget);
+    gl.setClearColor(prevClearColor, prevClearAlpha);
+    const size = gl.getSize(new THREE.Vector2());
+    gl.setViewport(0, 0, size.x, size.y);
+
+    depthMat.dispose();
+    for (const eg of extraGeos) eg.dispose();
+  }, [
+    gl,
+    shadowAtlasRT,
+    packed,
+    layerGeometries,
+    project.venue.layers,
+    project.venue.soffits,
+    showTrusses,
+  ]);
+
+  const wallReceiverMat = useMemo(
+    () =>
+      createVenueReceiverMaterial({
+        packed,
+        groupTextures,
+        shadowAtlas: shadowAtlasRT.texture,
+        project,
+        isFloorLayer: false,
+      }),
+    [contextEpoch],
+  );
+
+  const floorReceiverMat = useMemo(
+    () =>
+      createVenueReceiverMaterial({
+        packed,
+        groupTextures,
+        shadowAtlas: shadowAtlasRT.texture,
+        project,
+        isFloorLayer: true,
+      }),
+    [contextEpoch],
+  );
+
+  useEffect(() => {
+    updateVenueReceiverUniforms(
+      wallReceiverMat,
+      packed,
+      project,
+      groupTextures,
+      shadowAtlasRT.texture,
+    );
+    updateVenueReceiverUniforms(
+      floorReceiverMat,
+      packed,
+      project,
+      groupTextures,
+      shadowAtlasRT.texture,
+    );
+    wallReceiverMat.wireframe = Boolean(project.wireframeOverlay);
+    floorReceiverMat.wireframe = Boolean(project.wireframeOverlay);
+  }, [
+    wallReceiverMat,
+    floorReceiverMat,
+    packed,
+    project,
+    groupTextures,
+    shadowAtlasRT,
+    texTick,
+  ]);
+
+  const handleMeshClick = (e: ThreeEvent<MouseEvent>) => {
+    if (!measureMode) return;
+    e.stopPropagation();
+    onPickSurfacePoint({ x: e.point.x, y: e.point.y, z: e.point.z });
+  };
+
+  const hasIsolated = project.venue.layers.some((l) => l.isolated);
+  const renderedLayerIds = new Set<string>();
 
   return (
-    <group name="venue-architecture">
-      {/* Floor slabs */}
-      {floorRects.map(([cx, cz, w, d], i) => (
-        <mesh key={`fl-${i}`} position={[cx, 0.04, cz]} receiveShadow>
-          <boxGeometry args={[w, 0.08, d]} />
-          <meshStandardMaterial color="#18202c" roughness={0.85} metalness={0.05} />
-        </mesh>
-      ))}
+    <group name="venue-real-meshes">
+      {project.venue.layers.map((layer) => {
+        if (layer.role === 'excluded' || !layer.visible) return null;
+        if (layer.role === 'truss' && !showTrusses) return null;
+        if (hasIsolated && !layer.isolated && layer.id !== 'layer-interior-floor') return null;
 
-      {/* Perimeter walls (height 4.2m, open roof for studio rigging view) */}
-      {walls.map(([cx, cz, w, d, ry], i) => (
-        <mesh key={`wl-${i}`} position={[cx, 2.1, cz]} rotation={[0, ry, 0]} receiveShadow>
-          <boxGeometry args={[w, 4.2, d]} />
-          <meshStandardMaterial color={wallColor} roughness={0.8} metalness={0.08} />
-        </mesh>
-      ))}
+        const geo = layerGeometries.get(layer.id);
+        if (!geo) return null;
+        renderedLayerIds.add(layer.id);
 
-      {/* Overhead Steel Roof Trusses (Group3) */}
+        if (layer.role === 'receiver') {
+          const isFloor =
+            layer.id.includes('floor') ||
+            layer.bounds.max.y - layer.bounds.min.y < 0.25;
+          return (
+            <mesh
+              key={layer.id}
+              geometry={geo}
+              material={isFloor ? floorReceiverMat : wallReceiverMat}
+              onClick={handleMeshClick}
+            />
+          );
+        }
+
+        if (layer.role === 'truss') {
+          return (
+            <mesh key={layer.id} geometry={geo}>
+              <meshStandardMaterial
+                color="#475569"
+                metalness={0.65}
+                roughness={0.35}
+                wireframe={Boolean(project.wireframeOverlay)}
+              />
+            </mesh>
+          );
+        }
+
+        // Occluder columns (KOL1..KOL5 / Extruded Pillars) also receive projective shader!
+        return (
+          <mesh
+            key={layer.id}
+            geometry={geo}
+            material={wallReceiverMat}
+            onClick={handleMeshClick}
+          />
+        );
+      })}
+
+      {/* Render any synthesized auto-clipped floor buffer not yet listed in venue.layers */}
+      {rawBuffers
+        .filter((b) => !renderedLayerIds.has(b.layerId) && b.layerId === 'layer-interior-floor')
+        .map((b) => {
+          const geo = layerGeometries.get(b.layerId);
+          if (!geo) return null;
+          return (
+            <mesh
+              key={b.layerId}
+              geometry={geo}
+              material={floorReceiverMat}
+              onClick={handleMeshClick}
+            />
+          );
+        })}
+
+      {/* Parametric Overhead Trusses if no FBX Group3 truss mesh is present */}
       {showTrusses &&
-        trusses.map((tr) => (
-          <group key={tr.id} position={[tr.position.x, tr.yBottom + 0.14, tr.position.z]}>
+        !project.venue.layers.some((l) => l.role === 'truss' && layerGeometries.has(l.id)) &&
+        project.venue.trusses.map((tr) => (
+          <group key={tr.id} position={[tr.position.x, tr.yBottom + 0.12, tr.position.z]}>
             <mesh rotation={[0, tr.axis === 'z' ? Math.PI / 2 : 0, 0]}>
-              <boxGeometry args={[tr.spanLength, 0.24, 0.2]} />
+              <boxGeometry args={[tr.spanLength, 0.22, 0.18]} />
               <meshStandardMaterial color="#475569" metalness={0.65} roughness={0.35} />
             </mesh>
           </group>
@@ -113,7 +388,7 @@ function WahanaArchitecture({
 
       {/* Low Soffit / Bridge Obstacles */}
       {showSoffits &&
-        soffits.map((s) => {
+        project.venue.soffits.map((s) => {
           const sx = s.bounds.max.x - s.bounds.min.x;
           const sy = s.bounds.max.y - s.bounds.min.y;
           const sz = s.bounds.max.z - s.bounds.min.z;
@@ -127,13 +402,7 @@ function WahanaArchitecture({
               ]}
             >
               <boxGeometry args={[sx, sy, sz]} />
-              <meshStandardMaterial
-                color="#f59e0b"
-                transparent
-                opacity={0.22}
-                roughness={0.6}
-                wireframe={false}
-              />
+              <meshStandardMaterial color="#f59e0b" transparent opacity={0.22} roughness={0.6} />
             </mesh>
           );
         })}
@@ -141,28 +410,31 @@ function WahanaArchitecture({
   );
 }
 
-function ProjectorVisual({
+/**
+ * Renders only physical ProjectorHead bodies + optional frustum wire/beam cones
+ * (ZERO floating projection quads — all projection light is evaluated per-fragment
+ * directly on the Venue receiver triangles!).
+ */
+function ProjectorBodyVisual({
   head,
   group,
   selected,
   showBeam,
-  texture,
   onSelect,
   venue,
+  ambientLux,
 }: {
   head: ProjectorHead;
   group?: ScreenGroup;
   selected: boolean;
   showBeam: boolean;
-  texture: THREE.CanvasTexture | null;
   onSelect: () => void;
   venue: VeldLuxProject['venue'];
+  ambientLux: number;
 }) {
-  const tel = useMemo(() => measureHead(head, venue), [head, venue]);
+  const tel = useMemo(() => measureHead(head, venue, ambientLux), [head, venue, ambientLux]);
   const isNadir = head.mountMode === 'nadir';
   const color = group?.color ?? '#38bdf8';
-
-  const fp = useMemo(() => (isNadir ? floorFootprintXZ(head) : null), [head, isNadir]);
   const fwd = useMemo(() => headForwardVector(head), [head]);
 
   const statusColor =
@@ -176,7 +448,6 @@ function ProjectorVisual({
 
   return (
     <group>
-      {/* Projector body */}
       <mesh
         position={[head.position.x, head.position.y, head.position.z]}
         rotation={
@@ -189,61 +460,32 @@ function ProjectorVisual({
           onSelect();
         }}
       >
-        <boxGeometry args={[0.42, 0.18, 0.48]} />
+        <boxGeometry args={[0.42, 0.16, 0.46]} />
         <meshStandardMaterial
           color={selected ? '#22d3ee' : '#1e293b'}
           emissive={statusColor}
-          emissiveIntensity={selected ? 0.55 : 0.18}
+          emissiveIntensity={selected ? 0.65 : 0.22}
           metalness={0.5}
           roughness={0.4}
         />
       </mesh>
 
-      {/* Floor projected tile (with 1:1 Calibration Grid or smooth tint + S-Curve opacity) */}
-      {head.power && isNadir && fp && (
-        <mesh
-          position={[head.position.x, 0.095, head.position.z]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelect();
-          }}
-        >
-          <planeGeometry args={[fp.widthM, fp.heightM]} />
-          <meshBasicMaterial
-            map={group?.mediaMode === 'calibration-1to1' ? texture : null}
-            color={group?.mediaMode === 'calibration-1to1' ? '#ffffff' : '#0284c7'}
-            transparent
-            opacity={group?.blendEnabled ? 0.78 : 0.92}
-            depthWrite={false}
-          />
-        </mesh>
-      )}
-
-      {/* Wall projected tile */}
-      {head.power && !isNadir && (
-        <mesh
-          position={[
-            head.position.x + fwd.x * Math.min(tel.axialThrowM, 7.5),
-            Math.max(1.8, head.position.y - 1.3),
-            head.position.z + fwd.z * Math.min(tel.axialThrowM, 7.5),
-          ]}
-          rotation={[0, (head.yawDeg * Math.PI) / 180, 0]}
-        >
-          <planeGeometry args={[Math.min(tel.beamWidthM, 7.2), Math.min(tel.beamHeightM, 3.6)]} />
-          <meshBasicMaterial
-            map={group?.mediaMode === 'calibration-1to1' ? texture : null}
-            color={group?.mediaMode === 'calibration-1to1' ? '#ffffff' : color}
-            transparent
-            opacity={0.72}
-            side={THREE.DoubleSide}
-            depthWrite={false}
-          />
-        </mesh>
-      )}
-
-      {/* Optional subtle throw ray when selected or beam preview enabled */}
+      {/* Optical axis + shifted hit indicator line when selected or Beams enabled */}
       {head.power && (selected || showBeam) && (
+        <Line
+          points={[
+            [head.position.x, head.position.y, head.position.z],
+            [tel.hitPoint.x, tel.hitPoint.y, tel.hitPoint.z],
+          ]}
+          color={statusColor}
+          lineWidth={selected ? 2.2 : 1}
+          transparent
+          opacity={selected ? 0.85 : 0.25}
+        />
+      )}
+
+      {/* Subtle volumetric throw cone when Beams enabled */}
+      {head.power && showBeam && (
         <mesh
           position={[
             head.position.x + fwd.x * (tel.axialThrowM / 2),
@@ -251,16 +493,14 @@ function ProjectorVisual({
             head.position.z + fwd.z * (tel.axialThrowM / 2),
           ]}
           rotation={
-            isNadir
-              ? [0, 0, 0]
-              : [Math.PI / 2, 0, -(head.yawDeg * Math.PI) / 180]
+            isNadir ? [0, 0, 0] : [Math.PI / 2, 0, -(head.yawDeg * Math.PI) / 180]
           }
         >
-          <cylinderGeometry args={[0.04, 0.22, Math.min(tel.axialThrowM, 8), 8, 1, true]} />
+          <cylinderGeometry args={[0.05, 0.32, Math.min(tel.axialThrowM, 10), 10, 1, true]} />
           <meshBasicMaterial
             color={statusColor}
             transparent
-            opacity={selected ? 0.25 : 0.05}
+            opacity={0.07}
             depthWrite={false}
             side={THREE.DoubleSide}
           />
@@ -291,11 +531,15 @@ function StageFixtureVisual({
       >
         <mesh>
           <boxGeometry args={[0.45, 0.3, 0.55]} />
-          <meshStandardMaterial color="#334155" emissive={fixture.colorHex} emissiveIntensity={selected ? 0.7 : 0.25} />
+          <meshStandardMaterial
+            color="#334155"
+            emissive={fixture.colorHex}
+            emissiveIntensity={selected ? 0.7 : 0.25}
+          />
         </mesh>
         <mesh position={[0, 1.0, -1.2]}>
           <sphereGeometry args={[1.9, 16, 12]} />
-          <meshBasicMaterial color={fixture.colorHex} transparent opacity={0.14} depthWrite={false} />
+          <meshBasicMaterial color={fixture.colorHex} transparent opacity={0.12} depthWrite={false} />
         </mesh>
       </group>
     );
@@ -337,11 +581,11 @@ function StageFixtureVisual({
         />
       </mesh>
       <mesh position={[0, -1.4, 0]}>
-        <coneGeometry args={[1.1, 2.8, 16, 1, true]} />
+        <coneGeometry args={[1.05, 2.8, 16, 1, true]} />
         <meshBasicMaterial
           color={fixture.colorHex}
           transparent
-          opacity={0.16}
+          opacity={0.14}
           depthWrite={false}
           side={THREE.DoubleSide}
         />
@@ -351,53 +595,122 @@ function StageFixtureVisual({
 }
 
 /**
- * Camera controller supporting independent Free 3D, Top Orthographic (never hijacked!),
- * Section, and 1.65m Eye-Level Walkthrough from Entrance -> Exit.
+ * 1.75 m Human Scale Reference Figure to immediately validate 1:1 meter scale!
+ */
+function HumanScaleReference({ cx, cz, floorY }: { cx: number; cz: number; floorY: number }) {
+  return (
+    <group position={[cx, floorY, cz]}>
+      <mesh position={[0, 0.8, 0]}>
+        <cylinderGeometry args={[0.18, 0.16, 1.45, 12]} />
+        <meshStandardMaterial color="#38bdf8" emissive="#0284c7" emissiveIntensity={0.35} />
+      </mesh>
+      <mesh position={[0, 1.63, 0]}>
+        <sphereGeometry args={[0.12, 12, 12]} />
+        <meshStandardMaterial color="#e0f2fe" emissive="#38bdf8" emissiveIntensity={0.3} />
+      </mesh>
+    </group>
+  );
+}
+
+/**
+ * Camera controller supporting Free 3D, Top Orthographic (never hijacked!),
+ * Section, and 1.65m Eye-Level Walkthrough with live WASD + Q/E keyboard movement!
  */
 function CameraRig({
   mode,
+  venueBounds,
   walkthroughProgress,
+  onContextRestored,
 }: {
   mode: CameraMode;
+  venueBounds: VeldLuxProject['venue']['bounds'];
   walkthroughProgress: number;
+  onContextRestored: () => void;
 }) {
-  const { gl } = useThree();
+  const { gl, camera } = useThree();
+  const keysRef = useRef<Set<string>>(new Set());
+  const cx = (venueBounds.min.x + venueBounds.max.x) / 2;
+  const cz = (venueBounds.min.z + venueBounds.max.z) / 2;
+  const isWahana = venueBounds.min.z < -40;
 
   useEffect(() => {
     const canvas = gl.domElement;
-    const onLost = (e: Event) => {
-      e.preventDefault();
-    };
+    const onLost = (e: Event) => e.preventDefault();
+    const onRestored = () => onContextRestored();
     canvas.addEventListener('webglcontextlost', onLost, false);
-    return () => canvas.removeEventListener('webglcontextlost', onLost);
-  }, [gl]);
+    canvas.addEventListener('webglcontextrestored', onRestored, false);
+    return () => {
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestored);
+    };
+  }, [gl, onContextRestored]);
 
-  // Walkthrough spline: Entrance (53.3,-53) -> Hall (48.5,-72) -> Bend (44.5,-101) -> Exit (21,-101.4)
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
+      keysRef.current.add(e.key.toLowerCase());
+    };
+    const up = (e: KeyboardEvent) => keysRef.current.delete(e.key.toLowerCase());
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+    };
+  }, []);
+
+  useFrame((_, delta) => {
+    if (mode !== 'walkthrough' || keysRef.current.size === 0) return;
+    const speed = 6.5 * delta;
+    const fwd = new THREE.Vector3();
+    camera.getWorldDirection(fwd);
+    fwd.y = 0;
+    fwd.normalize();
+    const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+
+    if (keysRef.current.has('w')) camera.position.addScaledVector(fwd, speed);
+    if (keysRef.current.has('s')) camera.position.addScaledVector(fwd, -speed);
+    if (keysRef.current.has('d')) camera.position.addScaledVector(right, speed);
+    if (keysRef.current.has('a')) camera.position.addScaledVector(right, -speed);
+    if (keysRef.current.has('e')) camera.position.y += speed * 0.6;
+    if (keysRef.current.has('q')) camera.position.y = Math.max(0.5, camera.position.y - speed * 0.6);
+  });
+
   const walkPos = useMemo((): [number, number, number] => {
     const t = Math.max(0, Math.min(1, walkthroughProgress));
+    if (!isWahana) {
+      return [
+        venueBounds.min.x + 1.5 + t * Math.max(2, venueBounds.max.x - venueBounds.min.x - 3),
+        venueBounds.min.y + 1.65,
+        cz,
+      ];
+    }
     if (t < 0.65) {
       const k = t / 0.65;
       return [53.3 - k * 8.8, 1.65, -53.5 - k * 47.9];
     }
     const k = (t - 0.65) / 0.35;
     return [44.5 - k * 23.5, 1.65, -101.45];
-  }, [walkthroughProgress]);
+  }, [walkthroughProgress, isWahana, venueBounds, cz]);
 
   const walkTarget = useMemo((): [number, number, number] => {
     const t = Math.min(1, walkthroughProgress + 0.08);
+    if (!isWahana) {
+      return [venueBounds.max.x, venueBounds.min.y + 1.65, cz];
+    }
     if (t < 0.65) {
       const k = t / 0.65;
       return [53.3 - k * 8.8, 1.65, -53.5 - k * 47.9];
     }
     const k = (t - 0.65) / 0.35;
     return [44.5 - k * 23.5, 1.65, -101.45];
-  }, [walkthroughProgress]);
+  }, [walkthroughProgress, isWahana, venueBounds, cz]);
 
   if (mode === 'top-ortho') {
     return (
       <>
-        <OrthographicCamera makeDefault position={[40, 65, -79]} zoom={11} near={0.1} far={300} />
-        <OrbitControls makeDefault enableRotate={false} target={[40, 0, -79]} />
+        <OrthographicCamera makeDefault position={[cx, 68, cz]} zoom={isWahana ? 11 : 24} near={0.1} far={300} />
+        <OrbitControls makeDefault enableRotate={false} target={[cx, 0, cz]} />
       </>
     );
   }
@@ -405,8 +718,8 @@ function CameraRig({
   if (mode === 'section') {
     return (
       <>
-        <OrthographicCamera makeDefault position={[95, 4, -79]} zoom={14} near={0.1} far={300} />
-        <OrbitControls makeDefault target={[45, 2.5, -79]} />
+        <OrthographicCamera makeDefault position={[cx + 55, 4, cz]} zoom={14} near={0.1} far={300} />
+        <OrbitControls makeDefault target={[cx, 2.2, cz]} />
       </>
     );
   }
@@ -422,8 +735,14 @@ function CameraRig({
 
   return (
     <>
-      <PerspectiveCamera makeDefault position={[68, 34, -36]} fov={46} near={0.1} far={500} />
-      <OrbitControls makeDefault target={[44, 1.5, -79]} />
+      <PerspectiveCamera
+        makeDefault
+        position={isWahana ? [68, 34, -36] : [cx + 16, 14, cz + 18]}
+        fov={46}
+        near={0.1}
+        far={500}
+      />
+      <OrbitControls makeDefault target={[cx, 1.5, cz]} />
     </>
   );
 }
@@ -435,69 +754,118 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   showBeams,
   showTrusses,
   showSoffits,
+  measureMode,
+  measurePts,
+  onMeasurePoint,
   walkthroughProgress,
 }) => {
-  const groupTextures = useMemo(() => {
-    const map = new Map<string, THREE.CanvasTexture>();
-    for (const g of project.groups) {
-      map.set(g.id, createCalibrationTexture(buildCalibrationSpec(g)));
-    }
-    return map;
-  }, [project.groups]);
-
-  useEffect(() => {
-    return () => {
-      for (const tex of groupTextures.values()) tex.dispose();
-    };
-  }, [groupTextures]);
+  const [contextEpoch, setContextEpoch] = useState(0);
 
   const groupMap = useMemo(
     () => new Map(project.groups.map((g) => [g.id, g])),
     [project.groups],
   );
 
+  const probeReport = useMemo(() => {
+    if (!project.showHeatmapValues) return null;
+    const m = project.heatmapMode === 'off' || !project.heatmapMode ? 'lux' : project.heatmapMode;
+    return evaluateSurfacePhotometrics(project, m, 6.0);
+  }, [project]);
+
+  const b = project.venue.bounds;
+  const cx = (b.min.x + b.max.x) / 2;
+  const cz = (b.min.z + b.max.z) / 2;
+
+  const measureDistM = useMemo(() => {
+    if (!measurePts.p1 || !measurePts.p2) return null;
+    return Math.hypot(
+      measurePts.p2.x - measurePts.p1.x,
+      measurePts.p2.y - measurePts.p1.y,
+      measurePts.p2.z - measurePts.p1.z,
+    );
+  }, [measurePts]);
+
   return (
-    <div className="relative h-full w-full bg-[#090d14]">
+    <div className={`relative h-full w-full bg-[#090d14] ${measureMode ? 'cursor-crosshair' : ''}`}>
       <Canvas
-        shadows
         dpr={[1, 2]}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
-        onPointerMissed={() => onSelect(null)}
+        onPointerMissed={() => {
+          if (!measureMode) onSelect(null);
+        }}
       >
         <color attach="background" args={['#090d14']} />
-        <ambientLight intensity={0.45 + project.layoutBrightness * 0.7} />
-        <directionalLight position={[65, 45, -40]} intensity={0.75} />
+        <ambientLight intensity={0.42 + project.layoutBrightness * 0.65} />
+        <directionalLight position={[cx + 25, 45, cz + 35]} intensity={0.72} />
 
-        <CameraRig mode={project.cameraMode} walkthroughProgress={walkthroughProgress} />
+        <CameraRig
+          mode={project.cameraMode}
+          venueBounds={b}
+          walkthroughProgress={walkthroughProgress}
+          onContextRestored={() => setContextEpoch((n) => n + 1)}
+        />
 
         <Grid
-          position={[40, 0.01, -79]}
-          args={[120, 120]}
+          position={[cx, b.min.y - 0.01, cz]}
+          args={[140, 140]}
           cellSize={2}
           sectionSize={10}
           cellColor="#1e293b"
           sectionColor="#334155"
-          fadeDistance={140}
+          fadeDistance={150}
         />
 
-        <WahanaArchitecture
+        <VenueMeshRenderer
+          project={project}
           showTrusses={showTrusses}
           showSoffits={showSoffits}
-          trusses={project.venue.trusses}
-          soffits={project.venue.soffits}
-          brightness={project.layoutBrightness}
+          measureMode={measureMode}
+          onPickSurfacePoint={onMeasurePoint}
+          contextEpoch={contextEpoch}
         />
 
+        {project.humanReferenceVisible !== false && (
+          <HumanScaleReference
+            cx={b.min.z < -40 ? 48.8 : cx}
+            cz={b.min.z < -40 ? -70.0 : cz}
+            floorY={b.min.y + 0.05}
+          />
+        )}
+
+        {/* 3D Interactive Measure Ruler */}
+        {measurePts.p1 && (
+          <mesh position={[measurePts.p1.x, measurePts.p1.y, measurePts.p1.z]}>
+            <sphereGeometry args={[0.18, 12, 12]} />
+            <meshBasicMaterial color="#f43f5e" />
+          </mesh>
+        )}
+        {measurePts.p1 && measurePts.p2 && (
+          <>
+            <mesh position={[measurePts.p2.x, measurePts.p2.y, measurePts.p2.z]}>
+              <sphereGeometry args={[0.18, 12, 12]} />
+              <meshBasicMaterial color="#f43f5e" />
+            </mesh>
+            <Line
+              points={[
+                [measurePts.p1.x, measurePts.p1.y + 0.05, measurePts.p1.z],
+                [measurePts.p2.x, measurePts.p2.y + 0.05, measurePts.p2.z],
+              ]}
+              color="#fb7185"
+              lineWidth={3}
+            />
+          </>
+        )}
+
         {project.projectors.map((head) => (
-          <ProjectorVisual
+          <ProjectorBodyVisual
             key={head.id}
             head={head}
             group={groupMap.get(head.groupId)}
             selected={selectedId === head.id}
             showBeam={showBeams}
-            texture={groupTextures.get(head.groupId) ?? null}
             onSelect={() => onSelect(head.id)}
             venue={project.venue}
+            ambientLux={project.ambientLux}
           />
         ))}
 
@@ -510,6 +878,24 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           />
         ))}
       </Canvas>
+
+      {/* Pure React 19 DOM Overlays (Zero R3F portal race conditions!) */}
+      {measureDistM !== null && (
+        <div className="pointer-events-none absolute left-3 top-12 rounded-md border border-rose-400/60 bg-[#090d14]/95 px-2.5 py-1 font-mono text-xs font-semibold text-rose-200 shadow-xl">
+          Measured Distance:{' '}
+          {project.displayUnit === 'mm'
+            ? `${Math.round(measureDistM * 1000)} mm`
+            : `${measureDistM.toFixed(3)} m`}
+        </div>
+      )}
+
+      {probeReport && (
+        <div className="pointer-events-none absolute bottom-3 left-3 rounded-md border border-amber-500/40 bg-[#090d14]/95 px-2.5 py-1.5 font-mono text-[11px] text-amber-200 shadow-xl">
+          Surface {probeReport.mode.toUpperCase()} · Min {probeReport.minVal} · Avg{' '}
+          {probeReport.avgVal} · Max {probeReport.maxVal} · U={Math.round(probeReport.uniformity * 100)}% · CR{' '}
+          {probeReport.avgContrastRatio}:1
+        </div>
+      )}
     </div>
   );
 };

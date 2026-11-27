@@ -1,10 +1,94 @@
-import type { Box3Bounds, RiggingTruss, SoffitObstacle, Vec3, Venue, VenueLayer } from './types';
+import * as THREE from 'three';
+import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree, MeshBVH } from 'three-mesh-bvh';
+import type {
+  Box3Bounds,
+  LayerRole,
+  RiggingTruss,
+  SoffitObstacle,
+  Vec3,
+  Venue,
+  VenueLayer,
+  WalkableFloorZone,
+} from './types';
+
+// Wire accelerated BVH raycasting globally onto Three.js BufferGeometry & Mesh
+(THREE.BufferGeometry.prototype as unknown as { computeBoundsTree: typeof computeBoundsTree }).computeBoundsTree =
+  computeBoundsTree;
+(THREE.BufferGeometry.prototype as unknown as { disposeBoundsTree: typeof disposeBoundsTree }).disposeBoundsTree =
+  disposeBoundsTree;
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
+
+export interface LayerMeshBuffer {
+  layerId: string;
+  name: string;
+  positions: Float32Array; // Non-indexed or indexed world-space vertices (meters)
+  normals: Float32Array;
+  uvs?: Float32Array;
+  indices?: Uint32Array;
+}
+
+export interface VenueMeshRuntime {
+  venueId: string;
+  layers: Map<string, LayerMeshBuffer>;
+  /** Cached BVH per role-signature + visibility mask */
+  bvhCache: Map<
+    string,
+    {
+      geometry: THREE.BufferGeometry;
+      mesh: THREE.Mesh;
+      triLayerIds: string[];
+    }
+  >;
+}
+
+export interface RaycastHitResult {
+  hit: boolean;
+  distanceM: number;
+  hitPoint: Vec3;
+  hitNormal: Vec3;
+  layerId?: string;
+}
 
 /**
- * SceneGeometryEngine:
- * Deep module hiding unit auto-correction (cm -> m 100x bug), outlier ground slab
- * exclusion (Group1), truss/soffit clearance detection, and analytical raycasting.
+ * In-memory registry of triangle meshes keyed by Venue.id.
+ * Keeps VeldLuxProject JSON state fast & serializable while allowing headless
+ * `bun test`, `veldlux-mcp`, and `Viewport3D` to share exact triangle BVH raycasts.
  */
+const VENUE_MESH_REGISTRY = new Map<string, VenueMeshRuntime>();
+let floorPlanHydrator: ((venue: Venue) => void) | null = null;
+
+export function registerFloorPlanHydrator(fn: (venue: Venue) => void): void {
+  floorPlanHydrator = fn;
+}
+
+export function registerVenueMeshBuffers(venueId: string, buffers: LayerMeshBuffer[]): void {
+  const map = new Map<string, LayerMeshBuffer>();
+  for (const b of buffers) {
+    map.set(b.layerId, b);
+  }
+  const prev = VENUE_MESH_REGISTRY.get(venueId);
+  if (prev) {
+    for (const entry of prev.bvhCache.values()) {
+      entry.geometry.dispose();
+    }
+  }
+  VENUE_MESH_REGISTRY.set(venueId, {
+    venueId,
+    layers: map,
+    bvhCache: new Map(),
+  });
+}
+
+export function getVenueMeshBuffers(venueId: string): LayerMeshBuffer[] | null {
+  const rt = VENUE_MESH_REGISTRY.get(venueId);
+  if (!rt || rt.layers.size === 0) return null;
+  return Array.from(rt.layers.values());
+}
+
+export function hasVenueMeshBuffers(venueId: string): boolean {
+  const rt = VENUE_MESH_REGISTRY.get(venueId);
+  return !!rt && rt.layers.size > 0;
+}
 
 export function boundsSize(b: Box3Bounds): Vec3 {
   return {
@@ -40,8 +124,9 @@ export function detectScaleFactor(rawBounds: Box3Bounds): {
 
 /**
  * Automatically classifies layers:
- * - Outlier ground slabs (>2.5x median footprint and flat Y < 0.5m, or named Group1) -> 'excluded'
- * - Truss/beam groups (named Group3 / Truss / Rangka / Beam) -> 'truss'
+ * - Outlier ground slabs (>4x median footprint and flat, or named Group1) -> 'excluded'
+ * - Truss/beam groups (named Group3 / Truss / Rangka / Besi) -> 'truss'
+ * - Pillars/columns (KOL*, Pillar, Tiang, Column) -> 'occluder'
  * - Everything else -> 'receiver'
  */
 export function classifyVenueLayers(layers: VenueLayer[]): VenueLayer[] {
@@ -61,7 +146,7 @@ export function classifyVenueLayers(layers: VenueLayer[]): VenueLayer[] {
     if (
       lower === 'group1' ||
       lower.includes('ground_slab') ||
-      (area > Math.max(medianArea * 4, 5000) && s.y < 1.0)
+      (area > Math.max(medianArea * 4, 5000) && s.y <= 3.5 && l.triangleCount <= 24)
     ) {
       return { ...l, role: 'excluded', visible: false };
     }
@@ -73,13 +158,332 @@ export function classifyVenueLayers(layers: VenueLayer[]): VenueLayer[] {
     ) {
       return { ...l, role: 'truss', visible: true };
     }
+    if (lower.startsWith('kol') || lower.includes('pillar') || lower.includes('column')) {
+      return { ...l, role: 'occluder', visible: true };
+    }
     return { ...l, role: l.role || 'receiver' };
   });
 }
 
+function getOrBuildBvh(
+  venue: Venue,
+  roles: LayerRole[] = ['receiver', 'occluder'],
+): { mesh: THREE.Mesh; triLayerIds: string[] } | null {
+  const rt = VENUE_MESH_REGISTRY.get(venue.id);
+  if (!rt || rt.layers.size === 0) return null;
+
+  const hasIsolated = venue.layers.some((l) => l.isolated);
+  const activeLayers = venue.layers.filter((l) => {
+    if (l.role === 'excluded') return false;
+    if (!roles.includes(l.role)) return false;
+    if (hasIsolated && !l.isolated && l.id !== 'layer-interior-floor') return false;
+    return true;
+  });
+
+  if (activeLayers.length === 0) return null;
+
+  const sig = activeLayers.map((l) => `${l.id}:${l.role}`).join('|');
+  const cached = rt.bvhCache.get(sig);
+  if (cached) return { mesh: cached.mesh, triLayerIds: cached.triLayerIds };
+
+  let totalVerts = 0;
+  const expanded: Array<{ layerId: string; pos: Float32Array; norm: Float32Array }> = [];
+
+  for (const l of activeLayers) {
+    const buf = rt.layers.get(l.id);
+    if (!buf) continue;
+    if (buf.indices) {
+      const count = buf.indices.length;
+      const p = new Float32Array(count * 3);
+      const n = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        const idx = buf.indices[i] * 3;
+        p[i * 3] = buf.positions[idx];
+        p[i * 3 + 1] = buf.positions[idx + 1];
+        p[i * 3 + 2] = buf.positions[idx + 2];
+        n[i * 3] = buf.normals[idx];
+        n[i * 3 + 1] = buf.normals[idx + 1];
+        n[i * 3 + 2] = buf.normals[idx + 2];
+      }
+      expanded.push({ layerId: l.id, pos: p, norm: n });
+      totalVerts += count;
+    } else {
+      expanded.push({ layerId: l.id, pos: buf.positions, norm: buf.normals });
+      totalVerts += buf.positions.length / 3;
+    }
+  }
+
+  if (totalVerts === 0) return null;
+
+  const mergedPos = new Float32Array(totalVerts * 3);
+  const mergedNorm = new Float32Array(totalVerts * 3);
+  const triLayerIds: string[] = new Array(Math.floor(totalVerts / 3));
+
+  let offset = 0;
+  let triIdx = 0;
+  for (const item of expanded) {
+    mergedPos.set(item.pos, offset);
+    mergedNorm.set(item.norm, offset);
+    const tris = Math.floor(item.pos.length / 9);
+    for (let t = 0; t < tris; t++) {
+      triLayerIds[triIdx++] = item.layerId;
+    }
+    offset += item.pos.length;
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(mergedPos, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(mergedNorm, 3));
+  (geometry as unknown as { boundsTree: MeshBVH }).boundsTree = new MeshBVH(geometry);
+
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
+  );
+  rt.bvhCache.set(sig, { geometry, mesh, triLayerIds });
+  return { mesh, triLayerIds };
+}
+
+/**
+ * Synthesizes fallback architectural wall + floor triangle meshes for the Magic Splash
+ * preset whenever binary WAHANA_1.fbx has not yet been loaded into memory, so even pure
+ * synchronous unit tests get real BVH interior corridor/trapezoid/hall raycasts instead
+ * of bogus outer-AABB void hits!
+ */
+export function ensureDefaultMagicSplashMesh(venue: Venue): void {
+  if (hasVenueMeshBuffers(venue.id)) return;
+  if (venue.floorPlan && floorPlanHydrator) {
+    floorPlanHydrator(venue);
+    return;
+  }
+  if (venue.id !== 'venue-wahana') return;
+
+  const trisPos: number[] = [];
+  const trisNorm: number[] = [];
+
+  const pushQuad = (a: Vec3, b: Vec3, c: Vec3, d: Vec3, n: Vec3) => {
+    trisPos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    trisPos.push(a.x, a.y, a.z, c.x, c.y, c.z, d.x, d.y, d.z);
+    for (let k = 0; k < 6; k++) trisNorm.push(n.x, n.y, n.z);
+  };
+
+  const pushWallSeg = (x1: number, z1: number, x2: number, z2: number, y0 = 0, y1 = 4.6) => {
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const len = Math.hypot(dx, dz) || 1;
+    const nx = -dz / len;
+    const nz = dx / len;
+    pushQuad(
+      { x: x1, y: y0, z: z1 },
+      { x: x2, y: y0, z: z2 },
+      { x: x2, y: y1, z: z2 },
+      { x: x1, y: y1, z: z1 },
+      { x: nx, y: 0, z: nz },
+    );
+  };
+
+  const pushFloorRect = (minX: number, maxX: number, minZ: number, maxZ: number, y = 0.075) => {
+    pushQuad(
+      { x: minX, y, z: maxZ },
+      { x: maxX, y, z: maxZ },
+      { x: maxX, y, z: minZ },
+      { x: minX, y, z: minZ },
+      { x: 0, y: 1, z: 0 },
+    );
+  };
+
+  // Floor polygons matching exact WAHANA_1.fbx interior footprint
+  pushFloorRect(49.6, 57.1, -56.0, -52.8, 0.075); // Entrance
+  pushFloorRect(48.6, 58.1, -65.5, -56.0, 0.075); // Pool
+  pushFloorRect(40.6, 57.1, -76.6, -65.5, 0.075); // Main Hall
+  pushFloorRect(41.6, 55.1, -93.6, -76.6, 0.075); // Trapezoid
+  pushFloorRect(40.0, 50.0, -104.6, -93.6, 0.075); // L-Bend Siku
+  pushFloorRect(19.9, 40.2, -104.6, -98.2, 0.075); // 20m Corridor
+
+  // Interior walls matching exact WAHANA_1.fbx BVH scan
+  pushWallSeg(49.62, -52.8, 57.07, -52.8); // Front Entrance fascia
+  pushWallSeg(49.62, -56.0, 49.62, -52.8); // Entrance Left
+  pushWallSeg(57.07, -52.8, 57.07, -56.0); // Entrance Right
+  pushWallSeg(48.62, -65.5, 48.62, -56.0); // Pool Left
+  pushWallSeg(58.07, -56.0, 58.07, -65.5); // Pool Right
+  pushWallSeg(40.62, -65.5, 48.62, -65.5); // Hall-Pool step wall
+  pushWallSeg(40.62, -76.6, 40.62, -65.5); // Main Hall Left
+  pushWallSeg(57.07, -65.5, 57.07, -76.6); // Main Hall Right
+  pushWallSeg(43.39, -93.6, 40.62, -76.6); // Trapezoid Left angled
+  pushWallSeg(57.07, -76.6, 53.31, -93.6); // Trapezoid Right angled
+  pushWallSeg(53.31, -93.6, 43.71, -104.6); // Diagonal Bend Outer 45°
+  pushWallSeg(40.02, -98.24, 43.39, -93.6); // Diagonal Bend Inner
+  pushWallSeg(19.93, -98.24, 40.02, -98.24); // Corridor South (Dinding Kiri)
+  pushWallSeg(43.71, -104.54, 19.93, -104.54); // Corridor North (Dinding Kanan)
+  pushWallSeg(19.93, -104.54, 19.93, -98.24); // Corridor West End
+
+  // Soffit obstacle mesh
+  const soffitPos: number[] = [];
+  const soffitNorm: number[] = [];
+  for (const s of venue.soffits) {
+    const b = s.bounds;
+    // Top face & underside face
+    soffitPos.push(
+      b.min.x, b.max.y, b.max.z, b.max.x, b.max.y, b.max.z, b.max.x, b.max.y, b.min.z,
+      b.min.x, b.max.y, b.max.z, b.max.x, b.max.y, b.min.z, b.min.x, b.max.y, b.min.z,
+    );
+    for (let k = 0; k < 6; k++) soffitNorm.push(0, 1, 0);
+  }
+
+  const buffers: LayerMeshBuffer[] = [
+    {
+      layerId: 'layer-group158',
+      name: 'Group158',
+      positions: new Float32Array(trisPos),
+      normals: new Float32Array(trisNorm),
+    },
+  ];
+  if (soffitPos.length > 0) {
+    buffers.push({
+      layerId: 'layer-soffits',
+      name: 'Soffits',
+      positions: new Float32Array(soffitPos),
+      normals: new Float32Array(soffitNorm),
+    });
+  }
+
+  registerVenueMeshBuffers(venue.id, buffers);
+}
+
+const _raycaster = new THREE.Raycaster();
+const _origin = new THREE.Vector3();
+const _dir = new THREE.Vector3();
+
+/**
+ * Primary BVH-accelerated 3D raycast against Venue triangles (falling back to analytic
+ * bounds only for minimal custom test stubs without registered triangles).
+ */
+export function raycastVenue(
+  origin: Vec3,
+  dir: Vec3,
+  venue: Venue,
+  roles: LayerRole[] = ['receiver', 'occluder'],
+): RaycastHitResult {
+  // Check explicit soffit obstacles first when shooting downward
+  if (dir.y < -0.35) {
+    for (const s of venue.soffits) {
+      if (pointInBoxXZ(origin, s.bounds, 0.05) && origin.y > s.undersideY) {
+        const d = Math.max(0.05, (origin.y - s.bounds.max.y) / Math.max(0.05, -dir.y));
+        return {
+          hit: true,
+          distanceM: d,
+          hitPoint: { x: origin.x + dir.x * d, y: s.bounds.max.y, z: origin.z + dir.z * d },
+          hitNormal: { x: 0, y: 1, z: 0 },
+          layerId: s.id,
+        };
+      }
+    }
+  }
+
+  ensureDefaultMagicSplashMesh(venue);
+  const bvhEntry = getOrBuildBvh(venue, roles);
+
+  if (bvhEntry) {
+    _origin.set(origin.x, origin.y, origin.z);
+    _dir.set(dir.x, dir.y, dir.z).normalize();
+    _raycaster.set(_origin, _dir);
+    _raycaster.near = 0.08;
+    _raycaster.far = 250;
+    (_raycaster as unknown as { firstHitOnly: boolean }).firstHitOnly = true;
+
+    const hits = _raycaster.intersectObject(bvhEntry.mesh, false);
+    if (hits.length > 0) {
+      const h = hits[0];
+      const fn = h.face?.normal ?? new THREE.Vector3(0, 1, 0);
+      let nx = fn.x;
+      let ny = fn.y;
+      let nz = fn.z;
+      // Ensure normal faces against incoming ray (handles double-sided SketchUp windings)
+      if (nx * _dir.x + ny * _dir.y + nz * _dir.z > 0) {
+        nx = -nx;
+        ny = -ny;
+        nz = -nz;
+      }
+      const triIdx = h.faceIndex ?? 0;
+      return {
+        hit: true,
+        distanceM: h.distance,
+        hitPoint: { x: h.point.x, y: h.point.y, z: h.point.z },
+        hitNormal: { x: nx, y: ny, z: nz },
+        layerId: bvhEntry.triLayerIds[triIdx],
+      };
+    }
+  }
+
+  return raycastVenueAnalyticFallback(origin, dir, venue);
+}
+
+/**
+ * Legacy-compatible alias that automatically uses MeshBVH when Venue triangles exist.
+ */
+export function raycastVenueAnalytic(
+  origin: Vec3,
+  dir: Vec3,
+  venue: Venue,
+): { distanceM: number; hitPoint: Vec3; hitNormal: Vec3; hit?: boolean; layerId?: string } {
+  return raycastVenue(origin, dir, venue);
+}
+
+function raycastVenueAnalyticFallback(
+  origin: Vec3,
+  dir: Vec3,
+  venue: Venue,
+): RaycastHitResult {
+  if (dir.y < -0.5) {
+    const floorY = Math.max(0.0, Math.min(0.075, venue.bounds.min.y + 0.075));
+    const d = Math.max(0.1, (origin.y - floorY) / -dir.y);
+    return {
+      hit: true,
+      distanceM: d,
+      hitPoint: { x: origin.x + dir.x * d, y: floorY, z: origin.z + dir.z * d },
+      hitNormal: { x: 0, y: 1, z: 0 },
+    };
+  }
+
+  const b = venue.bounds;
+  let bestT = Infinity;
+  let bestNormal: Vec3 = { x: 0, y: 0, z: 1 };
+
+  const planes: Array<{ axis: 'x' | 'z'; val: number; normal: Vec3 }> = [
+    { axis: 'x', val: b.min.x, normal: { x: 1, y: 0, z: 0 } },
+    { axis: 'x', val: b.max.x, normal: { x: -1, y: 0, z: 0 } },
+    { axis: 'z', val: b.min.z, normal: { x: 0, y: 0, z: 1 } },
+    { axis: 'z', val: b.max.z, normal: { x: 0, y: 0, z: -1 } },
+  ];
+
+  for (const pl of planes) {
+    const denom = dir[pl.axis];
+    if (Math.abs(denom) < 1e-6) continue;
+    const t = (pl.val - origin[pl.axis]) / denom;
+    if (t > 0.2 && t < bestT) {
+      bestT = t;
+      bestNormal = pl.normal;
+    }
+  }
+
+  const hit = Number.isFinite(bestT);
+  if (!hit) bestT = 5.5;
+
+  return {
+    hit,
+    distanceM: bestT,
+    hitPoint: {
+      x: origin.x + dir.x * bestT,
+      y: origin.y + dir.y * bestT,
+      z: origin.z + dir.z * bestT,
+    },
+    hitNormal: bestNormal,
+  };
+}
+
 /**
  * Checks whether a projector or light at `origin` aimed along `dir` collides with a
- * low soffit obstacle (e.g. Y=2.85m concrete bridge) or sits above the venue ceiling.
+ * low soffit obstacle (e.g. Y=2.85m concrete bridge) or hits an obstacle within `minThrowM`.
  */
 export function checkClearance(
   origin: Vec3,
@@ -89,7 +493,6 @@ export function checkClearance(
 ): { ok: boolean; blockedBy?: SoffitObstacle; hitDistanceM?: number; note?: string } {
   for (const soffit of venue.soffits) {
     if (pointInBoxXZ(origin, soffit.bounds, 0.2)) {
-      // If shooting downward from above the soffit underside, it will hit the soffit top!
       if (dir.y < -0.5 && origin.y > soffit.undersideY) {
         const dist = Math.max(0.05, origin.y - soffit.bounds.max.y);
         return {
@@ -102,13 +505,13 @@ export function checkClearance(
     }
   }
   if (dir.y < -0.5) {
-    const floorY = Math.max(0.075, venue.bounds.min.y);
-    const dist = origin.y - floorY;
+    const hit = raycastVenue(origin, dir, venue, ['receiver', 'occluder']);
+    const dist = hit.hit ? hit.distanceM : origin.y - Math.max(0.075, venue.bounds.min.y);
     if (dist < minThrowM) {
       return {
         ok: false,
         hitDistanceM: dist,
-        note: `Throw distance ${dist.toFixed(2)}m is below minimum ${minThrowM}m.`,
+        note: `Throw distance ${dist.toFixed(2)}m is below minimum ${minThrowM}m (beam obstructed).`,
       };
     }
   }
@@ -134,68 +537,32 @@ export function findNearestTruss(pos: Vec3, trusses: RiggingTruss[]): RiggingTru
 }
 
 /**
- * Analytical raycast against active receiver layers & venue interior shell.
- * Used headlessly in packages/core & MCP server; Three.js BVH augments this in-browser.
+ * Derives walkable floor sample boxes dynamically from any Venue's floor mesh or bounds
+ * when explicit `venue.floorZones` are not defined.
  */
-export function raycastVenueAnalytic(
-  origin: Vec3,
-  dir: Vec3,
-  venue: Venue,
-): { distanceM: number; hitPoint: Vec3; hitNormal: Vec3 } {
-  // Check soffits first if shooting downward
-  if (dir.y < -0.5) {
-    for (const s of venue.soffits) {
-      if (pointInBoxXZ(origin, s.bounds, 0.05) && origin.y > s.undersideY) {
-        const d = Math.max(0.05, (origin.y - s.bounds.max.y) / -dir.y);
-        return {
-          distanceM: d,
-          hitPoint: { x: origin.x + dir.x * d, y: s.bounds.max.y, z: origin.z + dir.z * d },
-          hitNormal: { x: 0, y: 1, z: 0 },
-        };
-      }
-    }
-    const floorY = 0.075;
-    const d = Math.max(0.1, (origin.y - floorY) / -dir.y);
-    return {
-      distanceM: d,
-      hitPoint: { x: origin.x + dir.x * d, y: floorY, z: origin.z + dir.z * d },
-      hitNormal: { x: 0, y: 1, z: 0 },
-    };
+export function resolveVenueFloorZones(venue: Venue): WalkableFloorZone[] {
+  if (venue.floorZones && venue.floorZones.length > 0) {
+    return venue.floorZones;
   }
-
-  // Horizontal wall raycast against active venue receiver bounds
+  if (venue.id === 'venue-wahana') {
+    return [
+      { minX: 49.7, maxX: 57.0, minZ: -57.0, maxZ: -53.0, floorY: 0.075, sector: 'Sektor 1 Entrance' },
+      { minX: 49.0, maxX: 57.5, minZ: -63.0, maxZ: -57.0, floorY: 0.075, sector: 'Sektor 2 Pool' },
+      { minX: 40.7, maxX: 57.0, minZ: -78.0, maxZ: -63.0, floorY: 0.075, sector: 'Sektor 3 Main Hall' },
+      { minX: 43.0, maxX: 53.0, minZ: -94.0, maxZ: -78.0, floorY: 0.075, sector: 'Sektor 3 Trapezoid' },
+      { minX: 20.0, maxX: 45.0, minZ: -104.5, maxZ: -98.5, floorY: 0.075, sector: 'Sektor 4-5 Corridor' },
+    ];
+  }
   const b = venue.bounds;
-  let bestT = Infinity;
-  let bestNormal: Vec3 = { x: 0, y: 0, z: 1 };
-
-  const planes: Array<{ axis: 'x' | 'z'; val: number; normal: Vec3 }> = [
-    { axis: 'x', val: b.min.x, normal: { x: 1, y: 0, z: 0 } },
-    { axis: 'x', val: b.max.x, normal: { x: -1, y: 0, z: 0 } },
-    { axis: 'z', val: b.min.z, normal: { x: 0, y: 0, z: 1 } },
-    { axis: 'z', val: b.max.z, normal: { x: 0, y: 0, z: -1 } },
-  ];
-
-  for (const pl of planes) {
-    const denom = dir[pl.axis];
-    if (Math.abs(denom) < 1e-6) continue;
-    const t = (pl.val - origin[pl.axis]) / denom;
-    if (t > 0.2 && t < bestT) {
-      bestT = t;
-      bestNormal = pl.normal;
-    }
-  }
-
-  if (!Number.isFinite(bestT)) {
-    bestT = 5.5;
-  }
-
-  return {
-    distanceM: bestT,
-    hitPoint: {
-      x: origin.x + dir.x * bestT,
-      y: origin.y + dir.y * bestT,
-      z: origin.z + dir.z * bestT,
+  const pad = 0.4;
+  return [
+    {
+      minX: b.min.x + pad,
+      maxX: b.max.x - pad,
+      minZ: b.min.z + pad,
+      maxZ: b.max.z - pad,
+      floorY: b.min.y,
+      sector: venue.name,
     },
-    hitNormal: bestNormal,
-  };
+  ];
 }

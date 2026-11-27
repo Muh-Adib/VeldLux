@@ -1,7 +1,49 @@
 import { pointInBoxXZ } from './geometry';
-import type { FixtureAudit, StageFixture, Vec3, Venue } from './types';
+import type { FixtureAudit, FixtureKind, StageFixture, Vec3, Venue } from './types';
 
 const MAX_SHADOW_CASTING_FIXTURES = 8;
+
+const FIXTURE_DEFAULTS: Record<
+  FixtureKind,
+  { powerWatts: number; castsShadow: boolean; beamAngleDeg: number }
+> = {
+  'led-par': { powerWatts: 180, castsShadow: true, beamAngleDeg: 35 },
+  'fountain-wash': { powerWatts: 180, castsShadow: true, beamAngleDeg: 30 },
+  'moving-head': { powerWatts: 380, castsShadow: true, beamAngleDeg: 18 },
+  'led-panel': { powerWatts: 600, castsShadow: false, beamAngleDeg: 120 },
+  'fog-machine': { powerWatts: 1500, castsShadow: false, beamAngleDeg: 60 },
+};
+
+/**
+ * Hydrates StageFixture hardware power and shadow-budget defaults in ONE place
+ * so UI and MCP adapters never duplicate fixture rules.
+ */
+export function hydrateStageFixture(
+  partial: Partial<StageFixture> & Pick<StageFixture, 'id' | 'name' | 'kind' | 'position' | 'target'>,
+): StageFixture {
+  const defs = FIXTURE_DEFAULTS[partial.kind] ?? FIXTURE_DEFAULTS['led-par'];
+  return {
+    id: partial.id,
+    name: partial.name,
+    kind: partial.kind,
+    sectorId: partial.sectorId,
+    power: partial.power ?? true,
+    position: { ...partial.position },
+    target: { ...partial.target },
+    colorHex: partial.colorHex ?? '#38bdf8',
+    intensity: partial.intensity ?? 80,
+    beamAngleDeg: partial.beamAngleDeg ?? defs.beamAngleDeg,
+    powerWatts: partial.powerWatts ?? defs.powerWatts,
+    castsShadow:
+      partial.kind === 'fog-machine'
+        ? (partial.castsShadow ?? false)
+        : (partial.castsShadow ?? defs.castsShadow),
+    panelSize:
+      partial.kind === 'led-panel'
+        ? (partial.panelSize ?? { widthM: 5.6, heightM: 1.6 })
+        : partial.panelSize,
+  };
+}
 
 /**
  * StageLightingEngine:
@@ -17,7 +59,6 @@ export function auditStageFixtures(fixtures: StageFixture[], venue: Venue): Fixt
     const dz = fx.target.z - fx.position.z;
     const dist = Math.round(Math.hypot(dx, dy, dz) * 100) / 100;
 
-    // Fog machines should never consume spotlight shadow slots
     if (fx.kind === 'fog-machine' && fx.castsShadow) {
       return {
         fixtureId: fx.id,
@@ -39,7 +80,6 @@ export function auditStageFixtures(fixtures: StageFixture[], venue: Venue): Fixt
       }
     }
 
-    // Check if fixture sits above a soffit while aiming downward
     for (const soffit of venue.soffits) {
       if (
         pointInBoxXZ(fx.position, soffit.bounds, 0.1) &&

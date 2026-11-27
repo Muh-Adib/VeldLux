@@ -1,20 +1,20 @@
 # VeldLux Architecture (`/codebase-design`)
 
-VeldLux is structured around **six deep modules** separated by clean **seams**. Each module hides complex 3D, optical, photometric, or protocol logic behind a small, testable interface.
+VeldLux is structured around **six deep modules** separated by clean **seams**. Each module hides complex 3D mesh/BVH, CAD extrusion, off-axis optical, projective shader, photometric, or protocol logic behind a small, deterministic interface.
 
 ## Module Map & Seams
 
 | Module | Package | Interface (Small Surface) | Depth (Hidden Complexity) |
 |---|---|---|---|
-| **SceneGeometryEngine** | `packages/core/src/geometry.ts` | `normalizeVenue()`, `classifyLayers()`, `extractTrusses()`, `raycastSurface()`, `checkClearance()` | Unit auto-correction (`cm → m`), outlier slab exclusion (`Group1`), BVH ray-triangle/box intersection, soffit/bridge collision detection |
-| **OpticalSolverEngine** | `packages/core/src/optics.ts` | `measureHead()`, `computeFootprint()`, `solveFloorGrid()`, `solveWallSpan()` | Verified manufacturer catalog enforcement, gimbal-lock-free nadir/wall math, exact `lux` / `nit` / `mm/px` radiometry, `18–24%` green-seam layout synthesis |
-| **BlendAndMaskEngine** | `packages/core/src/blending.ts` | `detectSurfaces()`, `solveSeams()`, `auditCoverage()`, `buildCalibrationSpec()` | Unified shared-canvas + quad-warp seam math, `S-Curve`/`Gamma 2.2` luminance-sum QC, `>81°` fold-masking, exact `1:1` physical-aspect calibration grid math |
-| **StageLightingEngine** | `packages/core/src/lighting.ts` | `validateFixture()`, `aimFixtureAt()`, `auditShadowBudget()` | LED PAR, LED Panel, Fountain Wash, Moving Head & Fog Machine occlusion checks (eliminating `0 lx` heat-baker errors) |
-| **ProjectStore** | `packages/core/src/store.ts` | `dispatch()`, `undo()`, `redo()`, `importFlxJson()`, `exportJson()`, `generateTechRiderMarkdown()` | Atomic command history, full FieldLux `.flx.json` import compatibility, single source of truth shared by Web UI and MCP Server |
-| **McpAgentBridge** | `packages/mcp-server` | 10 MCP Tools over STDIO + WebSocket (`ws://127.0.0.1:4310`) | Live bi-directional state sync between AI agents and the 3D browser viewport, batch placement, gap-finder QC audit |
+| **SceneGeometryEngine** | `packages/core/src/geometry.ts`, `loaders.ts`, `modeling2d.ts` | `loadVenueFrom3DAsset()`, `extrudeVenueFromFloorPlan()`, `classifyVenueLayers()`, `raycastVenue()`, `checkClearance()`, `findNearestTruss()` | `FBX`/`GLB`/`OBJ` & `DXF` parsing, `100×` `cm→m` auto-scale, `Group1` slab exclusion, truss/soffit/floor extraction, 2-point ruler calibration, mitered wall extrusion, Earcut floor triangulation, SAH `MeshBVH` |
+| **OpticalSolverEngine** | `packages/core/src/optics.ts`, `projectionShader.ts` | `computeProjectorMatrices()`, `measureHead()`, `sampleLensView13Pt()`, `solveFloorGrid()`, `solveWallSpan()`, `createVenueReceiverMaterial()` | Verified manufacturer catalog enforcement, off-axis asymmetric frustum (`V/H-Shift`), gimbal-lock-free nadir basis, 64-projector GPU projective texture shader, `>81°` fold mask, $8\times 8$ depth shadow atlas |
+| **BlendAndMaskEngine** | `packages/core/src/blending.ts` | `detectSurfacesAndSlices()`, `solveGroupSeams()`, `solveHomography()`, `evaluatePolygonMasks()`, `buildCalibrationSpec()`, `auditFloorCoverage()`, `auditWallCoverage()` | Wall + floor `Shared Canvas` UV slicing, `Linear`/`Gamma 2.2`/`S-Curve` seam solver, $3\times 3$ DLT `Corner Pin` homography, feathered SDF `Polygon Mask`, `1:1` metric `Calibration Grid` synthesis |
+| **PhotometricAndLightingEngine** | `packages/core/src/photometrics.ts`, `lighting.ts` | `evaluateSurfacePhotometrics()`, `evaluatePointPhotometrics()`, `hydrateStageFixture()`, `auditStageFixtures()`, `aimFixtureAt()` | Point-by-point `lux`, `nit`, `mm/px`, Beer-Lambert fog attenuation, ANSI `Contrast Ratio` (`CR`), `Absolute`/`Norm`/`Deviation` heatmap scales, `Stage Fixture` shadow-budget & occlusion validation |
+| **ProjectStore** | `packages/core/src/store.ts`, `sync.ts` | `dispatch()`, `undo()`, `redo()`, `importFlxJson()`, `exportFlxJson()`, `exportTechRiderMarkdown()`, `exportTechRiderHtml()`, `createInMemorySyncPair()` | Atomic undoable domain commands, monotonic `revision` + `originClientId` echo-free `LiveSync`, lossless FieldLux `.flx.json` v1.1 round-trip, BOM & engineering report generation |
+| **McpAgentBridge** | `packages/mcp-server` | 18 MCP Tools over STDIO + HTTP/WebSocket (`ws://127.0.0.1:4310`) | Live bi-directional state & Undo/Redo sync between AI agents and the 3D browser studio, asset serving, batch layout synthesis, photometric & gap QC |
 
 ## Design Invariants
-1. **Zero business logic in UI components**: `apps/web` renders state from `ProjectStore` and dispatches commands; all math lives in `packages/core` and is tested headlessly via `bun test`.
-2. **Real-brand hardware only**: `ProjectorHead` creation validates Throw Ratio, V-Shift, H-Shift, and Lumens against `packages/core/src/catalog.ts` unless explicitly marked `Custom`.
-3. **WebGL resilience**: `Viewport3D` registers `webglcontextlost` / `webglcontextrestored` handlers and uses lightweight uniform-driven projective textures so 60+ projectors never crash Chrome's GPU process.
-4. **Live MCP Parity**: Every operation a human can do in the studio UI (import, classify layers, place projectors/lights, detect surfaces, solve seams, switch to `1:1` calibration, run QC audit) is exposed as a deterministic MCP tool.
+1. **Zero business logic in UI**: `apps/web` renders `Venue` triangle buffers and `ShaderMaterial` from `packages/core` and dispatches atomic commands to `ProjectStore`; all geometry, optics, blending, and photometrics are verified headlessly via `bun test`.
+2. **Unified `Venue` geometry**: Imported 3D models (`WAHANA_1.fbx`) and extruded 2D `Floor Plan` drawings produce the exact same indexed triangle + `MeshBVH` structure.
+3. **Zero projection spill**: Projections are evaluated exclusively inside the fragment shader of `Venue` `receiver` meshes with frustum clipping, `>81°` fold-masking, and depth shadow occlusion.
+4. **Live MCP Parity**: Every studio capability has a deterministic 1:1 MCP tool synchronized live with the browser viewport without echo loops.

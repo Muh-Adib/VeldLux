@@ -1,48 +1,197 @@
 #!/usr/bin/env bun
+import { resolve } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
   buildCalibrationSpec,
   createMagicSplashPreset,
-  getProjectorSpec,
+  createProjectFromPreset,
+  evaluateSurfacePhotometrics,
+  importFlxJson,
+  loadVenueFrom3DAsset,
   measureHead,
+  parseDxfToFloorPlan,
   PROJECTOR_CATALOG,
   ProjectStore,
+  sampleLensView13Pt,
   solveFloorGrid,
   solveGroupSeams,
+  solveWallSpan,
+  type FloorPlanSpec,
+  type PresetId,
 } from '@veldlux/core';
 import { z } from 'zod';
 import { startLiveSyncBridge } from './bridge';
 
 const store = new ProjectStore(createMagicSplashPreset());
 
-// Start local WebSocket bridge (non-fatal if port already bound by another instance)
+// Auto-hydrate real WAHANA_1.fbx triangles if present in repo data/magic-splash/
+try {
+  const defaultFbxPath = resolve(import.meta.dir, '../../../data/magic-splash/WAHANA_1.fbx');
+  const file = Bun.file(defaultFbxPath);
+  if (await file.exists()) {
+    const buf = await file.arrayBuffer();
+    const realVenue = await loadVenueFrom3DAsset(buf, 'WAHANA (1).fbx', {
+      venueId: 'venue-wahana',
+      venueName: 'WAHANA Magic Splash — The Jungle',
+      modelUrl: '/magic-splash/WAHANA_1.fbx',
+    });
+    store.dispatch({ type: 'SET_VENUE', venue: realVenue });
+  }
+} catch {
+  // Fallback analytic/BVH mesh remains active
+}
+
 try {
   startLiveSyncBridge(store, Number(process.env.VELDLUX_WS_PORT ?? 4310));
 } catch {
-  // Port already in use; MCP server still works in headless mode
+  // Port already bound; STDIO MCP remains active
 }
 
 const server = new McpServer({
   name: 'veldlux-mcp',
-  version: '1.0.0',
+  version: '2.0.0',
 });
 
 server.tool(
   'venue_inspect',
-  'Inspect Venue 3D bounds, classified layers (Receiver/Truss/Excluded), overhead Rigging Trusses, and Soffit Obstacles.',
+  'Inspect Venue 3D bounds, classified layers (Receiver/Truss/Occluder/Excluded), overhead Rigging Trusses, Soffit Obstacles, and walkable floor zones.',
   {},
-  async () => {
-    const { venue } = store.getState();
+  async () => ({
+    content: [{ type: 'text', text: JSON.stringify(store.getState().venue, null, 2) }],
+  }),
+);
+
+server.tool(
+  'venue_load_3d_file',
+  'Load a real 3D architectural model (.fbx, .glb, .gltf, .obj) from disk, auto-normalize 100x cm->m scale, classify Group1/Group3/KOL layers, and build MeshBVH.',
+  {
+    filePath: z.string(),
+    forceScale: z.number().optional(),
+  },
+  async ({ filePath, forceScale }) => {
+    const f = Bun.file(filePath);
+    if (!(await f.exists())) {
+      return { content: [{ type: 'text', text: JSON.stringify({ error: `File not found: ${filePath}` }) }] };
+    }
+    const buf = await f.arrayBuffer();
+    const name = filePath.split('/').pop() ?? 'venue.fbx';
+    const venue = await loadVenueFrom3DAsset(buf, name, { forceScale });
+    store.dispatch({ type: 'SET_VENUE', venue });
     return {
-      content: [{ type: 'text', text: JSON.stringify(venue, null, 2) }],
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              venueId: venue.id,
+              scaleFactor: venue.scaleFactor,
+              bounds: venue.bounds,
+              layerCount: venue.layers.length,
+              trussCount: venue.trusses.length,
+              soffitCount: venue.soffits.length,
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'floorplan_extrude_2d',
+  'Extrude a calibrated 2D Floor Plan (2-point ruler scale + polyline walls + closed room polygons, or raw ASCII DXF text) into a 3D BVH Venue.',
+  {
+    venueName: z.string().default('Extruded 2D Venue'),
+    dxfText: z.string().optional(),
+    spec: z
+      .object({
+        widthUnits: z.number(),
+        heightUnits: z.number(),
+        ruler: z.object({
+          p1: z.object({ u: z.number(), v: z.number() }),
+          p2: z.object({ u: z.number(), v: z.number() }),
+          realDistanceM: z.number(),
+          origin: z.object({ u: z.number(), v: z.number() }),
+          rotationDeg: z.number().default(0),
+        }),
+        walls: z.array(
+          z.object({
+            id: z.string(),
+            name: z.string(),
+            points: z.array(z.object({ u: z.number(), v: z.number() })),
+            closed: z.boolean().default(true),
+            heightM: z.number().default(4.0),
+            baseElevationM: z.number().default(0),
+            thicknessM: z.number().default(0.2),
+          }),
+        ),
+        rooms: z.array(
+          z.object({
+            id: z.string(),
+            name: z.string(),
+            outer: z.array(z.object({ u: z.number(), v: z.number() })),
+            elevationM: z.number().default(0),
+          }),
+        ),
+      })
+      .optional(),
+  },
+  async ({ venueName, dxfText, spec }) => {
+    const plan: FloorPlanSpec = dxfText
+      ? parseDxfToFloorPlan(dxfText)
+      : (spec as FloorPlanSpec);
+    store.dispatch({ type: 'EXTRUDE_FLOOR_PLAN', spec: plan, venueName });
+    return {
+      content: [{ type: 'text', text: JSON.stringify(store.getState().venue, null, 2) }],
+    };
+  },
+);
+
+server.tool(
+  'venue_layer_configure',
+  'Toggle visibility, isolate, or set role (receiver / truss / occluder / excluded) for any Venue 3D layer.',
+  {
+    layerId: z.string(),
+    role: z.enum(['receiver', 'truss', 'occluder', 'excluded']).optional(),
+    visible: z.boolean().optional(),
+    isolate: z.boolean().optional(),
+  },
+  async ({ layerId, role, visible, isolate }) => {
+    if (role) store.dispatch({ type: 'SET_LAYER_ROLE', layerId, role });
+    if (visible !== undefined) store.dispatch({ type: 'TOGGLE_LAYER_VISIBILITY', layerId, visible });
+    if (isolate !== undefined) store.dispatch({ type: 'ISOLATE_LAYER', layerId: isolate ? layerId : null });
+    return {
+      content: [{ type: 'text', text: JSON.stringify(store.getState().venue.layers, null, 2) }],
+    };
+  },
+);
+
+server.tool(
+  'preset_load',
+  'Switch active VeldLux project to a verified preset (magic-splash-60pj, magic-splash-27pj-xcross, demo-2d-floorplan, blank-studio).',
+  {
+    presetId: z.enum([
+      'magic-splash-60pj',
+      'magic-splash-27pj-xcross',
+      'demo-2d-floorplan',
+      'blank-studio',
+    ]),
+  },
+  async ({ presetId }) => {
+    const next = createProjectFromPreset(presetId as PresetId);
+    store.dispatch({ type: 'REPLACE_PROJECT', project: next });
+    return {
+      content: [{ type: 'text', text: JSON.stringify(store.runQcAudit(), null, 2) }],
     };
   },
 );
 
 server.tool(
   'catalog_list',
-  'List verified real-manufacturer projector & lens specifications (Epson, Panasonic, Barco).',
+  'List verified real-manufacturer projector & lens specifications (Epson, Panasonic, Barco, Christie).',
   {},
   async () => ({
     content: [{ type: 'text', text: JSON.stringify(Object.values(PROJECTOR_CATALOG), null, 2) }],
@@ -51,7 +200,7 @@ server.tool(
 
 server.tool(
   'project_state',
-  'Get current VeldLux project summary: groups, projector count, fixture count, camera mode, and Play Dock step.',
+  'Get current VeldLux project summary: revision, groups, projector count, fixture count, heatmap/ambient state, camera mode, and Play Dock step.',
   {},
   async () => {
     const s = store.getState();
@@ -62,9 +211,12 @@ server.tool(
           text: JSON.stringify(
             {
               id: s.id,
+              revision: s.revision,
               name: s.name,
               cameraMode: s.cameraMode,
               activeStep: s.activeStep,
+              ambientLux: s.ambientLux,
+              heatmapMode: s.heatmapMode,
               groups: s.groups.map((g) => ({
                 id: g.id,
                 name: g.name,
@@ -88,7 +240,7 @@ server.tool(
 
 server.tool(
   'projector_upsert_batch',
-  'Atomically add or update one or more ProjectorHeads (wall or gimbal-lock-free nadir floor) and return live ThrowTelemetry for each.',
+  'Atomically add or update one or more ProjectorHeads (wall or gimbal-lock-free nadir floor) in ONE undo step and return live ThrowTelemetry.',
   {
     projectors: z.array(
       z.object({
@@ -105,39 +257,54 @@ server.tool(
         throwRatio: z.number().optional(),
         vShiftPct: z.number().default(0),
         hShiftPct: z.number().default(0),
+        brightnessFactorPct: z.number().optional(),
+        stackCount: z.number().optional(),
       }),
     ),
   },
   async ({ projectors }) => {
-    const built = projectors.map((p) => {
-      const spec = getProjectorSpec(p.specId);
-      return {
-        id: p.id,
-        name: p.name,
-        specId: spec.id,
-        groupId: p.groupId,
-        power: true,
-        beamPreview: true,
-        position: { x: p.x, y: p.y, z: p.z },
-        mountMode: p.mountMode,
-        pitchDeg: p.mountMode === 'nadir' ? -90 : p.pitchDeg,
-        yawDeg: p.yawDeg,
-        rollDeg: 0,
-        throwRatio: p.throwRatio ?? spec.throwRatioMin,
-        vShiftPct: p.vShiftPct,
-        hShiftPct: p.hShiftPct,
-        lumens: spec.lumens,
-        resX: spec.resX,
-        resY: spec.resY,
-        masks: [],
-      };
-    });
+    const built = projectors.map((p) => ({
+      id: p.id,
+      name: p.name,
+      specId: p.specId,
+      groupId: p.groupId,
+      position: { x: p.x, y: p.y, z: p.z },
+      mountMode: p.mountMode,
+      pitchDeg: p.mountMode === 'nadir' ? -90 : p.pitchDeg,
+      yawDeg: p.yawDeg,
+      throwRatio: p.throwRatio,
+      vShiftPct: p.vShiftPct,
+      hShiftPct: p.hShiftPct,
+      brightnessFactorPct: p.brightnessFactorPct,
+      stackCount: p.stackCount,
+    }));
     store.dispatch({ type: 'UPSERT_PROJECTORS', projectors: built });
-    store.dispatch({ type: 'DETECT_ALL_SURFACES' });
-    const venue = store.getState().venue;
-    const telemetry = built.map((h) => measureHead(h, venue));
+    const s = store.getState();
+    const ids = new Set(built.map((b) => b.id));
+    const telemetry = s.projectors
+      .filter((h) => ids.has(h.id))
+      .map((h) => measureHead(h, s.venue, s.ambientLux));
     return {
       content: [{ type: 'text', text: JSON.stringify({ updated: built.length, telemetry }, null, 2) }],
+    };
+  },
+);
+
+server.tool(
+  'projector_snap_to_truss',
+  'Snap a ProjectorHead directly underneath the nearest overhead RiggingTruss chord.',
+  { projectorId: z.string() },
+  async ({ projectorId }) => {
+    store.dispatch({ type: 'SNAP_PROJECTOR_TO_TRUSS', id: projectorId });
+    const s = store.getState();
+    const head = s.projectors.find((p) => p.id === projectorId);
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(head ? measureHead(head, s.venue, s.ambientLux) : { error: 'Not found' }, null, 2),
+        },
+      ],
     };
   },
 );
@@ -151,6 +318,7 @@ server.tool(
     zMin: z.number(),
     zMax: z.number(),
     yRig: z.number(),
+    specId: z.string().optional(),
     headingDeg: z.union([z.literal(0), z.literal(90)]).default(0),
     groupId: z.string().default('grp-lantai'),
     namePrefix: z.string().default('Floor'),
@@ -160,7 +328,6 @@ server.tool(
     const heads = solveFloorGrid(params);
     if (params.applyToScene) {
       store.dispatch({ type: 'UPSERT_PROJECTORS', projectors: heads });
-      store.dispatch({ type: 'DETECT_ALL_SURFACES' });
     }
     return {
       content: [{ type: 'text', text: JSON.stringify({ count: heads.length, applied: params.applyToScene, heads }, null, 2) }],
@@ -169,18 +336,51 @@ server.tool(
 );
 
 server.tool(
+  'wall_span_solve',
+  'Automatically synthesize a zero-keystone cross-room wall projector array (`Pitch=0, V-Shift=-50%`) along any 2D wall segment with 15–22% green seams.',
+  {
+    startX: z.number(),
+    startZ: z.number(),
+    endX: z.number(),
+    endZ: z.number(),
+    throwDistanceM: z.number(),
+    yRig: z.number(),
+    normalSide: z.union([z.literal(1), z.literal(-1)]).default(1),
+    specId: z.string().default('epson-eb-l630su'),
+    groupId: z.string().default('grp-kiri'),
+    namePrefix: z.string().default('Wall'),
+    applyToScene: z.boolean().default(false),
+  },
+  async (p) => {
+    const heads = solveWallSpan({
+      wallStart: { x: p.startX, z: p.startZ },
+      wallEnd: { x: p.endX, z: p.endZ },
+      throwDistanceM: p.throwDistanceM,
+      yRig: p.yRig,
+      normalSide: p.normalSide,
+      specId: p.specId,
+      groupId: p.groupId,
+      namePrefix: p.namePrefix,
+    });
+    if (p.applyToScene) {
+      store.dispatch({ type: 'UPSERT_PROJECTORS', projectors: heads });
+    }
+    return {
+      content: [{ type: 'text', text: JSON.stringify({ count: heads.length, applied: p.applyToScene, heads }, null, 2) }],
+    };
+  },
+);
+
+server.tool(
   'surface_detect_and_blend',
-  'Run Detect Surfaces on all ScreenGroups, set SoftEdgeCurve, and return full Seam measurements.',
+  'Atomically run Detect Surfaces + SharedCanvas UV slicing on all ScreenGroups, set SoftEdgeCurve, and return wall + floor Seam measurements.',
   {
     curve: z.enum(['linear', 'gamma22', 's-curve']).default('s-curve'),
   },
   async ({ curve }) => {
-    store.dispatch({ type: 'DETECT_ALL_SURFACES' });
-    for (const g of store.getState().groups) {
-      store.dispatch({ type: 'SET_GROUP_BLEND', groupId: g.id, enabled: true, curve });
-    }
+    store.dispatch({ type: 'APPLY_SURFACE_AND_BLEND', curve });
     const s = store.getState();
-    const seams = s.groups.flatMap((g) => solveGroupSeams(g, s.projectors));
+    const seams = s.groups.flatMap((g) => solveGroupSeams(g, s.projectors, s.venue));
     return {
       content: [
         {
@@ -201,17 +401,109 @@ server.tool(
 );
 
 server.tool(
+  'projector_warp_and_mask',
+  'Configure 4-corner homography (`CornerPinWarp`) and/or feathered `PolygonMask` cutouts on a ProjectorHead.',
+  {
+    projectorId: z.string(),
+    cornerPin: z
+      .object({
+        enabled: z.boolean(),
+        nw: z.object({ u: z.number(), v: z.number() }),
+        ne: z.object({ u: z.number(), v: z.number() }),
+        se: z.object({ u: z.number(), v: z.number() }),
+        sw: z.object({ u: z.number(), v: z.number() }),
+      })
+      .optional(),
+    masks: z
+      .array(
+        z.object({
+          id: z.string(),
+          name: z.string(),
+          points: z.array(z.object({ u: z.number(), v: z.number() })),
+          invert: z.boolean().default(false),
+          featherPct: z.number().default(3),
+        }),
+      )
+      .optional(),
+  },
+  async ({ projectorId, cornerPin, masks }) => {
+    store.dispatch({ type: 'UPDATE_HEAD_WARP_AND_MASKS', id: projectorId, cornerPin, masks });
+    const head = store.getState().projectors.find((p) => p.id === projectorId);
+    return {
+      content: [{ type: 'text', text: JSON.stringify(head ?? { error: 'Not found' }, null, 2) }],
+    };
+  },
+);
+
+server.tool(
   'calibration_enable_1to1',
-  'Switch all ScreenGroups to true 1:1 physical-aspect high-contrast calibration grids and return exact grid specs.',
+  'Atomically switch all ScreenGroups to true 1:1 physical-aspect high-contrast calibration grids and return exact grid specs.',
   {},
   async () => {
-    store.dispatch({ type: 'DETECT_ALL_SURFACES' });
-    const specs = store.getState().groups.map((g) => {
-      store.dispatch({ type: 'SET_GROUP_MEDIA', groupId: g.id, mediaMode: 'calibration-1to1', fitMode: 'stretch' });
-      return { group: g.name, spec: buildCalibrationSpec(g) };
-    });
+    store.dispatch({ type: 'ENABLE_CALIBRATION_1TO1' });
+    const specs = store.getState().groups.map((g) => ({
+      group: g.name,
+      spec: buildCalibrationSpec(g),
+    }));
     return {
       content: [{ type: 'text', text: JSON.stringify(specs, null, 2) }],
+    };
+  },
+);
+
+server.tool(
+  'environment_and_heatmap_configure',
+  'Update ambient lux, surface reflectance/gain, fog density, ceiling lid visibility, and live 3D Heatmap mode/scale.',
+  {
+    ambientLux: z.number().optional(),
+    reflectance: z.number().optional(),
+    screenGain: z.number().optional(),
+    fogDensity: z.number().optional(),
+    heatmapMode: z.enum(['off', 'lux', 'nit', 'mm-per-px', 'contrast-ratio']).optional(),
+    heatmapScale: z.enum(['absolute', 'normalized', 'deviation']).optional(),
+    heatmapTargetLux: z.number().optional(),
+    heatmapMaxLux: z.number().optional(),
+  },
+  async (patch) => {
+    store.dispatch({ type: 'SET_ENVIRONMENT', patch });
+    return {
+      content: [{ type: 'text', text: JSON.stringify({ ok: true, revision: store.getState().revision, patch }, null, 2) }],
+    };
+  },
+);
+
+server.tool(
+  'photometrics_audit',
+  'Evaluate point-by-point surface photometrics (`lux`, `nit`, `mm-per-px`, or `contrast-ratio`) across the Venue.',
+  {
+    mode: z.enum(['lux', 'nit', 'mm-per-px', 'contrast-ratio']).default('lux'),
+    stepM: z.number().default(3.0),
+  },
+  async ({ mode, stepM }) => {
+    const report = evaluateSurfacePhotometrics(store.getState(), mode, stepM);
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({ ...report, cells: report.cells.slice(0, 36) }, null, 2),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'lens_view_13pt',
+  'Inspect the 13-point ANSI + Extreme-Corner optical distribution (`Center`, `Avg`, `Uniformity`, `off-face`) from a ProjectorHead perspective.',
+  { projectorId: z.string() },
+  async ({ projectorId }) => {
+    const s = store.getState();
+    const head = s.projectors.find((p) => p.id === projectorId);
+    if (!head) {
+      return { content: [{ type: 'text', text: JSON.stringify({ error: 'Projector not found' }) }] };
+    }
+    return {
+      content: [{ type: 'text', text: JSON.stringify(sampleLensView13Pt(head, s.venue), null, 2) }],
     };
   },
 );
@@ -233,7 +525,7 @@ server.tool(
         targetZ: z.number(),
         colorHex: z.string().default('#38bdf8'),
         intensity: z.number().default(80),
-        beamAngleDeg: z.number().default(35),
+        beamAngleDeg: z.number().optional(),
       }),
     ),
   },
@@ -242,14 +534,11 @@ server.tool(
       id: f.id,
       name: f.name,
       kind: f.kind,
-      power: true,
       position: { x: f.x, y: f.y, z: f.z },
       target: { x: f.targetX, y: f.targetY, z: f.targetZ },
       colorHex: f.colorHex,
       intensity: f.intensity,
       beamAngleDeg: f.beamAngleDeg,
-      powerWatts: f.kind === 'fog-machine' ? 1500 : f.kind === 'led-panel' ? 600 : 180,
-      castsShadow: f.kind !== 'fog-machine' && f.kind !== 'led-panel',
     }));
     store.dispatch({ type: 'UPSERT_FIXTURES', fixtures: built });
     const qc = store.runQcAudit();
@@ -260,8 +549,32 @@ server.tool(
 );
 
 server.tool(
+  'flx_import_export',
+  'Import or export a FieldLux v1.1 `.flx.json` file with lossless metadata preservation.',
+  {
+    action: z.enum(['import', 'export']),
+    filePath: z.string(),
+  },
+  async ({ action, filePath }) => {
+    if (action === 'import') {
+      const raw = JSON.parse(await Bun.file(filePath).text()) as Record<string, unknown>;
+      const converted = importFlxJson(raw, store.getState().venue);
+      store.dispatch({ type: 'REPLACE_PROJECT', project: converted });
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ imported: converted.projectors.length, name: converted.name }, null, 2) }],
+      };
+    }
+    const flx = store.exportFlxJson();
+    await Bun.write(filePath, JSON.stringify(flx, null, 2));
+    return {
+      content: [{ type: 'text', text: JSON.stringify({ exported: filePath, objectCount: Object.keys(flx.objects as object).length }, null, 2) }],
+    };
+  },
+);
+
+server.tool(
   'qc_audit',
-  'Run complete QC audit: checks blocked soffit/truss heads, out-of-spec lenses, unhealthy seams, occluded fixtures, and 1m-grid floor coverage gaps.',
+  'Run complete QC audit: checks blocked soffit/truss heads, out-of-spec lenses, off-face corners, wall+floor seams, occluded fixtures, Contrast Ratio, and 1m-grid floor coverage gaps.',
   {},
   async () => ({
     content: [{ type: 'text', text: JSON.stringify(store.runQcAudit(), null, 2) }],
@@ -270,10 +583,17 @@ server.tool(
 
 server.tool(
   'export_tech_rider',
-  'Generate a complete Markdown Tech Rider with BOM, ScreenGroup surface dimensions, and QC status.',
-  {},
-  async () => ({
-    content: [{ type: 'text', text: store.exportTechRiderMarkdown() }],
+  'Generate a complete Engineering Tech Rider in Markdown or printable HTML format.',
+  {
+    format: z.enum(['markdown', 'html']).default('markdown'),
+  },
+  async ({ format }) => ({
+    content: [
+      {
+        type: 'text',
+        text: format === 'html' ? store.exportTechRiderHtml() : store.exportTechRiderMarkdown(),
+      },
+    ],
   }),
 );
 

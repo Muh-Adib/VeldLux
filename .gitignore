@@ -4,3 +4,7 @@ dist/
 *.log
 .env
 .env.*
+data/magic-splash/assets/slices/
+data/magic-splash/pdf_extracted/
+data/magic-splash/tests/
+docs/session-artifacts/

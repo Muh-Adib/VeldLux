@@ -1,4 +1,4 @@
-import type { ProjectorSpec } from './types';
+import type { ProjectorHead, ProjectorSpec } from './types';
 
 /**
  * Verified real-manufacturer projector & lens catalog.
@@ -18,7 +18,24 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     vShiftMaxPct: 50,
     hShiftMaxPct: 20,
     powerWatts: 345,
+    nativeContrast: 2500000,
     notes: 'Ideal for cross-room wall projection with Pitch=0°, V-Shift=-48%..-50%.',
+  },
+  'epson-eb-l630u': {
+    id: 'epson-eb-l630u',
+    brand: 'Epson',
+    model: 'EB-L630U',
+    lens: 'Standard Zoom (1.35–2.20:1)',
+    lumens: 6200,
+    resX: 1920,
+    resY: 1200,
+    throwRatioMin: 1.35,
+    throwRatioMax: 2.2,
+    vShiftMaxPct: 50,
+    hShiftMaxPct: 20,
+    powerWatts: 345,
+    nativeContrast: 2500000,
+    notes: 'Longer throw WUXGA laser for wide halls (>9m cross-throw).',
   },
   'epson-eb-pu1007b-elplu03s': {
     id: 'epson-eb-pu1007b-elplu03s',
@@ -33,6 +50,7 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     vShiftMaxPct: 67,
     hShiftMaxPct: 30,
     powerWatts: 431,
+    nativeContrast: 2500000,
     notes: 'Straight short-throw lens ideal for nadir floor projection under 3.3–4.6m trusses.',
   },
   'epson-eb-pu1008b-elplx01s': {
@@ -48,7 +66,24 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     vShiftMaxPct: 17,
     hShiftMaxPct: 10,
     powerWatts: 535,
+    nativeContrast: 2500000,
     notes: 'Zero-offset UST snorkel lens for tight ceilings (<3.0m).',
+  },
+  'epson-eb-pu2010b-elplu04': {
+    id: 'epson-eb-pu2010b-elplu04',
+    brand: 'Epson',
+    model: 'EB-PU2010B',
+    lens: 'ELPLU04 Short-Throw (0.64–0.77:1)',
+    lumens: 10000,
+    resX: 1920,
+    resY: 1200,
+    throwRatioMin: 0.64,
+    throwRatioMax: 0.77,
+    vShiftMaxPct: 60,
+    hShiftMaxPct: 18,
+    powerWatts: 535,
+    nativeContrast: 2500000,
+    notes: 'High-lumen compact 10K WUXGA for bright water/ambient zones.',
   },
   'panasonic-pt-rz990-et-dle060': {
     id: 'panasonic-pt-rz990-et-dle060',
@@ -63,6 +98,23 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     vShiftMaxPct: 50,
     hShiftMaxPct: 16,
     powerWatts: 690,
+    nativeContrast: 10000,
+  },
+  'panasonic-pt-rq25k-et-d3lew60': {
+    id: 'panasonic-pt-rq25k-et-d3lew60',
+    brand: 'Panasonic',
+    model: 'PT-RQ25K',
+    lens: 'ET-D3LEW60 Short-Throw (0.70–0.91:1)',
+    lumens: 20000,
+    resX: 3840,
+    resY: 2400,
+    throwRatioMin: 0.7,
+    throwRatioMax: 0.91,
+    vShiftMaxPct: 59,
+    hShiftMaxPct: 29,
+    powerWatts: 1350,
+    nativeContrast: 25000,
+    notes: '3-Chip DLP 4K+ flagship for outdoor facade & large arena mapping.',
   },
   'barco-g62-w11-g-lens-065': {
     id: 'barco-g62-w11-g-lens-065',
@@ -77,11 +129,123 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     vShiftMaxPct: 50,
     hShiftMaxPct: 15,
     powerWatts: 760,
+    nativeContrast: 3000,
+  },
+  'christie-dwu880-gs-ust': {
+    id: 'christie-dwu880-gs-ust',
+    brand: 'Christie',
+    model: 'DWU880-GS',
+    lens: '0.75–0.95:1 Zoom',
+    lumens: 8500,
+    resX: 1920,
+    resY: 1200,
+    throwRatioMin: 0.75,
+    throwRatioMax: 0.95,
+    vShiftMaxPct: 50,
+    hShiftMaxPct: 15,
+    powerWatts: 560,
+    nativeContrast: 4000000,
+  },
+  'custom-free-lens': {
+    id: 'custom-free-lens',
+    brand: 'Custom',
+    model: 'Free-Lens Optical Simulator',
+    lens: 'Unconstrained Zoom (0.20–8.00:1)',
+    lumens: 7000,
+    resX: 1920,
+    resY: 1200,
+    throwRatioMin: 0.2,
+    throwRatioMax: 8.0,
+    vShiftMaxPct: 100,
+    hShiftMaxPct: 100,
+    powerWatts: 450,
+    nativeContrast: 10000,
+    notes: 'For legacy .flx.json imports and exploratory optical sizing.',
   },
 };
 
 export function getProjectorSpec(specId: string): ProjectorSpec {
   return PROJECTOR_CATALOG[specId] ?? PROJECTOR_CATALOG['epson-eb-l630su'];
+}
+
+export function matchCatalogSpecByModelAndThrow(
+  modelHint: string,
+  throwRatio: number,
+  isNadir: boolean,
+): ProjectorSpec {
+  const lower = modelHint.toLowerCase();
+  const candidates = Object.values(PROJECTOR_CATALOG).filter((s) => s.id !== 'custom-free-lens');
+  for (const s of candidates) {
+    if (
+      lower.includes(s.model.toLowerCase()) &&
+      throwRatio >= s.throwRatioMin - 0.02 &&
+      throwRatio <= s.throwRatioMax + 0.02
+    ) {
+      return s;
+    }
+  }
+  for (const s of candidates) {
+    if (throwRatio >= s.throwRatioMin - 0.01 && throwRatio <= s.throwRatioMax + 0.01) {
+      if (isNadir && s.id.includes('pu1007')) return s;
+      if (!isNadir && s.id.includes('l630')) return s;
+    }
+  }
+  const byName = candidates.find((s) => lower.includes(s.model.toLowerCase()));
+  if (byName && throwRatio >= byName.throwRatioMin - 0.05 && throwRatio <= byName.throwRatioMax + 0.05) {
+    return byName;
+  }
+  return PROJECTOR_CATALOG['custom-free-lens'];
+}
+
+/**
+ * Hydrates a partial or updated ProjectorHead with authoritative catalog defaults
+ * so UI, Optical solvers, and MCP never duplicate spec lookup logic.
+ */
+export function hydrateProjectorHead(
+  partial: Partial<ProjectorHead> & Pick<ProjectorHead, 'id' | 'name' | 'groupId' | 'position'>,
+): ProjectorHead {
+  const mountMode = partial.mountMode ?? ((partial.pitchDeg ?? 0) <= -80 ? 'nadir' : 'wall');
+  const defaultSpecId =
+    mountMode === 'nadir' ? 'epson-eb-pu1007b-elplu03s' : 'epson-eb-l630su';
+  const spec = getProjectorSpec(partial.specId ?? defaultSpecId);
+  const throwRatio = partial.throwRatio ?? spec.throwRatioMin;
+
+  return {
+    id: partial.id,
+    name: partial.name,
+    specId: spec.id,
+    groupId: partial.groupId,
+    sectorId: partial.sectorId,
+    power: partial.power ?? true,
+    beamPreview: partial.beamPreview ?? true,
+    locked: partial.locked ?? false,
+    lockedAxes: partial.lockedAxes,
+    position: { ...partial.position },
+    mountMode,
+    pitchDeg: mountMode === 'nadir' ? -90 : (partial.pitchDeg ?? 0),
+    yawDeg: partial.yawDeg ?? 0,
+    rollDeg: partial.isPortrait ? 90 : (partial.rollDeg ?? 0),
+    isPortrait: partial.isPortrait ?? false,
+    throwRatio,
+    vShiftPct: partial.vShiftPct ?? (mountMode === 'nadir' ? 0 : -50),
+    hShiftPct: partial.hShiftPct ?? 0,
+    lumens: partial.lumens ?? spec.lumens,
+    brightnessFactorPct: partial.brightnessFactorPct ?? 100,
+    stackCount: partial.stackCount ?? 1,
+    resX: partial.resX ?? spec.resX,
+    resY: partial.resY ?? spec.resY,
+    patternOverlay: partial.patternOverlay ?? 'none',
+    cornerPin: partial.cornerPin ?? {
+      enabled: false,
+      nw: { u: 0, v: 0 },
+      ne: { u: 1, v: 0 },
+      se: { u: 1, v: 1 },
+      sw: { u: 0, v: 1 },
+    },
+    slice: partial.slice,
+    customMediaUrl: partial.customMediaUrl,
+    masks: partial.masks ?? [],
+  };
 }
 
 export function validateHeadAgainstSpec(
@@ -91,7 +255,7 @@ export function validateHeadAgainstSpec(
   hShiftPct: number,
 ): { valid: boolean; issues: string[] } {
   const spec = PROJECTOR_CATALOG[specId];
-  if (!spec) return { valid: true, issues: [] };
+  if (!spec || spec.id === 'custom-free-lens') return { valid: true, issues: [] };
   const issues: string[] = [];
   if (throwRatio < spec.throwRatioMin - 0.005 || throwRatio > spec.throwRatioMax + 0.005) {
     issues.push(

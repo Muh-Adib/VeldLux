@@ -26,7 +26,19 @@ A logical visitor experience zone along a Venue's walkthrough path (e.g., `Sekto
 A named collection of `Projector Head` units that share one continuous `Projection Surface`, one `Soft Edge` blend profile, and one media or calibration source (for example: `Dinding Kiri`, `Dinding Kanan`, `Lantai`).
 
 ### Projection Surface
-The physical receiving canvas derived from where a `Screen Group`'s beams strike the Venue (`Width × Height` in meters, plane normal, and world-space bounds).
+The physical receiving canvas derived from where a `Screen Group`'s beams strike the Venue (`Width × Height` in meters, plane or cylindrical normal, and world-space bounds).
+
+### Shared Canvas
+A continuous panoramic master UV coordinate space (`[0..1]²`) spanning an entire `Screen Group`'s `Projection Surface`, automatically sliced into per-projector UV windows (`[uMin..uMax, vMin..vMax]`) so multi-projector walls and floors display one seamless image.
+
+### Corner Pin
+A four-corner projective homography (`3×3` matrix mapping normalized `NW`, `NE`, `SE`, `SW` handles) applied in a `Projector Head`'s output raster for sub-pixel geometric alignment without moving physical rigging.
+
+### Lens View
+An optical inspection view rendered from a `Projector Head`'s perspective reporting a 13-point illuminance distribution (`Center`, `Average`, `Uniformity`, 9 ANSI zones, 4 extreme corners, and `off-face` miss flags).
+
+### Contrast Ratio
+The ANSI/InfoComm ambient-light contrast ratio (`CR`) on a `Projection Surface`, computed from projected luminance, `Venue` reflectance/screen gain, and ambient stray illuminance (`ambientLux`).
 
 ### Projector Head
 A single physical projector and lens assembly backed by verified manufacturer specifications (`Brand`, `Model`, `Lens`, `Lumens`, `Resolution`, `Throw Ratio` range, `V-Shift` and `H-Shift` limits), placed in Venue coordinates with a tilt-safe orientation.

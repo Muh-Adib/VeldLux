@@ -1,3 +1,5 @@
+export type Vec2 = { u: number; v: number };
+
 export type Vec3 = { x: number; y: number; z: number };
 
 export type LayerRole = 'receiver' | 'truss' | 'occluder' | 'excluded';
@@ -16,6 +18,24 @@ export type CameraMode = 'free-3d' | 'top-ortho' | 'section' | 'walkthrough';
 
 export type DisplayUnit = 'm' | 'mm';
 
+export type HeatmapMode = 'off' | 'lux' | 'nit' | 'mm-per-px' | 'contrast-ratio';
+
+export type HeatmapScale = 'absolute' | 'normalized' | 'deviation';
+
+export type AmbientPreset =
+  | 'full-blackout'
+  | 'dark-ride'
+  | 'dim-indoor'
+  | 'work-lights'
+  | 'custom';
+
+export type ProjectorPatternOverlay =
+  | 'none'
+  | 'border'
+  | 'grid'
+  | 'checkerboard'
+  | 'crosshair';
+
 export type FixtureKind =
   | 'led-par'
   | 'led-panel'
@@ -33,6 +53,8 @@ export interface VenueLayer {
   name: string;
   role: LayerRole;
   visible: boolean;
+  locked?: boolean;
+  isolated?: boolean;
   bounds: Box3Bounds;
   triangleCount: number;
 }
@@ -55,17 +77,81 @@ export interface SoffitObstacle {
   undersideY: number;
 }
 
+export interface WalkableFloorZone {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  floorY?: number;
+  sector: string;
+}
+
+export interface FloorPlanRuler {
+  p1: Vec2;
+  p2: Vec2;
+  realDistanceM: number;
+  origin: Vec2;
+  rotationDeg: number;
+}
+
+export interface FloorPlanWallChain {
+  id: string;
+  name: string;
+  points: Vec2[];
+  closed: boolean;
+  heightM: number;
+  baseElevationM: number;
+  thicknessM: number;
+}
+
+export interface FloorPlanRoomPolygon {
+  id: string;
+  name: string;
+  outer: Vec2[];
+  holes?: Vec2[][];
+  elevationM: number;
+  sectorHint?: string;
+}
+
+export interface FloorPlanPillar {
+  id: string;
+  name: string;
+  center: Vec2;
+  widthM: number;
+  depthM: number;
+  heightM: number;
+  baseElevationM?: number;
+}
+
+export interface FloorPlanSpec {
+  fileName?: string;
+  imageUrl?: string;
+  widthUnits: number;
+  heightUnits: number;
+  ruler: FloorPlanRuler;
+  walls: FloorPlanWallChain[];
+  rooms: FloorPlanRoomPolygon[];
+  pillars?: FloorPlanPillar[];
+}
+
 export interface Venue {
   id: string;
   name: string;
   fileName: string;
+  sourceKind?: 'fbx' | 'glb' | 'obj' | 'floor-plan' | 'procedural';
+  modelUrl?: string;
   sourceUnit: 'm' | 'cm' | 'mm';
   scaleFactor: number; // Auto-normalized so 1 unit = 1 real-world meter
   reflectance: number; // 0..1 (e.g. 0.60 Base Clay, 0.35 Concrete)
+  screenGain?: number; // 0.5..2.5 (default 1.0 Lambertian)
+  ceilingLidHidden?: boolean;
   bounds: Box3Bounds;
   layers: VenueLayer[];
   trusses: RiggingTruss[];
   soffits: SoffitObstacle[];
+  floorZones?: WalkableFloorZone[];
+  floorPlan?: FloorPlanSpec;
+  rawFlxMeta?: Record<string, unknown>;
 }
 
 export interface ProjectorSpec {
@@ -81,6 +167,7 @@ export interface ProjectorSpec {
   vShiftMaxPct: number;
   hShiftMaxPct: number;
   powerWatts: number;
+  nativeContrast?: number;
   notes?: string;
 }
 
@@ -93,6 +180,34 @@ export interface PolygonMask {
   featherPct: number;
 }
 
+export interface CornerPinWarp {
+  enabled: boolean;
+  nw: Vec2;
+  ne: Vec2;
+  se: Vec2;
+  sw: Vec2;
+}
+
+export interface SharedCanvasSlice {
+  uMin: number;
+  uMax: number;
+  vMin: number;
+  vMax: number;
+  edgeBlendLeft: number;
+  edgeBlendRight: number;
+  edgeBlendTop: number;
+  edgeBlendBottom: number;
+}
+
+export interface LockedAxes {
+  px?: boolean;
+  py?: boolean;
+  pz?: boolean;
+  rx?: boolean;
+  ry?: boolean;
+  rz?: boolean;
+}
+
 export interface ProjectorHead {
   id: string;
   name: string;
@@ -101,6 +216,8 @@ export interface ProjectorHead {
   sectorId?: string;
   power: boolean;
   beamPreview: boolean;
+  locked?: boolean;
+  lockedAxes?: LockedAxes;
   /** World-space position in meters (Y-up) */
   position: Vec3;
   /** Orientation mode: 'nadir' locks Pitch=-90° and uses headingDeg (zero gimbal lock) */
@@ -109,28 +226,64 @@ export interface ProjectorHead {
   pitchDeg: number;
   yawDeg: number;
   rollDeg: number;
+  isPortrait?: boolean;
   throwRatio: number;
   vShiftPct: number;
   hShiftPct: number;
   lumens: number;
+  brightnessFactorPct?: number; // 10..100 (default 100)
+  stackCount?: number; // 1..4 stacked units (default 1)
   resX: number;
   resY: number;
+  patternOverlay?: ProjectorPatternOverlay;
+  cornerPin?: CornerPinWarp;
+  slice?: SharedCanvasSlice;
+  customMediaUrl?: string;
   masks: PolygonMask[];
 }
 
 export interface ThrowTelemetry {
   headId: string;
   axialThrowM: number;
+  shiftedDistanceM?: number;
   beamWidthM: number;
   beamHeightM: number;
   centerLux: number;
   centerNit: number;
+  contrastRatio?: number;
   pixelDensityMmPerPx: number;
   surfaceTiltDeg: number;
+  offFaceCorners?: number;
   clearance: 'ok' | 'blocked' | 'out-of-spec';
   clearanceNote?: string;
   hitPoint: Vec3;
   hitNormal: Vec3;
+  hitLayerId?: string;
+}
+
+export interface LensSamplePoint {
+  id: string;
+  label: string;
+  u: number;
+  v: number;
+  onFace: boolean;
+  distanceM: number;
+  lux: number;
+  nit: number;
+  mmPerPx: number;
+  hitPoint: Vec3;
+}
+
+export interface LensDistribution13Pt {
+  headId: string;
+  headName: string;
+  centerLux: number;
+  averageLux: number;
+  minLux: number;
+  maxLux: number;
+  uniformity: number;
+  offFaceCount: number;
+  samples: LensSamplePoint[];
 }
 
 export interface SeamMeasurement {
@@ -138,6 +291,7 @@ export interface SeamMeasurement {
   groupId: string;
   headA: string;
   headB: string;
+  axis?: 'horizontal' | 'vertical';
   overlapPct: number;
   overlapMeters: number;
   status: 'healthy' | 'tight' | 'excessive';
@@ -149,6 +303,7 @@ export interface SeamMeasurement {
 export interface ProjectionSurface {
   groupId: string;
   orientation: 'floor' | 'wall-left' | 'wall-right' | 'custom';
+  shape?: 'planar' | 'cylinder';
   normal: Vec3;
   widthM: number;
   heightM: number;
@@ -172,7 +327,10 @@ export interface ScreenGroup {
   id: string;
   name: string;
   orientation: 'floor' | 'wall-left' | 'wall-right' | 'custom';
+  canvasShape?: 'planar' | 'cylinder';
   color: string;
+  solo?: boolean;
+  muted?: boolean;
   blendEnabled: boolean;
   blendCurve: SoftEdgeCurve;
   mediaMode: 'calibration-1to1' | 'custom-media' | 'test-pattern';
@@ -210,7 +368,30 @@ export interface FixtureAudit {
 export interface CoverageGap {
   x: number;
   z: number;
+  y?: number;
   sectorHint: string;
+}
+
+export interface PhotometricCell {
+  x: number;
+  y: number;
+  z: number;
+  lux: number;
+  nit: number;
+  mmPerPx: number;
+  contrastRatio: number;
+}
+
+export interface PhotometricGridReport {
+  mode: HeatmapMode;
+  sampleCount: number;
+  minVal: number;
+  avgVal: number;
+  maxVal: number;
+  uniformity: number;
+  ambientLux: number;
+  avgContrastRatio: number;
+  cells: PhotometricCell[];
 }
 
 export interface QcAuditReport {
@@ -220,20 +401,35 @@ export interface QcAuditReport {
   fixtureCount: number;
   blockedHeads: ThrowTelemetry[];
   outOfSpecHeads: ThrowTelemetry[];
+  offFaceHeads?: ThrowTelemetry[];
   unhealthySeams: SeamMeasurement[];
   occludedFixtures: FixtureAudit[];
   floorCoveragePct: number;
+  wallCoveragePct?: number;
+  avgContrastRatio?: number;
   floorGaps: CoverageGap[];
   summary: string;
 }
 
 export interface VeldLuxProject {
   version: '2.0';
+  revision?: number;
   id: string;
   name: string;
   displayUnit: DisplayUnit;
   ambientLux: number;
+  ambientPreset?: AmbientPreset;
   layoutBrightness: number; // 0.1..2.0
+  heatmapMode?: HeatmapMode;
+  heatmapScale?: HeatmapScale;
+  heatmapTargetLux?: number;
+  heatmapMaxLux?: number;
+  showHeatmapValues?: boolean;
+  fogDensity?: number; // 0..1 atmospheric extinction
+  ventilationAch?: number;
+  wireframeOverlay?: boolean;
+  faceNormalOverlay?: boolean;
+  humanReferenceVisible?: boolean;
   cameraMode: CameraMode;
   activeStep: PlayDockStep;
   venue: Venue;
