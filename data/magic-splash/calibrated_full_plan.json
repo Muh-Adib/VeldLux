@@ -1,0 +1,508 @@
+{
+  "walls": [
+    {
+      "id": "Z02-Pool-L1",
+      "group": "BG-Z02-Pool-L",
+      "pos": [
+        53.6,
+        3.82,
+        -58.2
+      ],
+      "yaw": 90.0,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 5.0,
+      "lens": "free-lens",
+      "slice": "slice_A_L_1of2.png"
+    },
+    {
+      "id": "Z02-Pool-L2",
+      "group": "BG-Z02-Pool-L",
+      "pos": [
+        53.6,
+        3.82,
+        -63.0
+      ],
+      "yaw": 90.0,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 5.0,
+      "lens": "free-lens",
+      "slice": "slice_A_L_2of2.png"
+    },
+    {
+      "id": "Z02-Pool-R1",
+      "group": "BG-Z02-Pool-R",
+      "pos": [
+        53.1,
+        3.82,
+        -58.2
+      ],
+      "yaw": -90.0,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 5.0,
+      "lens": "free-lens",
+      "slice": "slice_A_R_1of2.png"
+    },
+    {
+      "id": "Z02-Pool-R2",
+      "group": "BG-Z02-Pool-R",
+      "pos": [
+        53.1,
+        3.82,
+        -63.0
+      ],
+      "yaw": -90.0,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 5.0,
+      "lens": "free-lens",
+      "slice": "slice_A_R_2of2.png"
+    },
+    {
+      "id": "Z03-Hall-L1",
+      "group": "BG-Z03-Hall-L",
+      "pos": [
+        46.2,
+        4.59,
+        -68.5
+      ],
+      "yaw": 90.0,
+      "pitch": 0.0,
+      "tr": 0.85,
+      "vshift": -48,
+      "d": 5.6,
+      "lens": "free-lens",
+      "slice": "slice_B_L_1of2.png"
+    },
+    {
+      "id": "Z03-Hall-L2",
+      "group": "BG-Z03-Hall-L",
+      "pos": [
+        46.2,
+        4.59,
+        -74.0
+      ],
+      "yaw": 90.0,
+      "pitch": 0.0,
+      "tr": 0.85,
+      "vshift": -48,
+      "d": 5.6,
+      "lens": "free-lens",
+      "slice": "slice_B_L_2of2.png"
+    },
+    {
+      "id": "Z03-Hall-R1",
+      "group": "BG-Z03-Hall-R",
+      "pos": [
+        51.5,
+        4.59,
+        -68.5
+      ],
+      "yaw": -90.0,
+      "pitch": 0.0,
+      "tr": 0.85,
+      "vshift": -48,
+      "d": 5.6,
+      "lens": "free-lens",
+      "slice": "slice_B_R_1of2.png"
+    },
+    {
+      "id": "Z03-Hall-R2",
+      "group": "BG-Z03-Hall-R",
+      "pos": [
+        51.5,
+        4.59,
+        -74.0
+      ],
+      "yaw": -90.0,
+      "pitch": 0.0,
+      "tr": 0.85,
+      "vshift": -48,
+      "d": 5.6,
+      "lens": "free-lens",
+      "slice": "slice_B_R_2of2.png"
+    },
+    {
+      "id": "Z03-Hall-South",
+      "group": "Standalone-Wall",
+      "pos": [
+        44.8,
+        3.82,
+        -70.47
+      ],
+      "yaw": 180.0,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 4.5,
+      "lens": "free-lens",
+      "slice": "02_hologram_pool_ocean.png"
+    },
+    {
+      "id": "Z03-Trap-L1",
+      "group": "BG-Z03-Trap-L",
+      "pos": [
+        47.2,
+        4.1,
+        -81.0
+      ],
+      "yaw": 80.0,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 5.5,
+      "lens": "free-lens",
+      "slice": "slice_B_L_1of2.png"
+    },
+    {
+      "id": "Z03-Trap-L2",
+      "group": "BG-Z03-Trap-L",
+      "pos": [
+        48.4,
+        4.1,
+        -88.5
+      ],
+      "yaw": 80.0,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 5.5,
+      "lens": "free-lens",
+      "slice": "slice_B_L_2of2.png"
+    },
+    {
+      "id": "Z03-Trap-R1",
+      "group": "BG-Z03-Trap-R",
+      "pos": [
+        49.6,
+        4.1,
+        -81.0
+      ],
+      "yaw": -76.5,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 5.5,
+      "lens": "free-lens",
+      "slice": "slice_B_R_1of2.png"
+    },
+    {
+      "id": "Z03-Trap-R2",
+      "group": "BG-Z03-Trap-R",
+      "pos": [
+        48.2,
+        4.1,
+        -88.5
+      ],
+      "yaw": -76.5,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 5.5,
+      "lens": "free-lens",
+      "slice": "slice_B_R_2of2.png"
+    },
+    {
+      "id": "Z04-Kabut-In",
+      "group": "Standalone-Wall",
+      "pos": [
+        46.2,
+        3.9,
+        -97.0
+      ],
+      "yaw": 127.0,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 4.6,
+      "lens": "free-lens",
+      "slice": "04_hutan_kabut_forest.png"
+    },
+    {
+      "id": "Z04-Kabut-Out1",
+      "group": "Standalone-Wall",
+      "pos": [
+        43.5,
+        3.9,
+        -97.2
+      ],
+      "yaw": -54.0,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 5.0,
+      "lens": "free-lens",
+      "slice": "04_hutan_kabut_forest.png"
+    },
+    {
+      "id": "Z04-Kabut-N1",
+      "group": "BG-Z04-Z05-N",
+      "pos": [
+        36.8,
+        3.73,
+        -99.0
+      ],
+      "yaw": 0.0,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 5.6,
+      "lens": "free-lens",
+      "slice": "slice_E3_N_1of3.png"
+    },
+    {
+      "id": "Z04-Kabut-N2",
+      "group": "BG-Z04-Z05-N",
+      "pos": [
+        30.0,
+        3.73,
+        -99.0
+      ],
+      "yaw": 0.0,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 5.6,
+      "lens": "free-lens",
+      "slice": "slice_E3_N_2of3.png"
+    },
+    {
+      "id": "Z05-Cincin-N1",
+      "group": "BG-Z04-Z05-N",
+      "pos": [
+        23.2,
+        3.73,
+        -99.0
+      ],
+      "yaw": 0.0,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 5.6,
+      "lens": "free-lens",
+      "slice": "slice_E3_N_3of3.png"
+    },
+    {
+      "id": "Z04-Kabut-S1",
+      "group": "BG-Z04-Z05-S",
+      "pos": [
+        36.8,
+        3.73,
+        -103.8
+      ],
+      "yaw": 180.0,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 5.6,
+      "lens": "free-lens",
+      "slice": "slice_E3_S_1of3.png"
+    },
+    {
+      "id": "Z04-Kabut-S2",
+      "group": "BG-Z04-Z05-S",
+      "pos": [
+        30.0,
+        3.73,
+        -103.8
+      ],
+      "yaw": 180.0,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 5.6,
+      "lens": "free-lens",
+      "slice": "slice_E3_S_2of3.png"
+    },
+    {
+      "id": "Z05-Cincin-S1",
+      "group": "BG-Z04-Z05-S",
+      "pos": [
+        23.2,
+        3.73,
+        -103.8
+      ],
+      "yaw": 180.0,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 5.6,
+      "lens": "free-lens",
+      "slice": "slice_E3_S_3of3.png"
+    },
+    {
+      "id": "Z05-Cincin-End",
+      "group": "Standalone-Wall",
+      "pos": [
+        25.6,
+        3.73,
+        -101.4
+      ],
+      "yaw": 90.0,
+      "pitch": 0.0,
+      "tr": 0.8,
+      "vshift": -48,
+      "d": 5.6,
+      "lens": "free-lens",
+      "slice": "05_cincin_kabut_dolphin.png"
+    }
+  ],
+  "floors": [
+    {
+      "id": "Z02-Pool-Floor1",
+      "group": "BG-Floor",
+      "pos": [
+        53.3,
+        3.82,
+        -58.5
+      ],
+      "yaw": 0.0,
+      "pitch": -90.0,
+      "tr": 0.35,
+      "vshift": 0,
+      "lens": "epson-elplx02s",
+      "slice": "03_floor_water_caustics.png"
+    },
+    {
+      "id": "Z02-Pool-Floor2",
+      "group": "BG-Floor",
+      "pos": [
+        53.3,
+        3.82,
+        -63.2
+      ],
+      "yaw": 0.0,
+      "pitch": -90.0,
+      "tr": 0.35,
+      "vshift": 0,
+      "lens": "epson-elplx02s",
+      "slice": "03_floor_water_caustics.png"
+    },
+    {
+      "id": "Z03-Hall-Floor1",
+      "group": "BG-Floor",
+      "pos": [
+        44.8,
+        4.59,
+        -71.2
+      ],
+      "yaw": 90.0,
+      "pitch": -90.0,
+      "tr": 0.35,
+      "vshift": 0,
+      "lens": "epson-elplx02s",
+      "slice": "03_floor_water_caustics.png"
+    },
+    {
+      "id": "Z03-Hall-Floor2",
+      "group": "BG-Floor",
+      "pos": [
+        52.8,
+        4.59,
+        -71.2
+      ],
+      "yaw": 90.0,
+      "pitch": -90.0,
+      "tr": 0.35,
+      "vshift": 0,
+      "lens": "epson-elplx02s",
+      "slice": "03_floor_water_caustics.png"
+    },
+    {
+      "id": "Z03-Trap-Floor1",
+      "group": "BG-Floor",
+      "pos": [
+        48.3,
+        4.1,
+        -79.8
+      ],
+      "yaw": 0.0,
+      "pitch": -90.0,
+      "tr": 0.35,
+      "vshift": 0,
+      "lens": "epson-elplx02s",
+      "slice": "03_floor_water_caustics.png"
+    },
+    {
+      "id": "Z03-Trap-Floor2",
+      "group": "BG-Floor",
+      "pos": [
+        48.3,
+        4.1,
+        -86.0
+      ],
+      "yaw": 0.0,
+      "pitch": -90.0,
+      "tr": 0.35,
+      "vshift": 0,
+      "lens": "epson-elplx02s",
+      "slice": "03_floor_water_caustics.png"
+    },
+    {
+      "id": "Z03-Trap-Floor3",
+      "group": "BG-Floor",
+      "pos": [
+        48.3,
+        4.1,
+        -92.0
+      ],
+      "yaw": 0.0,
+      "pitch": -90.0,
+      "tr": 0.35,
+      "vshift": 0,
+      "lens": "epson-elplx02s",
+      "slice": "03_floor_water_caustics.png"
+    },
+    {
+      "id": "Z04-Bend-Floor",
+      "group": "BG-Floor",
+      "pos": [
+        43.5,
+        3.9,
+        -99.5
+      ],
+      "yaw": -52.0,
+      "pitch": -90.0,
+      "tr": 0.35,
+      "vshift": 0,
+      "lens": "epson-elplx02s",
+      "slice": "03_floor_water_caustics.png"
+    },
+    {
+      "id": "Z04-Kabut-Floor",
+      "group": "BG-Floor",
+      "pos": [
+        35.0,
+        3.73,
+        -101.4
+      ],
+      "yaw": 0.0,
+      "pitch": -90.0,
+      "tr": 0.35,
+      "vshift": 0,
+      "lens": "epson-elplx02s",
+      "slice": "03_floor_water_caustics.png"
+    },
+    {
+      "id": "Z05-Cincin-Floor",
+      "group": "BG-Floor",
+      "pos": [
+        25.0,
+        3.73,
+        -101.4
+      ],
+      "yaw": 0.0,
+      "pitch": -90.0,
+      "tr": 0.35,
+      "vshift": 0,
+      "lens": "epson-elplx02s",
+      "slice": "03_floor_water_caustics.png"
+    }
+  ]
+}

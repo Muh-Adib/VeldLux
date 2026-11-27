@@ -1,0 +1,380 @@
+[
+  {
+    "id": "Z02-Pool-L1",
+    "wallGroup": "BG-Z02-Pool-L",
+    "pos": [
+      53.8,
+      3.7,
+      -58.5
+    ],
+    "yaw": 90.0,
+    "pitch": -10.0,
+    "tr": 0.85,
+    "vshift": -15,
+    "slice": "slice_A_L_1of2.png"
+  },
+  {
+    "id": "Z02-Pool-L2",
+    "wallGroup": "BG-Z02-Pool-L",
+    "pos": [
+      53.8,
+      3.7,
+      -63.4
+    ],
+    "yaw": 90.0,
+    "pitch": -10.0,
+    "tr": 0.85,
+    "vshift": -15,
+    "slice": "slice_A_L_2of2.png"
+  },
+  {
+    "id": "Z02-Pool-R1",
+    "wallGroup": "BG-Z02-Pool-R",
+    "pos": [
+      52.9,
+      3.7,
+      -58.5
+    ],
+    "yaw": -90.0,
+    "pitch": -10.0,
+    "tr": 0.85,
+    "vshift": -15,
+    "slice": "slice_A_R_1of2.png"
+  },
+  {
+    "id": "Z02-Pool-R2",
+    "wallGroup": "BG-Z02-Pool-R",
+    "pos": [
+      52.9,
+      3.7,
+      -63.4
+    ],
+    "yaw": -90.0,
+    "pitch": -10.0,
+    "tr": 0.85,
+    "vshift": -15,
+    "slice": "slice_A_R_2of2.png"
+  },
+  {
+    "id": "Z03-Hall-L1",
+    "wallGroup": "BG-Z03-Hall-L",
+    "pos": [
+      46.2,
+      4.1,
+      -68.6
+    ],
+    "yaw": 90.0,
+    "pitch": -10.0,
+    "tr": 0.9,
+    "vshift": -15,
+    "slice": "slice_B_L_1of2.png"
+  },
+  {
+    "id": "Z03-Hall-L2",
+    "wallGroup": "BG-Z03-Hall-L",
+    "pos": [
+      46.2,
+      4.1,
+      -73.8
+    ],
+    "yaw": 90.0,
+    "pitch": -10.0,
+    "tr": 0.9,
+    "vshift": -15,
+    "slice": "slice_B_L_2of2.png"
+  },
+  {
+    "id": "Z03-Hall-R1",
+    "wallGroup": "BG-Z03-Hall-R",
+    "pos": [
+      51.5,
+      4.1,
+      -68.6
+    ],
+    "yaw": -90.0,
+    "pitch": -10.0,
+    "tr": 0.9,
+    "vshift": -15,
+    "slice": "slice_B_R_1of2.png"
+  },
+  {
+    "id": "Z03-Hall-R2",
+    "wallGroup": "BG-Z03-Hall-R",
+    "pos": [
+      51.5,
+      4.1,
+      -73.8
+    ],
+    "yaw": -90.0,
+    "pitch": -10.0,
+    "tr": 0.9,
+    "vshift": -15,
+    "slice": "slice_B_R_2of2.png"
+  },
+  {
+    "id": "Z03-Hall-South",
+    "wallGroup": null,
+    "pos": [
+      44.8,
+      3.1,
+      -70.0
+    ],
+    "yaw": 180.0,
+    "pitch": -8.0,
+    "tr": 0.8,
+    "vshift": -10,
+    "slice": "02_hologram_pool_ocean.png"
+  },
+  {
+    "id": "Z03-Trap-L1",
+    "wallGroup": "BG-Z03-Trap-L",
+    "pos": [
+      46.8,
+      3.9,
+      -79.5
+    ],
+    "yaw": 80.0,
+    "pitch": -10.0,
+    "tr": 0.9,
+    "vshift": -15,
+    "slice": "slice_C_L_1of3.png"
+  },
+  {
+    "id": "Z03-Trap-L2",
+    "wallGroup": "BG-Z03-Trap-L",
+    "pos": [
+      48.6,
+      4.0,
+      -86.5
+    ],
+    "yaw": 80.0,
+    "pitch": -10.0,
+    "tr": 0.95,
+    "vshift": -16,
+    "slice": "slice_C_L_2of3.png"
+  },
+  {
+    "id": "Z03-Trap-L3",
+    "wallGroup": "BG-Z03-Trap-L",
+    "pos": [
+      48.8,
+      4.0,
+      -92.0
+    ],
+    "yaw": 80.0,
+    "pitch": -10.0,
+    "tr": 0.85,
+    "vshift": -16,
+    "slice": "slice_C_L_3of3.png"
+  },
+  {
+    "id": "Z03-Trap-R1",
+    "wallGroup": "BG-Z03-Trap-R",
+    "pos": [
+      49.8,
+      3.9,
+      -79.5
+    ],
+    "yaw": -76.5,
+    "pitch": -10.0,
+    "tr": 0.9,
+    "vshift": -15,
+    "slice": "slice_C_R_1of3.png"
+  },
+  {
+    "id": "Z03-Trap-R2",
+    "wallGroup": "BG-Z03-Trap-R",
+    "pos": [
+      48.8,
+      3.8,
+      -85.8
+    ],
+    "yaw": -78.0,
+    "pitch": -11.0,
+    "tr": 0.9,
+    "vshift": -15,
+    "slice": "slice_C_R_2of3.png"
+  },
+  {
+    "id": "Z03-Trap-R3",
+    "wallGroup": "BG-Z03-Trap-R",
+    "pos": [
+      47.4,
+      4.0,
+      -92.0
+    ],
+    "yaw": -76.5,
+    "pitch": -10.0,
+    "tr": 0.85,
+    "vshift": -16,
+    "slice": "slice_C_R_3of3.png"
+  },
+  {
+    "id": "Z04-Kabut-In",
+    "wallGroup": null,
+    "pos": [
+      46.2,
+      3.7,
+      -97.0
+    ],
+    "yaw": 127.0,
+    "pitch": -10.0,
+    "tr": 0.8,
+    "vshift": -15,
+    "slice": "04_hutan_kabut_forest.png"
+  },
+  {
+    "id": "Z04-Kabut-Out1",
+    "wallGroup": "BG-Z04-Diag-Out",
+    "pos": [
+      44.2,
+      3.65,
+      -96.6
+    ],
+    "yaw": -54.0,
+    "pitch": -10.0,
+    "tr": 0.8,
+    "vshift": -15,
+    "slice": "slice_D_out_1of2.png"
+  },
+  {
+    "id": "Z04-Kabut-Out2",
+    "wallGroup": "BG-Z04-Diag-Out",
+    "pos": [
+      41.2,
+      3.7,
+      -99.4
+    ],
+    "yaw": -54.0,
+    "pitch": -10.0,
+    "tr": 0.8,
+    "vshift": -15,
+    "slice": "slice_D_out_2of2.png"
+  },
+  {
+    "id": "Z04-Kabut-N1",
+    "wallGroup": "BG-Z04-Z05-N",
+    "pos": [
+      38.0,
+      3.65,
+      -99.2
+    ],
+    "yaw": 0.0,
+    "pitch": -10.0,
+    "tr": 0.85,
+    "vshift": -15,
+    "slice": "slice_E_N_1of4.png"
+  },
+  {
+    "id": "Z04-Kabut-N2",
+    "wallGroup": "BG-Z04-Z05-N",
+    "pos": [
+      32.0,
+      3.65,
+      -99.2
+    ],
+    "yaw": 0.0,
+    "pitch": -10.0,
+    "tr": 0.85,
+    "vshift": -15,
+    "slice": "slice_E_N_2of4.png"
+  },
+  {
+    "id": "Z05-Cincin-N1",
+    "wallGroup": "BG-Z04-Z05-N",
+    "pos": [
+      26.0,
+      3.65,
+      -99.2
+    ],
+    "yaw": 0.0,
+    "pitch": -10.0,
+    "tr": 0.85,
+    "vshift": -15,
+    "slice": "slice_E_N_3of4.png"
+  },
+  {
+    "id": "Z05-Cincin-N2",
+    "wallGroup": "BG-Z04-Z05-N",
+    "pos": [
+      22.0,
+      3.65,
+      -99.2
+    ],
+    "yaw": 0.0,
+    "pitch": -10.0,
+    "tr": 0.85,
+    "vshift": -15,
+    "slice": "slice_E_N_4of4.png"
+  },
+  {
+    "id": "Z04-Kabut-S1",
+    "wallGroup": "BG-Z04-Z05-S",
+    "pos": [
+      38.0,
+      3.65,
+      -103.7
+    ],
+    "yaw": 180.0,
+    "pitch": -10.0,
+    "tr": 0.85,
+    "vshift": -15,
+    "slice": "slice_E_S_1of4.png"
+  },
+  {
+    "id": "Z04-Kabut-S2",
+    "wallGroup": "BG-Z04-Z05-S",
+    "pos": [
+      32.6,
+      3.65,
+      -103.5
+    ],
+    "yaw": 180.0,
+    "pitch": -10.0,
+    "tr": 0.85,
+    "vshift": -15,
+    "slice": "slice_E_S_2of4.png"
+  },
+  {
+    "id": "Z05-Cincin-S1",
+    "wallGroup": "BG-Z04-Z05-S",
+    "pos": [
+      26.6,
+      3.65,
+      -103.5
+    ],
+    "yaw": 180.0,
+    "pitch": -10.0,
+    "tr": 0.85,
+    "vshift": -15,
+    "slice": "slice_E_S_3of4.png"
+  },
+  {
+    "id": "Z05-Cincin-S2",
+    "wallGroup": "BG-Z04-Z05-S",
+    "pos": [
+      22.0,
+      3.65,
+      -103.7
+    ],
+    "yaw": 180.0,
+    "pitch": -10.0,
+    "tr": 0.85,
+    "vshift": -15,
+    "slice": "slice_E_S_4of4.png"
+  },
+  {
+    "id": "Z05-Cincin-End",
+    "wallGroup": null,
+    "pos": [
+      25.5,
+      3.65,
+      -101.4
+    ],
+    "yaw": 90.0,
+    "pitch": -10.0,
+    "tr": 0.88,
+    "vshift": -15,
+    "slice": "05_cincin_kabut_dolphin.png"
+  }
+]

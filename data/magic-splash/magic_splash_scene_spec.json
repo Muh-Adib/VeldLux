@@ -1,0 +1,185 @@
+{
+  "keepBaseProjectors": false,
+  "projectors": [
+    {
+      "name": "Z01-Entrance-Left (Epson EB-L630SU)",
+      "model": "Epson EB-L630SU",
+      "lumens": 6000,
+      "position": [45.40, 3.25, -67.70],
+      "yawDeg": 90.0,
+      "pitchDeg": -12.0,
+      "throwRatio": 0.8,
+      "lensShiftV": -20.0,
+      "lensShiftH": 10.0,
+      "edgeBlend": true,
+      "overlapPercent": 12.0,
+      "blendEdges": {"left": false, "right": true, "top": false, "bottom": false},
+      "blendGroupId": "bg_z01_z02_wall"
+    },
+    {
+      "name": "Z02-HoloPool-Wall-1 (Epson EB-L630SU)",
+      "model": "Epson EB-L630SU",
+      "lumens": 6000,
+      "position": [45.40, 3.25, -72.47],
+      "yawDeg": 90.0,
+      "pitchDeg": -10.0,
+      "throwRatio": 0.8,
+      "lensShiftV": -20.0,
+      "lensShiftH": 0.0,
+      "edgeBlend": true,
+      "overlapPercent": 12.0,
+      "blendEdges": {"left": true, "right": true, "top": false, "bottom": false},
+      "blendGroupId": "bg_z01_z02_wall"
+    },
+    {
+      "name": "Z02-HoloPool-Corner (Epson EB-L630SU)",
+      "model": "Epson EB-L630SU",
+      "lumens": 6000,
+      "position": [45.75, 3.25, -75.40],
+      "yawDeg": 56.0,
+      "pitchDeg": -10.0,
+      "throwRatio": 0.8,
+      "lensShiftV": -20.0,
+      "lensShiftH": 0.0,
+      "edgeBlend": true,
+      "overlapPercent": 12.0,
+      "blendEdges": {"left": true, "right": true, "top": false, "bottom": false},
+      "blendGroupId": "bg_z01_z02_wall"
+    },
+    {
+      "name": "Z03-MainHall-Wall-1 (Epson EB-L630SU)",
+      "model": "Epson EB-L630SU",
+      "lumens": 6000,
+      "position": [46.84, 3.25, -83.13],
+      "yawDeg": 81.0,
+      "pitchDeg": -8.0,
+      "throwRatio": 0.8,
+      "lensShiftV": -18.0,
+      "lensShiftH": 0.0,
+      "edgeBlend": true,
+      "overlapPercent": 12.0,
+      "blendEdges": {"left": true, "right": true, "top": false, "bottom": false},
+      "blendGroupId": "bg_z03_mainhall"
+    },
+    {
+      "name": "Z03-MainHall-Wall-2 (Epson EB-L630SU)",
+      "model": "Epson EB-L630SU",
+      "lumens": 6000,
+      "position": [47.56, 3.25, -88.12],
+      "yawDeg": 81.0,
+      "pitchDeg": -8.0,
+      "throwRatio": 0.8,
+      "lensShiftV": -18.0,
+      "lensShiftH": 0.0,
+      "edgeBlend": true,
+      "overlapPercent": 12.0,
+      "blendEdges": {"left": true, "right": true, "top": false, "bottom": false},
+      "blendGroupId": "bg_z03_mainhall"
+    },
+    {
+      "name": "Z03-MainHall-Floor-1 (Overhead Caustics)",
+      "model": "Epson EB-L630SU",
+      "lumens": 6000,
+      "position": [46.50, 3.35, -85.50],
+      "yawDeg": 90.0,
+      "pitchDeg": -90.0,
+      "throwRatio": 0.8,
+      "lensShiftV": 0.0,
+      "lensShiftH": 0.0,
+      "edgeBlend": true,
+      "overlapPercent": 15.0,
+      "blendEdges": {"left": false, "right": true, "top": false, "bottom": false},
+      "blendGroupId": "bg_z03_floor"
+    },
+    {
+      "name": "Z03-MainHall-Floor-2 (Overhead Caustics)",
+      "model": "Epson EB-L630SU",
+      "lumens": 6000,
+      "position": [46.50, 3.35, -90.50],
+      "yawDeg": 90.0,
+      "pitchDeg": -90.0,
+      "throwRatio": 0.8,
+      "lensShiftV": 0.0,
+      "lensShiftH": 0.0,
+      "edgeBlend": true,
+      "overlapPercent": 15.0,
+      "blendEdges": {"left": true, "right": false, "top": false, "bottom": false},
+      "blendGroupId": "bg_z03_floor"
+    },
+    {
+      "name": "Z04-HutanKabut-Wall (Epson EB-L630SU)",
+      "model": "Epson EB-L630SU",
+      "lumens": 6000,
+      "position": [48.04, 3.25, -94.56],
+      "yawDeg": 106.0,
+      "pitchDeg": -10.0,
+      "throwRatio": 0.8,
+      "lensShiftV": -20.0,
+      "lensShiftH": 0.0,
+      "edgeBlend": true,
+      "overlapPercent": 12.0,
+      "blendEdges": {"left": true, "right": true, "top": false, "bottom": false},
+      "blendGroupId": "bg_z04_z05_mist"
+    },
+    {
+      "name": "Z05-CincinKabut-Wall (Epson EB-L630SU)",
+      "model": "Epson EB-L630SU",
+      "lumens": 6000,
+      "position": [42.67, 3.25, -101.91],
+      "yawDeg": 150.0,
+      "pitchDeg": -10.0,
+      "throwRatio": 0.8,
+      "lensShiftV": -20.0,
+      "lensShiftH": 0.0,
+      "edgeBlend": true,
+      "overlapPercent": 12.0,
+      "blendEdges": {"left": true, "right": false, "top": false, "bottom": false},
+      "blendGroupId": "bg_z04_z05_mist"
+    }
+  ],
+  "blendGroups": {
+    "bg_z01_z02_wall": {
+      "id": "bg_z01_z02_wall",
+      "name": "Zona 01-02 Entrance & Holo Pool Wall",
+      "overlapPercent": 12.0,
+      "blendCurve": "linear"
+    },
+    "bg_z03_mainhall": {
+      "id": "bg_z03_mainhall",
+      "name": "Zona 03 Main Hall Panoramic Wall",
+      "overlapPercent": 12.0,
+      "blendCurve": "linear"
+    },
+    "bg_z03_floor": {
+      "id": "bg_z03_floor",
+      "name": "Zona 03 Interactive Pool Floor",
+      "overlapPercent": 15.0,
+      "blendCurve": "linear"
+    },
+    "bg_z04_z05_mist": {
+      "id": "bg_z04_z05_mist",
+      "name": "Zona 04-05 Hutan & Cincin Kabut",
+      "overlapPercent": 12.0,
+      "blendCurve": "linear"
+    }
+  },
+  "cameraSnapshot": {
+    "position": {"x": 62.0, "y": 16.5, "z": -108.0},
+    "target": {"x": 46.0, "y": 1.2, "z": -85.0},
+    "up": {"x": 0, "y": 1, "z": 0},
+    "zoom": 1,
+    "mode": "Perspective"
+  },
+  "settings": {
+    "ambientLux": 0,
+    "ambientPreset": "Full Blackout",
+    "heatmapMaxLux": 300,
+    "heatmapReferenceLux": 250,
+    "viewportMapMode": "lux",
+    "layoutViewMode": true,
+    "layoutViewBrightness": 0.35,
+    "projectionRealism": "optical",
+    "fogWindSpeedMps": 0.25,
+    "ventilationACH": 6
+  }
+}
