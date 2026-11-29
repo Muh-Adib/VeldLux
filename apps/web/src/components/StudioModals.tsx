@@ -1,11 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Eye, Flame, Grid, Plus, Ruler, ShieldAlert, X } from 'lucide-react';
 import {
   computeRulerScale,
   parseDxfToFloorPlan,
   PROJECTOR_CATALOG,
   sampleLensView13Pt,
+  solveCircularArray,
   solveFloorGrid,
+  solveMirrorArray,
   solveWallSpan,
   type EnvironmentPatch,
   type FloorPlanSpec,
@@ -646,7 +648,7 @@ export const PlacementToolModal: React.FC<{
 }> = ({ project, onApplyHeads, onClose }) => {
   useEscapeClose(onClose);
   const b = project.venue.bounds;
-  const [kind, setKind] = useState<'floor-grid' | 'wall-span'>('floor-grid');
+  const [kind, setKind] = useState<'floor-grid' | 'wall-span' | 'circular' | 'mirror'>('floor-grid');
   const [groupId, setGroupId] = useState(project.groups[0]?.id ?? 'grp-lantai');
   const [specId, setSpecId] = useState('epson-eb-pu1007b-elplu03s');
   const [namePrefix, setNamePrefix] = useState('AutoPJ');
@@ -656,29 +658,49 @@ export const PlacementToolModal: React.FC<{
   const [zMin, setZMin] = useState(Math.round((b.min.z + 1) * 10) / 10);
   const [zMax, setZMax] = useState(Math.round((b.max.z - 1) * 10) / 10);
   const [throwDist, setThrowDist] = useState(5.0);
+  const [circRadius, setCircRadius] = useState(6);
+  const [circCount, setCircCount] = useState(6);
+  const [circCenterX, setCircCenterX] = useState(Math.round(((b.min.x + b.max.x) / 2) * 10) / 10);
+  const [circCenterZ, setCircCenterZ] = useState(Math.round(((b.min.z + b.max.z) / 2) * 10) / 10);
+  const [mirrorAxis, setMirrorAxis] = useState<'x' | 'z'>('z');
+  const [mirrorSelection, setMirrorSelection] = useState<string[]>([]);
 
-  const previewHeads =
-    kind === 'floor-grid'
-      ? solveFloorGrid({
-          xMin,
-          xMax,
-          zMin,
-          zMax,
-          yRig,
-          specId,
-          groupId,
-          namePrefix,
-        })
-      : solveWallSpan({
-          wallStart: { x: xMin, z: zMin },
-          wallEnd: { x: xMax, z: zMin },
-          throwDistanceM: throwDist,
-          yRig,
-          normalSide: -1,
-          specId,
-          groupId,
-          namePrefix,
-        });
+  const previewHeads = useMemo(() => {
+    if (kind === 'floor-grid') {
+      return solveFloorGrid({
+        xMin, xMax, zMin, zMax, yRig, specId, groupId, namePrefix,
+      });
+    }
+    if (kind === 'wall-span') {
+      return solveWallSpan({
+        wallStart: { x: xMin, z: zMin },
+        wallEnd: { x: xMax, z: zMin },
+        throwDistanceM: throwDist,
+        yRig,
+        normalSide: -1,
+        specId,
+        groupId,
+        namePrefix,
+      });
+    }
+    if (kind === 'circular') {
+      return solveCircularArray({
+        centerX: circCenterX,
+        centerZ: circCenterZ,
+        radiusM: circRadius,
+        count: circCount,
+        yRig,
+        specId,
+        groupId,
+        namePrefix,
+      });
+    }
+    // mirror: mirror the heads of the currently selected group across an axis
+    const source = project.projectors.filter((p) =>
+      mirrorSelection.length > 0 ? mirrorSelection.includes(p.id) : p.groupId === groupId,
+    );
+    return solveMirrorArray(source, mirrorAxis, 'M');
+  }, [kind, xMin, xMax, zMin, zMax, yRig, specId, groupId, namePrefix, throwDist, circCenterX, circCenterZ, circRadius, circCount, mirrorAxis, mirrorSelection, project.projectors]);
 
   return (
     <div
@@ -732,6 +754,31 @@ export const PlacementToolModal: React.FC<{
               }`}
             >
               Zero-Keystone Wall Span
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setKind('circular');
+                setSpecId('epson-eb-pu1007b-elplu03s');
+              }}
+              className={`rounded py-1.5 font-medium ${
+                kind === 'circular'
+                  ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40'
+                  : 'bg-slate-800 text-slate-300'
+              }`}
+            >
+              Circular Array
+            </button>
+            <button
+              type="button"
+              onClick={() => setKind('mirror')}
+              className={`rounded py-1.5 font-medium ${
+                kind === 'mirror'
+                  ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40'
+                  : 'bg-slate-800 text-slate-300'
+              }`}
+            >
+              Mirror Existing
             </button>
           </div>
 
@@ -799,6 +846,76 @@ export const PlacementToolModal: React.FC<{
               </label>
             )}
           </div>
+
+          {kind === 'circular' && (
+            <div className="grid grid-cols-4 gap-2">
+              <label className="block">
+                <span className="text-[10px] text-slate-400">Center X</span>
+                <input
+                  type="number"
+                  value={circCenterX}
+                  onChange={(e) => setCircCenterX(Number(e.target.value))}
+                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                />
+              </label>
+              <label className="block">
+                <span className="text-[10px] text-slate-400">Center Z</span>
+                <input
+                  type="number"
+                  value={circCenterZ}
+                  onChange={(e) => setCircCenterZ(Number(e.target.value))}
+                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                />
+              </label>
+              <label className="block">
+                <span className="text-[10px] text-slate-400">Radius (m)</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  value={circRadius}
+                  onChange={(e) => setCircRadius(Number(e.target.value))}
+                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                />
+              </label>
+              <label className="block">
+                <span className="text-[10px] text-slate-400">Count</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={24}
+                  value={circCount}
+                  onChange={(e) => setCircCount(Number(e.target.value))}
+                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                />
+              </label>
+            </div>
+          )}
+
+          {kind === 'mirror' && (
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="text-[10px] text-slate-400">Mirror Axis</span>
+                <select
+                  value={mirrorAxis}
+                  onChange={(e) => setMirrorAxis(e.target.value as 'x' | 'z')}
+                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+                >
+                  <option value="z">Z (X → -X)</option>
+                  <option value="x">X (Z → -Z)</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-[10px] text-slate-400">Source Heads</span>
+                <select
+                  value={mirrorSelection.length > 0 ? mirrorSelection[0] : groupId}
+                  onChange={(e) => setMirrorSelection([])}
+                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+                >
+                  <option value={groupId}>All heads in selected group</option>
+                </select>
+              </label>
+            </div>
+          )}
 
           <div className="grid grid-cols-4 gap-2">
             <label className="block">

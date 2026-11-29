@@ -5,8 +5,11 @@ import {
   CheckCircle2,
   Download,
   FileUp,
+  Film,
   Flame,
+  FolderOpen,
   Grid3X3,
+  HardDriveDownload,
   Layers,
   PlusSquare,
   Radio,
@@ -20,7 +23,6 @@ import {
 import type {
   CameraMode,
   DisplayUnit,
-  PresetId,
   QcAuditReport,
   VeldLuxProject,
 } from '@veldlux/core';
@@ -35,7 +37,6 @@ interface TopBarProps {
   heatmapOpen: boolean;
   onUndo: () => void;
   onRedo: () => void;
-  onSelectPreset: (presetId: PresetId) => void;
   onCameraMode: (mode: CameraMode) => void;
   onDisplayUnit: (unit: DisplayUnit) => void;
   onToggleMeasure: () => void;
@@ -43,12 +44,16 @@ interface TopBarProps {
   onOpenFloorPlanStudio: () => void;
   onOpenPlacementTool: () => void;
   onOpenQcModal: () => void;
+  onOpenMediaManager: () => void;
+  onOpenProjects: () => void;
+  onSaveToProjects: () => void;
   onImport3DModel: (file: File) => void;
   onImportFlx: (file: File) => void;
   onSaveLocal: () => void;
   onRevertLocal: () => void;
   onExportTechRiderMd: () => void;
   onExportTechRiderHtml: () => void;
+  onExportTechRiderPdf: () => void;
   onExportFlxJson: () => void;
   onEnable1to1: () => void;
 }
@@ -70,12 +75,14 @@ export const TopBar: React.FC<TopBarProps> = ({
   heatmapOpen,
   onUndo,
   onRedo,
-  onSelectPreset,
   onCameraMode,
   onDisplayUnit,
   onToggleMeasure,
   onToggleHeatmap,
   onOpenFloorPlanStudio,
+  onOpenMediaManager,
+  onOpenProjects,
+  onSaveToProjects,
   onOpenPlacementTool,
   onOpenQcModal,
   onImport3DModel,
@@ -83,6 +90,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onSaveLocal,
   onRevertLocal,
   onExportTechRiderMd,
+  onExportTechRiderPdf,
   onExportTechRiderHtml,
   onExportFlxJson,
   onEnable1to1,
@@ -104,38 +112,15 @@ export const TopBar: React.FC<TopBarProps> = ({
           </span>
         </div>
 
-        {(() => {
-          const presetValue =
-            project.id.includes('xcross') && project.venue.id === 'venue-wahana'
-              ? 'magic-splash-27pj-xcross'
-              : project.id.includes('2d-gallery') && project.venue.id === 'venue-2d-gallery'
-                ? 'demo-2d-floorplan'
-                : project.id.includes('blank')
-                  ? 'blank-studio'
-                  : project.venue.id === 'venue-wahana'
-                    ? 'magic-splash-60pj'
-                    : 'custom-venue';
-          return (
-            <select
-              aria-label="Select studio preset"
-              value={presetValue}
-              onChange={(e) => {
-                if (e.target.value !== 'custom-venue') {
-                  onSelectPreset(e.target.value as PresetId);
-                }
-              }}
-              className="max-w-[185px] rounded border border-slate-700 bg-[#090d14] px-1.5 py-1 font-medium text-slate-100"
-            >
-              {presetValue === 'custom-venue' && (
-                <option value="custom-venue">Custom · {project.venue.name}</option>
-              )}
-              <option value="magic-splash-60pj">Magic Splash · 56-PJ 3-Screen</option>
-              <option value="magic-splash-27pj-xcross">Magic Splash · 27-PJ X-Cross</option>
-              <option value="demo-2d-floorplan">2D Extruded Gallery (18×12m)</option>
-              <option value="blank-studio">Blank Studio (18×12m)</option>
-            </select>
-          );
-        })()}
+        <button
+          type="button"
+          onClick={onOpenProjects}
+          className="flex items-center gap-1.5 rounded border border-slate-700 bg-[#090d14] px-2 py-1 text-xs font-medium text-slate-200 hover:border-cyan-600 hover:text-white"
+          title="Open Projects — switch, manage, or start a project"
+        >
+          <span className="max-w-[185px] truncate">{project.name}</span>
+          <span className="text-[9px] text-slate-500">▼</span>
+        </button>
 
         <div className="flex items-center gap-0.5">
           <button
@@ -157,6 +142,33 @@ export const TopBar: React.FC<TopBarProps> = ({
             className="rounded p-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
           >
             <Redo2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenProjects}
+            aria-label="Open projects library"
+            title="Projects — open, rename, delete saved projects"
+            className="rounded p-1.5 text-slate-300 hover:bg-slate-800"
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onSaveToProjects}
+            aria-label="Save project to library"
+            title="Save to Projects library"
+            className="rounded p-1.5 text-slate-300 hover:bg-slate-800"
+          >
+            <HardDriveDownload className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenMediaManager}
+            aria-label="Open media manager"
+            title="Media Manager — upload & assign media"
+            className="rounded p-1.5 text-slate-300 hover:bg-slate-800"
+          >
+            <Film className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
@@ -183,6 +195,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div
         role="group"
         aria-label="Camera modes"
+        title="Camera modes — keyboard: 1 Free 3D, 2 Top, 3 Section, 4 Walk (WASD/Q/E to move in Walk mode)"
         className="flex shrink-0 items-center gap-0.5 rounded-md border border-slate-800 bg-[#090d14] p-0.5"
       >
         <Camera className="ml-1.5 mr-1 h-3.5 w-3.5 text-slate-400" />
@@ -191,7 +204,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             key={m.id}
             type="button"
             onClick={() => onCameraMode(m.id)}
-            className={`rounded px-2 py-1 font-medium transition ${
+            aria-pressed={project.cameraMode === m.id}
+            className={`min-h-[24px] rounded px-2 py-1 font-medium transition ${
               project.cameraMode === m.id
                 ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40'
                 : 'text-slate-400 hover:text-slate-200'
@@ -359,13 +373,13 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           type="button"
-          onClick={onExportTechRiderHtml}
+          onClick={onExportTechRiderPdf}
           onContextMenu={(e) => {
             e.preventDefault();
             onExportTechRiderMd();
           }}
           className="flex items-center gap-1 rounded-md bg-cyan-600 px-2.5 py-1 font-medium text-white hover:bg-cyan-500"
-          title="Export Printable Tech Rider Report (Right-click for .md)"
+          title="Export Tech Rider PDF (opens print dialog — Save as PDF)"
         >
           <Download className="h-3.5 w-3.5" />
           Rider

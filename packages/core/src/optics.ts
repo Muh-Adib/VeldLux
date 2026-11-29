@@ -561,3 +561,67 @@ export function solveWallSpan(params: {
 
   return heads;
 }
+
+/**
+ * Circular array: N projector heads evenly spaced on a circle of the given
+ * radius, all aimed (nadir) at the circle center. Rigging height `yRig`.
+ */
+export function solveCircularArray(params: {
+  centerX: number;
+  centerZ: number;
+  radiusM: number;
+  count: number;
+  yRig: number;
+  specId?: string;
+  groupId: string;
+  namePrefix: string;
+}): ProjectorHead[] {
+  const spec = getProjectorSpec(params.specId ?? 'epson-eb-pu1007b-elplu03s');
+  const heads: ProjectorHead[] = [];
+  const n = Math.max(1, Math.round(params.count));
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const x = params.centerX + params.radiusM * Math.cos(a);
+    const z = params.centerZ + params.radiusM * Math.sin(a);
+    const yawDeg = Math.round(((Math.atan2(params.centerZ - z, params.centerX - x) * 180) / Math.PI) * 10) / 10;
+    heads.push(
+      hydrateProjectorHead({
+        id: `${params.namePrefix.toLowerCase()}-${i + 1}`,
+        name: `${params.namePrefix}-${String(i + 1).padStart(2, '0')}`,
+        specId: spec.id,
+        groupId: params.groupId,
+        position: { x: Math.round(x * 100) / 100, y: params.yRig, z: Math.round(z * 100) / 100 },
+        mountMode: 'nadir',
+        pitchDeg: -90,
+        yawDeg,
+        throwRatio: spec.throwRatioMin,
+        vShiftPct: 0,
+        hShiftPct: 0,
+      }),
+    );
+  }
+  return heads;
+}
+
+/**
+ * Mirror an existing set of projector heads across the X axis (Z -> -Z) or the
+ * Z axis (X -> -X), producing a symmetric second array with renamed ids.
+ */
+export function solveMirrorArray(
+  heads: ProjectorHead[],
+  axis: 'x' | 'z',
+  nameSuffix = 'M',
+): ProjectorHead[] {
+  return heads.map((h, i) =>
+    hydrateProjectorHead({
+      ...h,
+      id: `${h.id}-${nameSuffix.toLowerCase()}`,
+      name: `${h.name}-${nameSuffix}`,
+      position:
+        axis === 'x'
+          ? { x: h.position.x, y: h.position.y, z: -h.position.z }
+          : { x: -h.position.x, y: h.position.y, z: h.position.z },
+      yawDeg: axis === 'x' ? h.yawDeg : 180 - h.yawDeg,
+    }),
+  );
+}

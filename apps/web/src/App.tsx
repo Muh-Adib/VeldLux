@@ -8,9 +8,10 @@ import {
   ProjectStore,
   registerVenueMeshBuffers,
   type FixtureKind,
+  type CameraMode,
   type FloorPlanSpec,
+  type StageFixture,
   type LayerMeshBuffer,
-  type PresetId,
   type ProjectCommand,
   type ProjectorHead,
   type Vec3,
@@ -28,6 +29,9 @@ import {
   QcAuditModal,
 } from './components/StudioModals';
 import { TopBar } from './components/TopBar';
+import { MediaManagerPanel } from './components/MediaManagerPanel';
+import { ProjectsModal } from './components/ProjectsModal';
+import { saveProject } from './lib/projectLibrary';
 import { Viewport3D, type MeasurePoints } from './components/Viewport3D';
 import { connectLiveSync, type LiveSyncClient } from './lib/liveSync';
 
@@ -36,12 +40,12 @@ const LOCAL_DRAFT_KEY = 'veldlux_studio_v2_saved_snapshot';
 export const App: React.FC = () => {
   const storeRef = useRef<ProjectStore | null>(null);
   if (!storeRef.current) {
-    storeRef.current = new ProjectStore(createMagicSplashPreset());
+    storeRef.current = new ProjectStore(createProjectFromPreset('blank-studio'));
   }
   const store = storeRef.current;
 
   const [project, setProject] = useState<VeldLuxProject>(() => store.getState());
-  const [selectedId, setSelectedId] = useState<string | null>('pj-kiri-4');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mcpConnected, setMcpConnected] = useState(false);
   const [showBeams, setShowBeams] = useState(false);
   const [showTrusses, setShowTrusses] = useState(true);
@@ -53,6 +57,8 @@ export const App: React.FC = () => {
   const [floorPlanModalOpen, setFloorPlanModalOpen] = useState(false);
   const [placementModalOpen, setPlacementModalOpen] = useState(false);
   const [qcModalOpen, setQcModalOpen] = useState(false);
+  const [mediaManagerOpen, setMediaManagerOpen] = useState(false);
+  const [projectsOpen, setProjectsOpen] = useState(false);
   const [dockExpanded, setDockExpanded] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [walkthroughProgress, setWalkthroughProgress] = useState(0.28);
@@ -159,6 +165,19 @@ export const App: React.FC = () => {
       } else if (e.shiftKey && e.code === 'Backquote') {
         e.preventDefault();
         setDockExpanded((v) => !v);
+      } else if (e.ctrlKey && e.key === '1') {
+        e.preventDefault();
+        dispatch({ type: 'SET_CAMERA_MODE', mode: 'free-3d' });
+        flashNotice('Design Workspace (Ctrl+1)');
+      } else if (e.ctrlKey && e.key === '2') {
+        e.preventDefault();
+        dispatch({ type: 'SET_CAMERA_MODE', mode: 'walkthrough' });
+        flashNotice('Simulate Workspace (Ctrl+2) — editing disabled');
+      } else if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
+        if (['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
+        const modes: CameraMode[] = ['free-3d', 'top-ortho', 'section', 'walkthrough'];
+        e.preventDefault();
+        dispatch({ type: 'SET_CAMERA_MODE', mode: modes[Number(e.key) - 1] });
       } else if (e.key === 'Escape') {
         if (measureMode) setMeasureMode(false);
         if (store.getState().cameraMode === 'walkthrough') {
@@ -169,6 +188,7 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [handleUndo, handleRedo, measureMode, dispatch, store, flashNotice]);
+
 
   const qc = useMemo(() => store.runQcAudit(), [project, store]);
 
@@ -272,12 +292,8 @@ export const App: React.FC = () => {
         heatmapOpen={heatmapOpen}
         onUndo={handleUndo}
         onRedo={handleRedo}
-        onSelectPreset={(presetId: PresetId) => {
-          const next = createProjectFromPreset(presetId);
-          dispatch({ type: 'REPLACE_PROJECT', project: next });
-          setSelectedId(next.projectors[0]?.id ?? null);
-        }}
         onCameraMode={(mode) => dispatch({ type: 'SET_CAMERA_MODE', mode })}
+        onOpenMediaManager={() => setMediaManagerOpen(true)}
         onDisplayUnit={(unit) => dispatch({ type: 'SET_DISPLAY_UNIT', unit })}
         onToggleMeasure={() => {
           setMeasureMode((m) => !m);
@@ -292,6 +308,15 @@ export const App: React.FC = () => {
         onSaveLocal={() => {
           localStorage.setItem(LOCAL_DRAFT_KEY, JSON.stringify(project));
           flashNotice('Saved project snapshot locally');
+        }}
+        onOpenProjects={() => setProjectsOpen(true)}
+        onSaveToProjects={async () => {
+          try {
+            await saveProject(project.id, project.name, project);
+            flashNotice(`Saved "${project.name}" to Projects`);
+          } catch (err) {
+            flashNotice(`Failed to save project: ${String(err)}`);
+          }
         }}
         onRevertLocal={() => {
           const saved = localStorage.getItem(LOCAL_DRAFT_KEY);
@@ -316,6 +341,19 @@ export const App: React.FC = () => {
             'text/html',
           )
         }
+        onExportTechRiderPdf={() => {
+          // Open the printable HTML rider in a new window and trigger print → Save as PDF
+          const w = window.open('', '_blank', 'width=1100,height=800');
+          if (!w) {
+            flashNotice('Popup blocked — allow popups to export PDF Tech Rider');
+            return;
+          }
+          w.document.write(store.exportTechRiderHtml());
+          w.document.close();
+          w.focus();
+          w.addEventListener('load', () => w.print());
+          setTimeout(() => w.print(), 400);
+        }}
         onExportFlxJson={() =>
           downloadText(
             `${project.id}.flx.json`,
@@ -348,6 +386,17 @@ export const App: React.FC = () => {
             })
           }
           onAddQuickFixture={handleAddQuickFixture}
+          onCreateEmptyGroup={(name) =>
+            dispatch({
+              type: 'CREATE_GROUP_FROM_SELECTION',
+              groupId: `grp-${Date.now().toString(36).slice(-4)}`,
+              name,
+              orientation: 'custom',
+              color: '#c084fc',
+              projectorIds: [],
+            })
+          }
+          onDeleteGroup={(groupId) => dispatch({ type: 'DELETE_GROUP', groupId })}
         />
 
         <main className="relative flex min-w-0 flex-1 flex-col">
@@ -422,8 +471,61 @@ export const App: React.FC = () => {
             measurePts={measurePts}
             onMeasurePoint={handleMeasurePoint}
             walkthroughProgress={walkthroughProgress}
+            onUpdateProjector={(head) =>
+              dispatch({
+                type: 'UPSERT_PROJECTORS',
+                projectors: [head as ProjectorHead],
+              })
+            }
+            onUpdateFixture={(fx) =>
+              dispatch({
+                type: 'UPSERT_FIXTURES',
+                fixtures: [fx as StageFixture],
+              })
+            }
           />
         </main>
+
+        <MediaManagerPanel
+          open={mediaManagerOpen}
+          onClose={() => setMediaManagerOpen(false)}
+          groups={project.groups}
+          onAssign={(groupId, url, name, kind) =>
+            dispatch({
+              type: 'SET_GROUP_MEDIA',
+              groupId,
+              mediaMode: 'custom-media',
+              mediaUrl: url,
+              mediaName: name,
+              mediaKind: kind,
+            })
+          }
+        />
+
+        <ProjectsModal
+          open={projectsOpen}
+          onClose={() => setProjectsOpen(false)}
+          currentProjectId={project.id}
+          onOpenProject={(snapshot) => {
+            dispatch({
+              type: 'REPLACE_PROJECT',
+              project: snapshot as VeldLuxProject,
+            });
+            flashNotice('Project opened from Projects library');
+          }}
+          onNewProject={() => {
+            const next = createProjectFromPreset('blank-studio');
+            dispatch({ type: 'REPLACE_PROJECT', project: next });
+            setSelectedId(null);
+            flashNotice('New empty project started — import your 3D assets via Import 3D Model');
+          }}
+          onOpenSample={() => {
+            const next = createMagicSplashPreset();
+            dispatch({ type: 'REPLACE_PROJECT', project: next });
+            setSelectedId(next.projectors[0]?.id ?? null);
+            flashNotice('Magic Splash sample opened (editable, not a preset)');
+          }}
+        />
 
         <InspectorPanel
           project={project}
@@ -431,6 +533,7 @@ export const App: React.FC = () => {
           onUpdateProjector={(head: ProjectorHead) =>
             dispatch({ type: 'UPSERT_PROJECTORS', projectors: [head] })
           }
+          onUpdateGroup={(grp) => dispatch({ type: 'UPSERT_GROUPS', groups: [grp] })}
           onSnapProjectorToTruss={(id) => dispatch({ type: 'SNAP_PROJECTOR_TO_TRUSS', id })}
           onDuplicateProjector={(head) => {
             const dupId = `${head.id}-copy-${Date.now().toString(36).slice(-3)}`;

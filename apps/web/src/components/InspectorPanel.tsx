@@ -17,6 +17,7 @@ import {
   type EnvironmentPatch,
   type ProjectorHead,
   type ProjectorPatternOverlay,
+  type ScreenGroup,
   type StageFixture,
   type VeldLuxProject,
 } from '@veldlux/core';
@@ -32,6 +33,7 @@ interface InspectorPanelProps {
   onUpdateFixture: (fx: StageFixture) => void;
   onDeleteFixture: (id: string) => void;
   onPatchEnvironment: (patch: EnvironmentPatch) => void;
+  onUpdateGroup: (grp: ScreenGroup) => void;
 }
 
 const AMBIENT_PRESETS: Array<{ id: AmbientPreset; label: string; lux: number }> = [
@@ -52,6 +54,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onUpdateFixture,
   onDeleteFixture,
   onPatchEnvironment,
+  onUpdateGroup,
 }) => {
   const unitMult = project.displayUnit === 'mm' ? 1000 : 1;
   const fmt = (m: number) =>
@@ -265,6 +268,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               type="button"
               onClick={() => onUpdateProjector({ ...pj, power: !pj.power })}
               aria-label="Toggle projector power"
+              aria-pressed={pj.power}
               title="Power On/Off"
               className={`rounded p-1.5 ${
                 pj.power ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-500'
@@ -276,6 +280,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               type="button"
               onClick={() => onUpdateProjector({ ...pj, locked: !pj.locked })}
               aria-label="Lock projector position"
+              aria-pressed={pj.locked}
               title="Lock/Unlock position"
               className={`rounded p-1.5 ${
                 pj.locked ? 'bg-amber-500/20 text-amber-300' : 'text-slate-400 hover:bg-slate-800'
@@ -444,6 +449,64 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </label>
           </div>
         </div>
+
+        {/* Screen Group Surface Editing (free surface definition) */}
+        {(() => {
+          const grp = project.groups.find((g) => g.id === pj.groupId);
+          if (!grp) return null;
+          return (
+            <div className="space-y-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
+              <div className="font-semibold uppercase tracking-wider text-slate-300">
+                Surface Definition
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="text-[10px] text-slate-400">Orientation</span>
+                  <select
+                    value={grp.orientation}
+                    onChange={(e) =>
+                      onUpdateGroup({
+                        ...grp,
+                        orientation: e.target.value as ScreenGroup['orientation'],
+                      })
+                    }
+                    className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100"
+                  >
+                    <option value="floor">Floor</option>
+                    <option value="wall-left">Wall Left</option>
+                    <option value="wall-right">Wall Right</option>
+                    <option value="custom">Custom (from beam hits)</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-[10px] text-slate-400">Shape</span>
+                  <select
+                    value={grp.canvasShape ?? 'planar'}
+                    onChange={(e) =>
+                      onUpdateGroup({
+                        ...grp,
+                        canvasShape: e.target.value as ScreenGroup['canvasShape'],
+                      })
+                    }
+                    className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100"
+                  >
+                    <option value="planar">Planar</option>
+                    <option value="cylinder">Cylinder</option>
+                  </select>
+                </label>
+              </div>
+              <label className="block">
+                <span className="text-[10px] text-slate-400">Group Name</span>
+                <input
+                  type="text"
+                  value={grp.name}
+                  onChange={(e) => onUpdateGroup({ ...grp, name: e.target.value })}
+                  className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100"
+                />
+              </label>
+            </div>
+          );
+        })()}
 
         {/* Off-Axis Optics: Throw Ratio, V-Shift, H-Shift, Stack, Brightness */}
         <div className="space-y-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">

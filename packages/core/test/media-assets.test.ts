@@ -1,0 +1,238 @@
+import { resolve } from 'node:path';
+import { describe, expect, test } from 'bun:test';
+import {
+  assignShowMedia,
+  auditVideoPlayback,
+  createMagicSplashPreset,
+  createVideoTransport,
+  detectAdditionalObjects,
+  loadVenueFrom3DAsset,
+  mergeBucketForNode,
+  missingShowMediaSurfaces,
+  parseFbxHeadless,
+  parseObjHeadless,
+  pauseVideo,
+  playVideo,
+  planPillarResponse,
+  planThreeSurfaceMapping,
+  SAMPLE_SHOW_MEDIA,
+  seekVideo,
+  summarizeAdditionalObjects,
+  summarizeObjMerge,
+  syncVideos,
+  tickVideos,
+  toggleVideo,
+  withHeadlessImageShim,
+  type ScreenGroup,
+  type VeldLuxProject,
+} from '../src/index';
+
+function makeGroups(): ScreenGroup[] {
+  return [
+    { id: 'g1', name: 'Dinding Kanan', orientation: 'wall-right', color: '#38bdf8', blendEnabled: true, blendCurve: 's-curve', mediaMode: 'calibration-1to1', fitMode: 'fill' },
+    { id: 'g2', name: 'Dinding Kiri', orientation: 'wall-left', color: '#a78bfa', blendEnabled: true, blendCurve: 's-curve', mediaMode: 'calibration-1to1', fitMode: 'fill' },
+    { id: 'g3', name: 'Lantai Interior', orientation: 'floor', color: '#22d3ee', blendEnabled: true, blendCurve: 's-curve', mediaMode: 'calibration-1to1', fitMode: 'fill' },
+  ];
+}
+
+describe('VeldLux Show Media (real video support)', () => {
+  test('assignShowMedia maps LOOPING KANAN/KIRI/Floor.mp4 to the three main surfaces', () => {
+    const groups = assignShowMedia(makeGroups());
+    const kanan = groups.find((g) => g.orientation === 'wall-right')!;
+    const kiri = groups.find((g) => g.orientation === 'wall-left')!;
+    const lantai = groups.find((g) => g.orientation === 'floor')!;
+
+    expect(kanan.mediaUrl).toBe(SAMPLE_SHOW_MEDIA[0].url);
+    expect(kanan.mediaKind).toBe('video');
+    expect(kanan.mediaMode).toBe('custom-media');
+    expect(kanan.mediaName).toBe('LOOPING KANAN.mp4');
+    expect(kiri.mediaUrl).toBe(SAMPLE_SHOW_MEDIA[1].url);
+    expect(kiri.mediaKind).toBe('video');
+    expect(lantai.mediaUrl).toBe(SAMPLE_SHOW_MEDIA[2].url);
+    expect(lantai.mediaKind).toBe('video');
+
+    // Every one of the three main surfaces got media: nothing missing.
+    expect(missingShowMediaSurfaces(groups)).toEqual([]);
+  });
+
+  test('video transport: play/pause/seek/loop and tick advance with wrapping', () => {
+    let s = createVideoTransport('show.mp4', { duration: 10 });
+    expect(s.playing).toBe(false);
+    s = playVideo(s);
+    expect(s.playing).toBe(true);
+    s = tickVideos([s], 4)[0];
+    expect(s.currentTime).toBeCloseTo(4, 5);
+    s = tickVideos([s], 7)[0];
+    // loop wraps at duration 10
+    expect(s.currentTime).toBeCloseTo(1, 5);
+    s = pauseVideo(s);
+    expect(tickVideos([s], 5)[0].currentTime).toBeCloseTo(1, 5);
+    s = seekVideo(s, 9.5);
+    expect(s.currentTime).toBeCloseTo(9.5, 5);
+    s = toggleVideo(s);
+    expect(s.playing).toBe(true);
+  });
+
+  test('syncVideos aligns all surfaces to the leader timeline', () => {
+    const a = { ...createVideoTransport('a.mp4', { duration: 10 }), playing: true, currentTime: 3 };
+    const b = { ...createVideoTransport('b.mp4', { duration: 10 }), playing: false, currentTime: 0 };
+    const synced = syncVideos([a, b]);
+    expect(synced[1].currentTime).toBe(3);
+    expect(synced[1].playing).toBe(true);
+    expect(synced[1].loop).toBe(true);
+  });
+
+  test('auditVideoPlayback passes only when every video group plays at readyState >= 2', () => {
+    const groups = assignShowMedia(makeGroups());
+    const bad = groups.map(() => createVideoTransport('x.mp4', { duration: 5 }));
+    const badAudit = auditVideoPlayback(groups, bad);
+    expect(badAudit.passed).toBe(false);
+    expect(badAudit.errors.length).toBeGreaterThan(0);
+
+    const good = groups
+      .filter((g) => g.mediaUrl)
+      .map((g) => ({
+        ...createVideoTransport(g.mediaUrl!, { duration: 5, label: g.mediaName }),
+        playing: true,
+        readyState: 2,
+        loop: true,
+      }));
+    const ok = auditVideoPlayback(groups, good);
+    expect(ok.passed).toBe(true);
+    expect(ok.totalVideos).toBe(3);
+    expect(ok.playingCount).toBe(3);
+    expect(ok.errors).toEqual([]);
+  });
+});
+
+describe('Additional interior objects (KOLOM/PINTU/KOMPONEN_ISI/ASEMU) response', () => {
+  // The real Sample 2 asset carries semantic KOLOM / PINTU / KOMPONEN_ISI / ASEMU layers.
+  const samplePath = resolve(
+    import.meta.dir,
+    '../../../Sample Project Test/Sample 2/wahana_3d_v3_m.obj',
+  );
+
+  test('detectAdditionalObjects finds real columns and reports a strategy note', async () => {
+    const file = Bun.file(samplePath);
+    const venue: VeldLuxProject['venue'] = (await file.exists())
+      ? await loadVenueFrom3DAsset(await file.arrayBuffer(), 'wahana_3d_v3_m.obj')
+      : createMagicSplashPreset().venue;
+
+    const objects = detectAdditionalObjects(venue);
+    const columns = objects.filter((o) => o.kind === 'column');
+    expect(columns.length).toBeGreaterThan(0);
+    for (const c of columns) {
+      expect(c.heightM).toBeGreaterThan(0);
+      expect(c.isObstacle).toBe(true);
+      expect(c.note.length).toBeGreaterThan(10);
+    }
+    const summary = summarizeAdditionalObjects(venue);
+    expect(summary.total).toBe(objects.length);
+    expect(summary.summary).toContain('tiang');
+  });
+
+  test('planPillarResponse builds wrap groups, cross heads, and feathered masks', async () => {
+    const file = Bun.file(samplePath);
+    const venue: VeldLuxProject['venue'] = (await file.exists())
+      ? await loadVenueFrom3DAsset(await file.arrayBuffer(), 'wahana_3d_v3_m.obj')
+      : createMagicSplashPreset().venue;
+
+    const plan = planThreeSurfaceMapping(venue);
+    const response = planPillarResponse(venue, plan.heads, {
+      floorGroupId: plan.floorGroupId,
+      yRig: plan.yRig,
+    });
+    const columns = detectAdditionalObjects(venue).filter((o) => o.kind === 'column');
+    expect(response.wrapGroups.length).toBe(columns.length);
+    expect(response.crossHeads.length).toBe(columns.length);
+    for (const g of response.wrapGroups) {
+      expect(g.canvasShape).toBe('cylinder');
+      expect(g.orientation).toBe('custom');
+    }
+    for (const head of response.crossHeads) {
+      expect(head.mountMode).toBe('nadir');
+      expect(head.pitchDeg).toBe(-90);
+    }
+    // Feathered masks exist for at least some heads (columns inside wall frustums)
+    const maskCount = Object.values(response.masksByHeadId).flat().length;
+    expect(maskCount).toBeGreaterThan(0);
+    for (const masks of Object.values(response.masksByHeadId)) {
+      for (const m of masks) {
+        expect(m.featherPct).toBeGreaterThan(0);
+        expect(m.points.length).toBe(4);
+        for (const p of m.points) {
+          expect(p.u).toBeGreaterThanOrEqual(0);
+          expect(p.u).toBeLessThanOrEqual(1);
+          expect(p.v).toBeGreaterThanOrEqual(0);
+          expect(p.v).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+    expect(response.summary).toContain('tiang');
+  });
+});
+
+describe('Headless FBX loading & large OBJ merging', () => {
+  test('withHeadlessImageShim provides an inert document then removes it', () => {
+    expect((globalThis as { document?: unknown }).document).toBeUndefined();
+    const result = withHeadlessImageShim(() => {
+      const doc = (globalThis as { document?: { createElement: (t: string) => unknown } }).document!;
+      const img = doc.createElement('img') as { src: string; width: number };
+      img.src = 'texture.png';
+      return img.src;
+    });
+    expect(result).toBe('texture.png');
+    expect((globalThis as { document?: unknown }).document).toBeUndefined();
+  });
+
+  test('parseObjHeadless + summarizeObjMerge folds thousands of anonymous parts into semantic buckets', () => {
+    const parts: string[] = ['mtllib model.mtl'];
+    const N = 400;
+    for (let i = 0; i < N; i++) {
+      parts.push(`o empty_${i + 1}`);
+      parts.push('v 0 0 0', 'v 1 0 0', 'v 0 1 0', `f ${i * 3 + 1} ${i * 3 + 2} ${i * 3 + 3}`);
+    }
+    const root = parseObjHeadless(parts.join('\n'));
+    const stats = summarizeObjMerge(root);
+    expect(stats.sourceMeshes).toBe(N);
+    expect(stats.buckets).toBeLessThanOrEqual(2);
+    expect(stats.triangles).toBe(N);
+    expect(stats.bucketNames.every((b) => b === 'Architecture' || b === 'KOL_Columns')).toBe(true);
+  });
+
+  test('mergeBucketForNode preserves semantic names and folds anonymous leaves by role', () => {
+    expect(mergeBucketForNode('Group1', '')).toBe('Group1');
+    expect(mergeBucketForNode('TEMBOK_SAMPING', 'TEMBOK_SAMPING')).toBe('TEMBOK_SAMPING');
+    expect(mergeBucketForNode('empty_42', 'KOL1')).toBe('KOL_Columns');
+    expect(mergeBucketForNode('empty_7', 'PINTU_UTAMA')).toBe('PINTU_Doors');
+    expect(mergeBucketForNode('empty_9', 'KOMPONEN_ISI_A')).toBe('KOMPONEN_ISI_Props');
+    expect(mergeBucketForNode('empty_11', 'ASEMU')).toBe('KOMPONEN_ISI_Props');
+    expect(mergeBucketForNode('Group3', 'Truss_A')).toBe('Group3');
+    expect(mergeBucketForNode('empty_3', 'Truss_A')).toBe('Trusses');
+    expect(mergeBucketForNode('Group3', 'Beam_Steel')).toBe('Group3');
+    // semantic named top group preserved
+    expect(mergeBucketForNode('KOLOM', 'KOLOM')).toBe('KOLOM');
+    expect(mergeBucketForNode('PINTU', 'PINTU')).toBe('PINTU');
+    expect(mergeBucketForNode('KOMPONEN_ISI', 'KOMPONEN_ISI')).toBe('KOMPONEN_ISI');
+    expect(mergeBucketForNode('ASEMU', 'ASEMU')).toBe('ASEMU');
+  });
+
+  test('parseFbxHeadless parses a real textured FBX without a DOM', async () => {
+    const path = resolve(
+      import.meta.dir,
+      '../../../Sample Project Test/MagicSplash/Magic_Splash_NoRoof.fbx',
+    );
+    const file = Bun.file(path);
+    if (!(await file.exists())) {
+      console.warn('FBX fixture not present, skipping');
+      return;
+    }
+    const bytes = await file.arrayBuffer();
+    const root = parseFbxHeadless(bytes);
+    let meshes = 0;
+    root.traverse((o) => {
+      if ((o as { isMesh?: boolean }).isMesh) meshes++;
+    });
+    expect(meshes).toBeGreaterThan(0);
+  });
+});

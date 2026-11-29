@@ -23,8 +23,9 @@ import {
 import {
   createCalibrationTexture,
   createTechnicalPatternTexture,
-  getOrLoadMediaTexture,
 } from '../lib/calibrationCanvas';
+import ProjectionGizmo from './ProjectionGizmo';
+import { getOrLoadMediaTexture } from '../lib/videoTexture';
 
 export interface MeasurePoints {
   p1: Vec3 | null;
@@ -40,6 +41,8 @@ interface Viewport3DProps {
   showSoffits: boolean;
   measureMode: boolean;
   measurePts: MeasurePoints;
+  onUpdateProjector: (head: Partial<ProjectorHead> & { id: string }) => void;
+  onUpdateFixture: (fixture: Partial<StageFixture> & { id: string }) => void;
   onMeasurePoint: (pt: Vec3) => void;
   walkthroughProgress: number;
 }
@@ -131,11 +134,12 @@ function VenueMeshRenderer({
     };
   }, [layerGeometries]);
 
-  // Build per-ScreenGroup textures (1:1 Calibration Grid, Magic Splash Show Art, or Tech Pattern)
+  // Build per-ScreenGroup textures (1:1 Calibration Grid, Show Art, Tech Pattern,
+  // or real looping MP4/WebM VideoTexture)
   const groupTextures = useMemo(() => {
-    return project.groups.slice(0, 4).map((g) => {
+    return project.groups.slice(0, 8).map((g) => {
       if (g.mediaMode === 'custom-media' && g.mediaUrl) {
-        return getOrLoadMediaTexture(g.mediaUrl, () => setTexTick((t) => t + 1));
+        return getOrLoadMediaTexture(g.mediaUrl, () => setTexTick((t) => t + 1), g.mediaKind === 'video' ? 'video/mp4' : undefined);
       }
       if (g.mediaMode === 'test-pattern') {
         return createTechnicalPatternTexture(g.name, g.color);
@@ -758,6 +762,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   measurePts,
   onMeasurePoint,
   walkthroughProgress,
+  onUpdateProjector,
+  onUpdateFixture,
 }) => {
   const [contextEpoch, setContextEpoch] = useState(0);
 
@@ -868,6 +874,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             ambientLux={project.ambientLux}
           />
         ))}
+
+        <ProjectionGizmo
+          project={project}
+          selectedId={project.cameraMode === 'walkthrough' ? null : selectedId}
+          onUpdateProjector={onUpdateProjector}
+          onUpdateFixture={onUpdateFixture}
+        />
 
         {project.fixtures.map((fx) => (
           <StageFixtureVisual

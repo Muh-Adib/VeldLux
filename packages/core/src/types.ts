@@ -41,7 +41,10 @@ export type FixtureKind =
   | 'led-panel'
   | 'fountain-wash'
   | 'moving-head'
-  | 'fog-machine';
+  | 'fog-machine'
+  | 'led-board'
+  | 'audio-speaker'
+  | 'dmx-dimmer';
 
 export interface Box3Bounds {
   min: Vec3;
@@ -142,6 +145,10 @@ export interface Venue {
   modelUrl?: string;
   sourceUnit: 'm' | 'cm' | 'mm';
   scaleFactor: number; // Auto-normalized so 1 unit = 1 real-world meter
+  /** Calibration gate: true once the operator confirmed the 1:1 meter scale against a real dimension. */
+  scaleVerified?: boolean;
+  /** Real-world reference used to confirm the scale (e.g. "door width 2.1 m", "stage depth 12 m"). */
+  scaleReference?: string;
   reflectance: number; // 0..1 (e.g. 0.60 Base Clay, 0.35 Concrete)
   screenGain?: number; // 0.5..2.5 (default 1.0 Lambertian)
   ceilingLidHidden?: boolean;
@@ -336,8 +343,38 @@ export interface ScreenGroup {
   mediaMode: 'calibration-1to1' | 'custom-media' | 'test-pattern';
   mediaUrl?: string;
   mediaName?: string;
+  /** Explicit media kind so video (VideoTexture) and image paths never guess. */
+  mediaKind?: 'image' | 'video';
   fitMode: 'fill' | 'fit' | 'stretch';
   surface?: ProjectionSurface;
+}
+
+export type VenueAdditionalObjectKind =
+  | 'column'
+  | 'door'
+  | 'prop'
+  | 'soffit'
+  | 'rotunda'
+  | 'stair'
+  | 'niche';
+
+/**
+ * One additional interior element (outside the 3 main planes) that was detected
+ * proactively: KOLOM/tiang, PINTU, KOMPONEN_ISI, ASEMU, soffit bridges, rotundas.
+ */
+export interface VenueAdditionalObject {
+  id: string;
+  name: string;
+  kind: VenueAdditionalObjectKind;
+  layerId: string;
+  role: VenueLayer['role'];
+  bounds: Box3Bounds;
+  widthM: number;
+  depthM: number;
+  heightM: number;
+  /** True when it blocks projector light (needs masking or cross projection). */
+  isObstacle: boolean;
+  note: string;
 }
 
 export interface StageFixture {
@@ -356,6 +393,12 @@ export interface StageFixture {
   castsShadow: boolean;
   /** Custom dimensions for LED Panel (meters) */
   panelSize?: { widthM: number; heightM: number };
+  /** DMX start address + universe for real show-control planning (1..512 per universe). */
+  dmxAddress?: number;
+  dmxUniverse?: number;
+  /** Audio fixtures: nominal SPL at 1 m (dB) and horizontal coverage angle. */
+  splDbAt1m?: number;
+  coverageAngleDeg?: number;
 }
 
 export interface FixtureAudit {

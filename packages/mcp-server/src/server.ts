@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
+  assignShowMedia,
   buildCalibrationSpec,
   createMagicSplashPreset,
   createProjectFromPreset,
@@ -569,6 +570,33 @@ server.tool(
     return {
       content: [{ type: 'text', text: JSON.stringify({ exported: filePath, objectCount: Object.keys(flx.objects as object).length }, null, 2) }],
     };
+  },
+);
+
+server.tool(
+  'show_media_assign',
+  'Assign the real looping show videos from Sample Project Test to the three main surfaces (LOOPING KANAN.mp4 -> Dinding Kanan, LOOPING KIRI.mp4 -> Dinding Kiri, Floor.mp4 -> Lantai Interior) and audit playback states.',
+  {},
+  async () => {
+    const state = store.getState();
+    const patched = assignShowMedia(state.groups);
+    for (const g of patched) {
+      store.dispatch({
+        type: 'SET_GROUP_MEDIA',
+        groupId: g.id,
+        mediaMode: g.mediaMode,
+        mediaUrl: g.mediaUrl,
+        mediaName: g.mediaName,
+        mediaKind: g.mediaKind,
+        fitMode: g.fitMode,
+      });
+    }
+    const next = store.getState().groups.map((g) => ({
+      group: g.name,
+      mediaUrl: g.mediaUrl ?? null,
+      mediaKind: g.mediaKind ?? 'image',
+    }));
+    return { content: [{ type: 'text', text: JSON.stringify(next, null, 2) }] };
   },
 );
 

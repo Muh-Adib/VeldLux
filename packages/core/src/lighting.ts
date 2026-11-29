@@ -12,6 +12,9 @@ const FIXTURE_DEFAULTS: Record<
   'moving-head': { powerWatts: 380, castsShadow: true, beamAngleDeg: 18 },
   'led-panel': { powerWatts: 600, castsShadow: false, beamAngleDeg: 120 },
   'fog-machine': { powerWatts: 1500, castsShadow: false, beamAngleDeg: 60 },
+  'led-board': { powerWatts: 900, castsShadow: false, beamAngleDeg: 160 },
+  'audio-speaker': { powerWatts: 500, castsShadow: false, beamAngleDeg: 90 },
+  'dmx-dimmer': { powerWatts: 1200, castsShadow: false, beamAngleDeg: 0 },
 };
 
 /**
@@ -42,6 +45,10 @@ export function hydrateStageFixture(
       partial.kind === 'led-panel'
         ? (partial.panelSize ?? { widthM: 5.6, heightM: 1.6 })
         : partial.panelSize,
+    dmxAddress: partial.dmxAddress,
+    dmxUniverse: partial.dmxUniverse,
+    splDbAt1m: partial.splDbAt1m,
+    coverageAngleDeg: partial.coverageAngleDeg,
   };
 }
 

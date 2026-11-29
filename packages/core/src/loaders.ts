@@ -3,6 +3,7 @@ import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { MeshBVH } from 'three-mesh-bvh';
+import { withHeadlessImageShim, mergeBucketForNode } from './assets';
 import {
   classifyVenueLayers,
   detectScaleFactor,
@@ -332,7 +333,9 @@ function buildVenueFromObject3D(
     while (top.parent && top.parent !== root) {
       top = top.parent;
     }
-    const groupName = top.name || mesh.name || 'DefaultLayer';
+    // Anonymous `empty_*` leaves (5.5k of them in Magic_Splash_NoRoof.obj) are
+    // folded into a handful of semantic buckets per role so WebGL stays fast.
+    const groupName = mergeBucketForNode(top.name || '', mesh.name || '');
 
     const g = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
     const nonIdx = g.index ? g.toNonIndexed() : g;
@@ -495,7 +498,7 @@ export function parseVenueFrom3DBufferSync(
     return buildVenueFromObject3D(root, fileName, 'obj', options);
   }
 
-  const root = new FBXLoader().parse(ab, '');
+  const root = withHeadlessImageShim(() => new FBXLoader().parse(ab, ''));
   return buildVenueFrom3DObjectInternal(root, fileName, 'fbx', options);
 }
 

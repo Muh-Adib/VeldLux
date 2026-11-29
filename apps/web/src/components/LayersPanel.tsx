@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  X,
   Box,
   ChevronDown,
   ChevronRight,
@@ -25,6 +26,8 @@ interface LayersPanelProps {
   onIsolateLayer: (layerId: string | null) => void;
   onSetLayerRole: (layerId: string, role: LayerRole) => void;
   onUpdateGroup: (grp: ScreenGroup) => void;
+  onCreateEmptyGroup: (name: string) => void;
+  onDeleteGroup: (groupId: string) => void;
   onCreateGroupFromSelection: (name: string, ids: string[]) => void;
   onAddQuickFixture: (kind: FixtureKind) => void;
 }
@@ -37,6 +40,8 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
   onIsolateLayer,
   onSetLayerRole,
   onUpdateGroup,
+  onCreateEmptyGroup,
+  onDeleteGroup,
   onCreateGroupFromSelection,
   onAddQuickFixture,
 }) => {
@@ -83,19 +88,30 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
           />
         </div>
 
-        {multiIds.length >= 2 && (
+        <div className="flex gap-1.5">
           <button
             type="button"
-            onClick={() => {
-              onCreateGroupFromSelection(`Group ${project.groups.length + 1}`, multiIds);
-              setMultiIds([]);
-            }}
-            className="flex w-full items-center justify-center gap-1.5 rounded bg-cyan-600/25 py-1 font-medium text-cyan-200 ring-1 ring-cyan-500/40 hover:bg-cyan-600/35"
+            onClick={() => onCreateEmptyGroup(`Screen Group ${project.groups.length + 1}`)}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded bg-slate-800 py-1 font-medium text-slate-200 hover:bg-slate-700"
+            title="Create an empty Screen Group — assign projectors to it afterwards"
           >
             <FolderPlus className="h-3.5 w-3.5" />
-            Group {multiIds.length} Selected Projectors
+            New Screen Group
           </button>
-        )}
+          {multiIds.length >= 2 && (
+            <button
+              type="button"
+              onClick={() => {
+                onCreateGroupFromSelection(`Group ${project.groups.length + 1}`, multiIds);
+                setMultiIds([]);
+              }}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded bg-cyan-600/25 py-1 font-medium text-cyan-200 ring-1 ring-cyan-500/40 hover:bg-cyan-600/35"
+            >
+              <FolderPlus className="h-3.5 w-3.5" />
+              Group {multiIds.length} Selected
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex-1 space-y-2 overflow-y-auto px-2 py-2">
@@ -130,8 +146,9 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                     type="button"
                     onClick={() => onUpdateGroup({ ...grp, solo: !grp.solo })}
                     aria-label={`Solo ${grp.name}`}
+                    aria-pressed={grp.solo}
                     title="Solo this Screen Group"
-                    className={`rounded px-1 py-0.5 font-mono text-[9px] font-bold ${
+                    className={`min-h-[24px] min-w-[24px] rounded px-1 font-mono text-[9px] font-bold ${
                       grp.solo ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-400 hover:text-white'
                     }`}
                   >
@@ -141,12 +158,22 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                     type="button"
                     onClick={() => onUpdateGroup({ ...grp, muted: !grp.muted })}
                     aria-label={`Mute ${grp.name}`}
+                    aria-pressed={grp.muted}
                     title="Mute/Blackout this Screen Group"
-                    className={`rounded p-0.5 ${
+                    className={`min-h-[24px] min-w-[24px] rounded p-0.5 ${
                       grp.muted ? 'bg-rose-500/25 text-rose-300' : 'text-slate-400 hover:text-white'
                     }`}
                   >
                     {grp.muted ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteGroup(grp.id)}
+                    aria-label={`Delete ${grp.name}`}
+                    title="Delete this Screen Group (projectors return to the first remaining group)"
+                    className="min-h-[24px] min-w-[24px] rounded text-slate-500 hover:bg-rose-500/15 hover:text-rose-400"
+                  >
+                    <X className="h-3 w-3" />
                   </button>
                   <span className="ml-0.5 font-mono text-[10px] text-slate-400">{members.length}</span>
                 </div>
@@ -221,6 +248,33 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                 className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-emerald-300 hover:bg-slate-700"
               >
                 + Fog
+              </button>
+              <button
+                type="button"
+                onClick={() => onAddQuickFixture('led-board')}
+                title="Add LED Board"
+                aria-label="Add LED Board"
+                className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300 hover:bg-slate-700"
+              >
+                + Board
+              </button>
+              <button
+                type="button"
+                onClick={() => onAddQuickFixture('audio-speaker')}
+                title="Add Audio Speaker"
+                aria-label="Add Audio Speaker"
+                className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-violet-300 hover:bg-slate-700"
+              >
+                + Audio
+              </button>
+              <button
+                type="button"
+                onClick={() => onAddQuickFixture('dmx-dimmer')}
+                title="Add DMX Dimmer Pack"
+                aria-label="Add DMX Dimmer Pack"
+                className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-rose-300 hover:bg-slate-700"
+              >
+                + DMX
               </button>
             </div>
           </div>

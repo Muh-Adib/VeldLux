@@ -1,0 +1,132 @@
+/**
+ * MediaLibrary — persistent media store for VeldLux Studio.
+ *
+ * Research basis: docs/research/BROWSER-MEDIA-PERSISTENCE.md
+ * - Media bytes stored as Blobs in IndexedDB (reference-clone, near-free);
+ *   metadata manifest kept alongside in the same DB.
+ * - Project snapshots store only asset IDs (never bytes/base64).
+ * - Rehydration: `loadMediaObjectUrl(assetId)` → `URL.createObjectURL(blob)`.
+ * - `navigator.storage.persist()` requested on first write.
+ *
+ * Schema:
+ *   db: 'veldlux-media' v1
+ *     store 'assets' (keyPath 'id'): { id, name, kind: 'video'|'image',
+ *       mimeType, sizeBytes, addedAt, blob: Blob }
+ */
+
+const DB_NAME = 'veldlux-media';
+const DB_VERSION = 1;
+const STORE = 'assets';
+
+export interface MediaAssetMeta {
+  id: string;
+  name: string;
+  kind: 'video' | 'image';
+  mimeType: string;
+  sizeBytes: number;
+  addedAt: number;
+}
+
+interface MediaAssetRecord extends MediaAssetMeta {
+  blob: Blob;
+}
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE)) {
+        db.createObjectStore(STORE, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function txDone(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+  });
+}
+
+async function requestPersistentStorage(): Promise<void> {
+  try {
+    if (navigator.storage?.persist && !(await navigator.storage.persisted())) {
+      await navigator.storage.persist();
+    }
+  } catch {
+    /* persist() is best-effort */
+  }
+}
+
+function detectKind(mimeType: string, name: string): 'video' | 'image' {
+  if (mimeType.startsWith('video/')) return 'video';
+  const ext = name.split('.').pop()?.toLowerCase() ?? '';
+  return ['mp4', 'webm', 'mov', 'm4v', 'avi'].includes(ext) ? 'video' : 'image';
+}
+
+/** Store a user-uploaded file. Returns the asset metadata (without blob). */
+export async function saveMediaAsset(file: File): Promise<MediaAssetMeta> {
+  await requestPersistentStorage();
+  const rec: MediaAssetRecord = {
+    id: `asset-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    name: file.name,
+    kind: detectKind(file.type, file.name),
+    mimeType: file.type || 'application/octet-stream',
+    sizeBytes: file.size,
+    addedAt: Date.now(),
+    blob: file,
+  };
+  const db = await openDb();
+  const tx = db.transaction(STORE, 'readwrite');
+  tx.objectStore(STORE).put(rec);
+  await txDone(tx);
+  db.close();
+  const { blob: _blob, ...meta } = rec;
+  return meta;
+}
+
+/** List all assets (metadata only, no blobs). */
+export async function listMediaAssets(): Promise<MediaAssetMeta[]> {
+  const db = await openDb();
+  const tx = db.transaction(STORE, 'readonly');
+  const req = tx.objectStore(STORE).getAll();
+  const recs: MediaAssetRecord[] = await new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result as MediaAssetRecord[]);
+    req.onerror = () => reject(req.error);
+  });
+  db.close();
+  return recs.map(({ blob: _blob, ...meta }) => meta);
+}
+
+/** Get the raw Blob for an asset (for createObjectURL). */
+export async function getMediaBlob(assetId: string): Promise<Blob | null> {
+  const db = await openDb();
+  const tx = db.transaction(STORE, 'readonly');
+  const req = tx.objectStore(STORE).get(assetId);
+  const rec = await new Promise<MediaAssetRecord | undefined>((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result as MediaAssetRecord | undefined);
+    req.onerror = () => reject(req.error);
+  });
+  db.close();
+  return rec?.blob ?? null;
+}
+
+/** Create an object URL for playback; caller must URL.revokeObjectURL it. */
+export async function loadMediaObjectUrl(assetId: string): Promise<string | null> {
+  const blob = await getMediaBlob(assetId);
+  return blob ? URL.createObjectURL(blob) : null;
+}
+
+/** Delete an asset by id. */
+export async function deleteMediaAsset(assetId: string): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction(STORE, 'readwrite');
+  tx.objectStore(STORE).delete(assetId);
+  await txDone(tx);
+  db.close();
+}

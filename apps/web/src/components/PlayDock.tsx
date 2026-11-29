@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { OutputMappingPreview } from './OutputMappingPreview';
 import {
   Check,
   Maximize2,
@@ -183,6 +184,8 @@ export const PlayDock: React.FC<PlayDockProps> = ({
          * STEP 1: OUTPUTS (Projector Roster & On-Face Diagnostics)
          * ================================================================== */}
         {project.activeStep === 'outputs' && (
+          <div className="w-full space-y-2">
+            <OutputMappingPreview project={project} onSelectHead={onSelectHead} />
           <div className="w-full overflow-y-auto rounded border border-slate-800 bg-[#090d14]">
             <table className="w-full border-collapse text-left text-[11px]">
               <thead className="sticky top-0 bg-[#0f141e] text-slate-400">
@@ -236,6 +239,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                 })}
               </tbody>
             </table>
+          </div>
           </div>
         )}
 

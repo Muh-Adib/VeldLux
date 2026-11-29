@@ -1,3 +1,4 @@
+import { detectMediaKind } from './media';
 import {
   auditFloorCoverage,
   auditWallCoverage,
@@ -91,6 +92,7 @@ export type ProjectCommand =
       mediaMode: ScreenGroup['mediaMode'];
       mediaUrl?: string;
       mediaName?: string;
+      mediaKind?: ScreenGroup['mediaKind'];
       fitMode?: ScreenGroup['fitMode'];
     }
   | { type: 'SET_GROUP_BLEND'; groupId: string; enabled: boolean; curve: SoftEdgeCurve }
@@ -108,6 +110,7 @@ export type ProjectCommand =
   | { type: 'ISOLATE_LAYER'; layerId: string | null }
   | { type: 'SET_LAYER_ROLE'; layerId: string; role: Venue['layers'][number]['role'] }
   | { type: 'SET_VENUE'; venue: Venue }
+  | { type: 'VERIFY_VENUE_SCALE'; verified: boolean; reference?: string }
   | { type: 'EXTRUDE_FLOOR_PLAN'; spec: FloorPlanSpec; venueName?: string }
   | { type: 'REPLACE_PROJECT'; project: VeldLuxProject };
 
@@ -512,6 +515,11 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
                 mediaMode: cmd.mediaMode,
                 mediaUrl: cmd.mediaUrl ?? g.mediaUrl,
                 mediaName: cmd.mediaName ?? g.mediaName,
+                mediaKind:
+                  cmd.mediaKind ??
+                  (cmd.mediaMode === 'custom-media' && cmd.mediaUrl
+                    ? detectMediaKind(cmd.mediaUrl)
+                    : g.mediaKind),
                 fitMode: cmd.fitMode ?? g.fitMode,
               }
             : g,
@@ -589,6 +597,15 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       });
     case 'SET_VENUE':
       return recomputeSurfacesInState({ ...state, venue: cmd.venue });
+    case 'VERIFY_VENUE_SCALE':
+      return {
+        ...state,
+        venue: {
+          ...state.venue,
+          scaleVerified: cmd.verified,
+          scaleReference: cmd.reference ?? state.venue.scaleReference,
+        },
+      };
     case 'EXTRUDE_FLOOR_PLAN': {
       const extruded = extrudeVenueFromFloorPlan(cmd.spec, { venueName: cmd.venueName });
       return recomputeSurfacesInState({ ...state, venue: extruded });

@@ -4,6 +4,7 @@ import { computeProjectorMatrices } from './optics';
 import type { HeatmapMode, HeatmapScale, VeldLuxProject } from './types';
 
 export const MAX_GPU_PROJECTORS = 64;
+export const MAX_GPU_SCREEN_GROUPS = 8;
 const TABLE_WIDTH = 12; // 12 RGBA32F texels per projector row
 const MASK_ATLAS_GRID = 8; // 8x8 tiles = 64 projectors
 const MASK_TILE_PX = 48; // 384x384 RGBA8 mask LUT texture (fast CPU bake, crisp feathered SDF!)
@@ -42,7 +43,7 @@ export function packProjectorsForGpu(
   maskBytes.fill(255);
 
   const groupIndexMap = new Map<string, number>();
-  project.groups.slice(0, 4).forEach((g, idx) => groupIndexMap.set(g.id, idx));
+  project.groups.slice(0, MAX_GPU_SCREEN_GROUPS).forEach((g, idx) => groupIndexMap.set(g.id, idx));
   const groupMap = new Map(project.groups.map((g) => [g.id, g]));
   const anySolo = project.groups.some((g) => g.solo);
 
@@ -204,6 +205,10 @@ uniform sampler2D uGroupTex0;
 uniform sampler2D uGroupTex1;
 uniform sampler2D uGroupTex2;
 uniform sampler2D uGroupTex3;
+uniform sampler2D uGroupTex4;
+uniform sampler2D uGroupTex5;
+uniform sampler2D uGroupTex6;
+uniform sampler2D uGroupTex7;
 
 uniform vec3 uBaseWallColor;
 uniform float uClayBrightness;
@@ -236,7 +241,11 @@ vec3 sampleGroupTexture(int slot, vec2 uv) {
   if (slot == 0) return texture2D(uGroupTex0, cUv).rgb;
   if (slot == 1) return texture2D(uGroupTex1, cUv).rgb;
   if (slot == 2) return texture2D(uGroupTex2, cUv).rgb;
-  return texture2D(uGroupTex3, cUv).rgb;
+  if (slot == 3) return texture2D(uGroupTex3, cUv).rgb;
+  if (slot == 4) return texture2D(uGroupTex4, cUv).rgb;
+  if (slot == 5) return texture2D(uGroupTex5, cUv).rgb;
+  if (slot == 6) return texture2D(uGroupTex6, cUv).rgb;
+  return texture2D(uGroupTex7, cUv).rgb;
 }
 
 vec3 turboColormap(float x) {
@@ -485,7 +494,7 @@ export function createVenueReceiverMaterial(params: {
   const whiteTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   whiteTex.needsUpdate = true;
 
-  const gTex = [0, 1, 2, 3].map((idx) => params.groupTextures[idx] ?? whiteTex);
+  const gTex = [0, 1, 2, 3, 4, 5, 6, 7].map((idx) => params.groupTextures[idx] ?? whiteTex);
   const baseCol = params.isFloorLayer ? new THREE.Color('#141c27') : new THREE.Color('#1f2937');
 
   return new THREE.ShaderMaterial({
@@ -502,6 +511,10 @@ export function createVenueReceiverMaterial(params: {
       uGroupTex1: { value: gTex[1] },
       uGroupTex2: { value: gTex[2] },
       uGroupTex3: { value: gTex[3] },
+      uGroupTex4: { value: gTex[4] },
+      uGroupTex5: { value: gTex[5] },
+      uGroupTex6: { value: gTex[6] },
+      uGroupTex7: { value: gTex[7] },
       uBaseWallColor: { value: baseCol },
       uClayBrightness: { value: params.project.layoutBrightness },
       uReflectance: { value: params.project.venue.reflectance ?? 0.6 },
@@ -540,6 +553,10 @@ export function updateVenueReceiverUniforms(
   if (groupTextures[1]) u.uGroupTex1.value = groupTextures[1];
   if (groupTextures[2]) u.uGroupTex2.value = groupTextures[2];
   if (groupTextures[3]) u.uGroupTex3.value = groupTextures[3];
+  if (groupTextures[4]) u.uGroupTex4.value = groupTextures[4];
+  if (groupTextures[5]) u.uGroupTex5.value = groupTextures[5];
+  if (groupTextures[6]) u.uGroupTex6.value = groupTextures[6];
+  if (groupTextures[7]) u.uGroupTex7.value = groupTextures[7];
   u.uClayBrightness.value = project.layoutBrightness;
   u.uReflectance.value = project.venue.reflectance ?? 0.6;
   u.uScreenGain.value = project.venue.screenGain ?? 1.0;

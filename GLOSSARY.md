@@ -75,3 +75,33 @@ The six-stage show-preparation workflow governing every `Screen Group`: `1 Outpu
 
 ### Tech Rider
 An exportable engineering handover report summarizing Venue dimensions, hardware bill of materials, projector/fixture coordinates, rigging elevations, seam percentages, and photometric coverage.
+
+### Project Library
+The persistent multi-project store (browser IndexedDB) holding every saved `VeldLux Project` snapshot. One saved project = one `Project Record` with name and update time; projects can be opened, renamed, or deleted via the `Projects Modal`.
+
+### Projects Modal
+The project-management dialog listing all `Project Library` entries (with `New Project`, `Refresh`, per-project `Open`, `Rename`, `Delete`), mirroring FieldLux's cloud Projects modal locally.
+
+### Transform Gizmo
+The interactive 3-axis drag handle attached to the selected `Projector Head` or `Stage Fixture` in the viewport. Uses commit-on-release: one atomic position command per drag, with 0.1 m snapping; locked objects are not draggable.
+
+### Media Library
+The persistent media asset store (browser IndexedDB) holding uploaded videos and images as blobs, referenced from `Screen Group` media via `media-library://<assetId>` URLs and rehydrated through object URLs.
+
+### Circular Array
+A batch-placement pattern placing N `Projector Head` units evenly on a circle of a given radius around a center point, each aimed nadir at the center. Solved by the Placement Tool.
+
+### Mirror Array
+A batch-placement operation reflecting existing `Projector Head` positions across the X or Z axis to build symmetric second arrays without manual re-positioning.
+
+### LED Board
+A large-format `Stage Fixture` representing a configurable LED video wall/papan LED, non-shadow-casting, with custom panel dimensions.
+
+### Audio Speaker
+A show-audio `Stage Fixture` with nominal SPL at 1 m and horizontal coverage angle, planned alongside lighting so sound and light coverage share one venue layout.
+
+### DMX Dimmer Pack
+A show-control `Stage Fixture` carrying a DMX start address and universe number (1–512 per universe) so every lighting unit can be addressed consistently in a real installation.
+
+### Scale Verification
+The mandatory confirmation that an imported Venue's geometry is truly 1:1 meters (source unit detected, scale factor applied, and the operator confirmed a real-world reference dimension before the venue is used for production calculations).
