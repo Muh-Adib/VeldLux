@@ -48,26 +48,17 @@ Seluruh gerbang mutu lulus (`exit code 0`):
 
 ## 3. Confirmed Bugs & High-Priority Findings (`F-01` s/d `F-11`)
 
-### F-01 — Media Texture Resolution & Object URL Leak (`Confirmed Bug — Critical`)
-- **File & Symbol:** [videoTexture.ts](file:///Users/macbook/code/VeldLux/apps/web/src/lib/videoTexture.ts#L82-L106) → `getOrLoadMediaTexture()`
-- **Akar Masalah:**
-  1. Cache lookup mengecek `VIDEO_CACHE.get(url) ?? IMAGE_TEX_CACHE.get(url)` menggunakan key `media-library://<assetId>`.
-  2. Ketika cache miss, kode memanggil `loadMediaObjectUrl(assetId)` yang memanggil `URL.createObjectURL(blob)` (membuat URL baru setiap pemanggilan).
-  3. Hasil `objectUrl` (`blob:http://...`) lalu diteruskan ke `getOrLoadMediaTexture(objectUrl, onLoad, mimeType)` yang menyimpan texture di map dengan key `blob:...`, **bukan** `media-library://<assetId>`.
-  4. Akibatnya: `VIDEO_CACHE.get('media-library://...')` selalu `undefined` di setiap render/reload, terus-menerus mengembalikan 1×1 placeholder `THREE.Texture`, membocorkan `blob:` URL tanpa `URL.revokeObjectURL`, dan tanpa in-flight deduplication.
-  5. Selain itu, jika `mimeType` tidak diteruskan (atau hilang saat reload), `detectMediaKind('blob:...')` akan jatuh ke fallback `'image'` karena `blob:` URL tidak memiliki ekstensi file.
-- **Langkah Reproduksi:**
-  1. Buka `Media Manager`, upload video `.mp4`, klik `Assign` ke sebuah `Screen Group` (`mediaUrl` menjadi `media-library://asset-...`).
-  2. Simpan proyek ke `Projects` (`IndexedDB`), reload browser, lalu buka kembali proyek tersebut.
-  3. `Viewport3D.tsx` (L142) memanggil `getOrLoadMediaTexture('media-library://...', ...)` → selalu miss cache, gagal mengikat `THREE.VideoTexture` ke key `media-library://...`, dan terus membuat `blob:` URL baru.
+### F-01 — Media Texture Resolution & Object URL Leak (`Implemented in Batch 1 — Static, Unit & Browser Verified`)
+- **File & Symbol:** [videoTexture.ts](file:///Users/macbook/code/VeldLux/apps/web/src/lib/videoTexture.ts) → `getOrLoadMediaTexture()`, `getVideoTransport()`, `playVideoUrl()`, `pauseVideoUrl()`, `seekVideoUrl()`, `releaseUnusedMediaTextures()`, `invalidateMediaTexture()`
+- **Status Batch 1 (`fix/batch1-media-persistence`):** Diperbaiki dengan memisahkan logical key `media-library://<assetId>` dari resolved `blob:` URL, deduplikasi in-flight resolution, propagasi `mimeType` & `mediaKind` dari IndexedDB, invalidasi stale async resolution, disposal object URL saat tidak lagi digunakan oleh `ScreenGroup` mana pun, serta penanganan error missing asset/decoding/autoplay rejection. Terverifikasi di `apps/web/test/videoTexture.test.ts` dan browser E2E (`http://127.0.0.1:5175`).
 
-### F-02 — Inconsistent Media Upload in Play Dock (`Confirmed Bug — High`)
-- **File & Symbol:** [PlayDock.tsx](file:///Users/macbook/code/VeldLux/apps/web/src/components/PlayDock.tsx#L372-L384) → Step 3 `Input Media` `<input type="file">`
-- **Akar Masalah:** Input file di `PlayDock.tsx` masih menggunakan `accept="image/*"` (menolak video) dan `URL.createObjectURL(f)` secara langsung alih-alih `saveMediaAsset(f)` dari `mediaLibrary.ts`. Asset yang di-upload dari Play Dock hilang permanen setelah browser di-reload.
+### F-02 — Inconsistent Media Upload in Play Dock (`Implemented in Batch 1 — Static, Unit & Browser Verified`)
+- **File & Symbol:** [PlayDock.tsx](file:///Users/macbook/code/VeldLux/apps/web/src/components/PlayDock.tsx) → Step 3 `Input Media`, [mediaLibrary.ts](file:///Users/macbook/code/VeldLux/apps/web/src/lib/mediaLibrary.ts) → `saveMediaAsset()`
+- **Status Batch 1 (`fix/batch1-media-persistence`):** Input file Play Dock kini menerima `video/*,image/*`, menyimpan aset secara persisten via `saveMediaAsset()` ke IndexedDB Media Library, menetapkan referensi `media-library://<assetId>` beserta `mediaKind` eksplisit, mempertahankan `mediaKind` saat `fitMode` diubah, dan menjaga calibration patterns serta Magic Splash show art. Terverifikasi di browser E2E.
 
-### F-03 — Unprotected Referenced Asset Deletion (`Confirmed Bug — High`)
-- **File & Symbol:** [MediaManagerPanel.tsx](file:///Users/macbook/code/VeldLux/apps/web/src/components/MediaManagerPanel.tsx#L144-L154) & [mediaLibrary.ts](file:///Users/macbook/code/VeldLux/apps/web/src/lib/mediaLibrary.ts#L126-L132) → `deleteMediaAsset()`
-- **Akar Masalah:** Tombol Delete di `MediaManagerPanel.tsx` langsung memanggil `deleteMediaAsset(a.id)` tanpa mengecek apakah `media-library://${a.id}` sedang dipakai oleh `project.groups` / `project.projectors` aktif ataupun proyek tersimpan di `veldlux-projects`. Jika dihapus, proyek mengalami broken media tanpa status `missing-asset` atau mekanisme relink.
+### F-03 — Unprotected Referenced Asset Deletion (`Implemented in Batch 1 — Static, Unit & Browser Verified`)
+- **File & Symbol:** [media.ts](file:///Users/macbook/code/VeldLux/packages/core/src/media.ts) → `findMediaAssetReferences()`, [MediaManagerPanel.tsx](file:///Users/macbook/code/VeldLux/apps/web/src/components/MediaManagerPanel.tsx), [mediaLibrary.ts](file:///Users/macbook/code/VeldLux/apps/web/src/lib/mediaLibrary.ts)
+- **Status Batch 1 (`fix/batch1-media-persistence`):** Penambahan pure helper `findMediaAssetReferences()` di `@veldlux/core` untuk mendeteksi pemakaian pada proyek aktif (`groups[].mediaUrl`, `projectors[].customMediaUrl`), riwayat Undo/Redo, `localStorage` draft, dan `veldlux-projects`. Penghapusan aset yang masih direferensikan (atau saat inspeksi referensi gagal) diblokir dengan alasan yang jelas, disertai UI status `missing-asset` dan opsi relink/reset. Terverifikasi di `packages/core/test/media-assets.test.ts` dan browser E2E.
 
 ### F-04 — Project Persistence Gaps (`Confirmed Partial/Missing — High`)
 - **File & Symbol:** [projectLibrary.ts](file:///Users/macbook/code/VeldLux/apps/web/src/lib/projectLibrary.ts#L13-L128) & [ProjectsModal.tsx](file:///Users/macbook/code/VeldLux/apps/web/src/components/ProjectsModal.tsx#L56-L64)
