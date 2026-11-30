@@ -105,3 +105,24 @@ A show-control `Stage Fixture` carrying a DMX start address and universe number 
 
 ### Scale Verification
 The mandatory confirmation that an imported Venue's geometry is truly 1:1 meters (source unit detected, scale factor applied, and the operator confirmed a real-world reference dimension before the venue is used for production calculations).
+
+### Stage Datum
+A project-locked reference coordinate origin `(0, 0, 0)`—defaulting to front-center stage at stage floor elevation with `X` right/left, `Y` depth, and `Z` elevation for field rigging documents—mapped losslessly onto VeldLux's internal `Y-up` `1:1 m` core coordinates.
+
+### Device Profile
+An immutable hardware specification record for a projector, lighting fixture, LED cabinet, or fog machine (manufacturer, model, dimensions, weight, max power, photometric rating), distinct from physical inventory units and placed scene instances.
+
+### Lens Profile
+A standalone optical specification (`part number`, `throwRatioByAspect`, `V-Shift`/`H-Shift` envelope, UST/folded optical offset) linked many-to-many with compatible `Device Profile` projector models.
+
+### Device Instance
+A placed physical unit in a `Venue` referencing a `Device Profile` (and optional `Lens Profile` or `Physical Inventory` serial/asset ID), carrying world/datum coordinates, orientation, DMX/IP/power patch, and target.
+
+### Output Quads
+Independent rectangular/four-corner output slices (up to 8 per `Projector Head`) allowing a single projector raster to feed multiple separate architectural surfaces or pillars alongside `Shared Canvas`.
+
+### Mesh Grid Warp
+A configurable non-linear control-point lattice (`3×3` or higher) evaluated in the projection shader to align imagery onto curved, domed, or irregular surfaces, stored separately from media assets.
+
+### Show Readiness Checklist
+The 15-point pre-show verification gate covering venue datum, lens compatibility, rigging approval, clearance/occlusion, DMX/IP/power checks, luminance measurement, local media checksums, cue rehearsal, offline recovery, and Technical Lead / Show Caller sign-off.
