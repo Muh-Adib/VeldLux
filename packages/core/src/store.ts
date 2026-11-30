@@ -1,4 +1,4 @@
-import { detectMediaKind } from './media';
+import { resolveGroupMediaKind } from './media';
 import {
   auditFloorCoverage,
   auditWallCoverage,
@@ -144,6 +144,10 @@ export class ProjectStore {
 
   canRedo(): boolean {
     return this.future.length > 0;
+  }
+
+  getHistorySnapshots(): VeldLuxProject[] {
+    return [...this.past, ...this.future];
   }
 
   undo(): VeldLuxProject {
@@ -508,22 +512,36 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
     case 'SET_GROUP_MEDIA':
       return {
         ...state,
-        groups: state.groups.map((g) =>
-          g.id === cmd.groupId
-            ? {
-                ...g,
-                mediaMode: cmd.mediaMode,
-                mediaUrl: cmd.mediaUrl ?? g.mediaUrl,
-                mediaName: cmd.mediaName ?? g.mediaName,
-                mediaKind:
-                  cmd.mediaKind ??
-                  (cmd.mediaMode === 'custom-media' && cmd.mediaUrl
-                    ? detectMediaKind(cmd.mediaUrl)
-                    : g.mediaKind),
-                fitMode: cmd.fitMode ?? g.fitMode,
-              }
-            : g,
-        ),
+        groups: state.groups.map((g) => {
+          if (g.id !== cmd.groupId) return g;
+          const nextMediaUrl =
+            cmd.mediaUrl !== undefined
+              ? cmd.mediaUrl
+              : cmd.mediaMode === 'custom-media'
+                ? g.mediaUrl
+                : undefined;
+          const nextMediaName =
+            cmd.mediaName !== undefined
+              ? cmd.mediaName
+              : cmd.mediaMode === 'custom-media'
+                ? g.mediaName
+                : undefined;
+          const nextMediaKind = resolveGroupMediaKind({
+            explicitKind: cmd.mediaKind,
+            mediaMode: cmd.mediaMode,
+            mediaUrl: nextMediaUrl,
+            previousUrl: g.mediaUrl,
+            previousKind: g.mediaKind,
+          });
+          return {
+            ...g,
+            mediaMode: cmd.mediaMode,
+            mediaUrl: nextMediaUrl,
+            mediaName: nextMediaName,
+            mediaKind: nextMediaKind,
+            fitMode: cmd.fitMode ?? g.fitMode,
+          };
+        }),
       };
     case 'SET_GROUP_BLEND':
       return recomputeSurfacesInState({

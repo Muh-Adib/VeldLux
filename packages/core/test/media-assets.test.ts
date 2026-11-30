@@ -236,3 +236,171 @@ describe('Headless FBX loading & large OBJ merging', () => {
     expect(meshes).toBeGreaterThan(0);
   });
 });
+
+import {
+  canDeleteMediaAsset,
+  collectAllMediaReferences,
+  collectProjectMediaReferences,
+  createProjectFromPreset,
+  findMissingMediaGroups,
+  isMediaLibraryRef,
+  parseMediaLibraryRef,
+  ProjectStore,
+  resolveGroupMediaKind,
+  toMediaLibraryRef,
+} from '../src/index';
+
+describe('Batch 1 Media Persistence & Reference Safety (F-01, F-02, F-03)', () => {
+  test('parseMediaLibraryRef / toMediaLibraryRef / isMediaLibraryRef handle stable logical IDs', () => {
+    expect(toMediaLibraryRef('asset-123')).toBe('media-library://asset-123');
+    expect(isMediaLibraryRef('media-library://asset-123')).toBe(true);
+    expect(isMediaLibraryRef('/show-media/Floor.mp4')).toBe(false);
+    expect(isMediaLibraryRef('blob:http://localhost:5175/abc')).toBe(false);
+    expect(parseMediaLibraryRef('media-library://asset-123')).toBe('asset-123');
+    expect(parseMediaLibraryRef('media-library://')).toBeNull();
+    expect(parseMediaLibraryRef(undefined)).toBeNull();
+  });
+
+  test('resolveGroupMediaKind & SET_GROUP_MEDIA preserve video mediaKind on extensionless media-library:// refs', () => {
+    const store = new ProjectStore(createProjectFromPreset('blank-studio'));
+    const groupId = store.getState().groups[0].id;
+
+    // Assign an extensionless media-library:// video with explicit mediaKind
+    store.dispatch({
+      type: 'SET_GROUP_MEDIA',
+      groupId,
+      mediaMode: 'custom-media',
+      mediaUrl: 'media-library://asset-vid-1',
+      mediaName: 'ShowLoop.webm',
+      mediaKind: 'video',
+      fitMode: 'fill',
+    });
+    expect(store.getState().groups[0].mediaKind).toBe('video');
+
+    // Changing fitMode without re-specifying mediaKind must NOT overwrite video -> image
+    store.dispatch({
+      type: 'SET_GROUP_MEDIA',
+      groupId,
+      mediaMode: 'custom-media',
+      mediaUrl: 'media-library://asset-vid-1',
+      mediaName: 'ShowLoop.webm',
+      fitMode: 'fit',
+    });
+    expect(store.getState().groups[0].mediaKind).toBe('video');
+    expect(store.getState().groups[0].fitMode).toBe('fit');
+
+    // Pure helper directly tested
+    expect(
+      resolveGroupMediaKind({
+        mediaMode: 'custom-media',
+        mediaUrl: 'media-library://asset-vid-1',
+        previousUrl: 'media-library://asset-vid-1',
+        previousKind: 'video',
+      }),
+    ).toBe('video');
+
+    // Resetting back to calibration-1to1 clears stale mediaUrl so asset is no longer In Use
+    store.dispatch({
+      type: 'SET_GROUP_MEDIA',
+      groupId,
+      mediaMode: 'calibration-1to1',
+    });
+    expect(store.getState().groups[0].mediaUrl).toBeUndefined();
+    expect(collectAllMediaReferences({ currentProject: store.getState() })).toHaveLength(0);
+  });
+
+  test('collectAllMediaReferences detects references across current, saved, draft, and undo/redo history', () => {
+    const current = createProjectFromPreset('blank-studio');
+    current.id = 'proj-current';
+    current.name = 'Current Show';
+    current.groups[0] = {
+      ...current.groups[0],
+      mediaMode: 'custom-media',
+      mediaUrl: 'media-library://asset-active',
+      mediaKind: 'video',
+    };
+
+    const undoSnap = createProjectFromPreset('blank-studio');
+    undoSnap.id = 'proj-current';
+    undoSnap.projectors = [
+      {
+        id: 'pj-1',
+        name: 'PJ-1',
+        specId: 'epson-eb-pu2220b',
+        groupId: undoSnap.groups[0].id,
+        position: { x: 0, y: 3, z: 0 },
+        mountMode: 'wall',
+        pitchDeg: 0,
+        yawDeg: 0,
+        rollDeg: 0,
+        throwRatio: 1.2,
+        vShiftPct: 0,
+        hShiftPct: 0,
+        lumens: 20000,
+        resX: 1920,
+        resY: 1200,
+        power: true,
+        beamPreview: true,
+        customMediaUrl: 'media-library://asset-undo',
+        masks: [],
+      },
+    ];
+
+    const savedProj = createProjectFromPreset('blank-studio');
+    savedProj.id = 'proj-saved';
+    savedProj.name = 'Festival Main';
+    savedProj.groups[0] = {
+      ...savedProj.groups[0],
+      mediaMode: 'custom-media',
+      mediaUrl: 'media-library://asset-saved',
+      mediaKind: 'image',
+    };
+
+    const draftProj = createProjectFromPreset('blank-studio');
+    draftProj.id = 'proj-draft';
+    draftProj.groups[0] = {
+      ...draftProj.groups[0],
+      mediaMode: 'custom-media',
+      mediaUrl: 'media-library://asset-draft',
+      mediaKind: 'image',
+    };
+
+    expect(collectProjectMediaReferences(current).map((r) => r.assetId)).toEqual(['asset-active']);
+
+    const allRefs = collectAllMediaReferences({
+      currentProject: current,
+      undoSnapshots: [undoSnap],
+      savedProjects: [{ id: 'proj-saved', name: 'Festival Main', snapshot: savedProj }],
+      localDraft: draftProj,
+    });
+
+    expect(canDeleteMediaAsset('asset-active', allRefs).allowed).toBe(false);
+    expect(canDeleteMediaAsset('asset-undo', allRefs).allowed).toBe(false);
+    const savedCheck = canDeleteMediaAsset('asset-saved', allRefs);
+    expect(savedCheck.allowed).toBe(false);
+    expect(savedCheck.reason).toContain('Festival Main');
+    expect(canDeleteMediaAsset('asset-draft', allRefs).allowed).toBe(false);
+    expect(canDeleteMediaAsset('asset-unused', allRefs).allowed).toBe(true);
+
+    // Verification failure must block deletion
+    const failedCheck = canDeleteMediaAsset('asset-unused', allRefs, 'IndexedDB unavailable');
+    expect(failedCheck.allowed).toBe(false);
+    expect(failedCheck.reason).toContain('IndexedDB unavailable');
+  });
+
+  test('findMissingMediaGroups identifies custom-media groups whose library asset is missing', () => {
+    const project = createProjectFromPreset('blank-studio');
+    project.groups[0] = {
+      ...project.groups[0],
+      mediaMode: 'custom-media',
+      mediaUrl: 'media-library://asset-gone',
+      mediaName: 'DeletedLoop.mp4',
+      mediaKind: 'video',
+    };
+    const available = new Set(['asset-present']);
+    const missing = findMissingMediaGroups(project, available);
+    expect(missing).toHaveLength(1);
+    expect(missing[0].assetId).toBe('asset-gone');
+    expect(missing[0].groupId).toBe(project.groups[0].id);
+  });
+});

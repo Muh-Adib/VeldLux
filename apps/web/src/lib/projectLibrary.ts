@@ -89,6 +89,24 @@ export async function listProjects(): Promise<ProjectRecordMeta[]> {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+/** List all saved project snapshots (for reference safety checks). */
+export async function listSavedProjectSnapshots(): Promise<
+  Array<{ id: string; name: string; snapshot: unknown }>
+> {
+  const db = await openDb();
+  try {
+    const tx = db.transaction(STORE, 'readonly');
+    const req = tx.objectStore(STORE).getAll();
+    const recs = await new Promise<ProjectRecord[]>((resolve, reject) => {
+      req.onsuccess = () => resolve((req.result as ProjectRecord[]) ?? []);
+      req.onerror = () => reject(req.error);
+    });
+    return recs.map((r) => ({ id: r.id, name: r.name, snapshot: r.snapshot }));
+  } finally {
+    db.close();
+  }
+}
+
 /** Load a full project snapshot by id. */
 export async function loadProject(id: string): Promise<ProjectRecord | null> {
   const db = await openDb();

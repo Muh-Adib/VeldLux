@@ -1,0 +1,192 @@
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+
+let resolveQueue: Array<{
+  assetId: string;
+  resolve: (val: { objectUrl: string; meta: { id: string; name: string; kind: 'video' | 'image'; mimeType: string; sizeBytes: number; addedAt: number } } | null) => void;
+}> = [];
+
+const revokedUrls: string[] = [];
+let createdUrlCounter = 0;
+
+mock.module('../src/lib/mediaLibrary', () => ({
+  resolveMediaAsset: (assetId: string) =>
+    new Promise((resolve) => {
+      resolveQueue.push({ assetId, resolve });
+    }),
+}));
+
+function makeFakeVideoElement() {
+  const listeners = new Map<string, Array<() => void>>();
+  return {
+    src: '',
+    loop: false,
+    muted: false,
+    playsInline: false,
+    crossOrigin: '',
+    preload: '',
+    readyState: 4,
+    duration: 12,
+    currentTime: 0,
+    error: null as null | { code: number },
+    addEventListener: (ev: string, cb: () => void) => {
+      const list = listeners.get(ev) ?? [];
+      list.push(cb);
+      listeners.set(ev, list);
+    },
+    emit: (ev: string) => {
+      for (const cb of listeners.get(ev) ?? []) cb();
+    },
+    play: () => Promise.resolve(),
+    pause: () => {},
+    removeAttribute: () => {},
+    load: () => {},
+  };
+}
+
+describe('videoTexture F-01 resolver & lifecycle', () => {
+  const origDoc = (globalThis as { document?: unknown }).document;
+  const origRevoke = URL.revokeObjectURL;
+
+  beforeEach(() => {
+    resolveQueue = [];
+    revokedUrls.length = 0;
+    createdUrlCounter = 0;
+    (globalThis as { document?: unknown }).document = {
+      createElement: (tag: string) => {
+        if (tag === 'video') return makeFakeVideoElement();
+        return {};
+      },
+    };
+    URL.revokeObjectURL = (u: string) => {
+      revokedUrls.push(u);
+    };
+  });
+
+  afterEach(async () => {
+    const mod = await import('../src/lib/videoTexture');
+    mod.releaseUnusedMediaTextures(new Set());
+    (globalThis as { document?: unknown }).document = origDoc;
+    URL.revokeObjectURL = origRevoke;
+  });
+
+  test('deduplicates concurrent media-library:// resolutions and caches by logical identity', async () => {
+    const {
+      getOrLoadMediaTexture,
+      getVideoTransport,
+      playVideoUrl,
+      pauseVideoUrl,
+      seekVideoUrl,
+      releaseUnusedMediaTextures,
+      getMediaTextureDebugStats,
+    } = await import('../src/lib/videoTexture');
+
+    const logicalUrl = 'media-library://asset-dedup-1';
+    let cb1Calls = 0;
+    let cb2Calls = 0;
+
+    const ph1 = getOrLoadMediaTexture(logicalUrl, () => {
+      cb1Calls++;
+    });
+    const ph2 = getOrLoadMediaTexture(logicalUrl, () => {
+      cb2Calls++;
+    });
+
+    // Same placeholder returned, only 1 in-flight IndexedDB lookup
+    expect(ph1).toBe(ph2);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(resolveQueue).toHaveLength(1);
+    expect(getMediaTextureDebugStats().inFlightCount).toBe(1);
+
+    const objUrl = `blob:http://localhost:5175/${++createdUrlCounter}`;
+    resolveQueue[0].resolve({
+      objectUrl: objUrl,
+      meta: {
+        id: 'asset-dedup-1',
+        name: 'Loop.webm',
+        kind: 'video',
+        mimeType: 'video/webm',
+        sizeBytes: 1024,
+        addedAt: Date.now(),
+      },
+    });
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(cb1Calls).toBe(1);
+    expect(cb2Calls).toBe(1);
+
+    // Subsequent call returns real VideoTexture keyed by logicalUrl (never blob:)
+    const realTex = getOrLoadMediaTexture(logicalUrl);
+    expect(realTex).not.toBe(ph1);
+
+    // Transport works with logicalUrl
+    const transport = getVideoTransport(logicalUrl);
+    expect(transport).toBeDefined();
+    expect(transport?.url).toBe(logicalUrl);
+    playVideoUrl(logicalUrl);
+    expect(getVideoTransport(logicalUrl)?.playing).toBe(true);
+    seekVideoUrl(logicalUrl, 5);
+    expect(getVideoTransport(logicalUrl)?.currentTime).toBe(5);
+    pauseVideoUrl(logicalUrl);
+    expect(getVideoTransport(logicalUrl)?.playing).toBe(false);
+
+    // Shared ownership: keeping logicalUrl in active set does NOT dispose it
+    releaseUnusedMediaTextures(new Set([logicalUrl]));
+    expect(revokedUrls).toEqual([]);
+    expect(getVideoTransport(logicalUrl)).toBeDefined();
+
+    // Removing from active set disposes texture and revokes objectUrl
+    releaseUnusedMediaTextures(new Set());
+    expect(revokedUrls).toEqual([objUrl]);
+    expect(getVideoTransport(logicalUrl)).toBeUndefined();
+  });
+
+  test('marks missing asset cleanly and discards stale resolution after invalidation', async () => {
+    const {
+      getOrLoadMediaTexture,
+      invalidateMediaTexture,
+      isMediaAssetMissing,
+      getMediaLoadError,
+    } = await import('../src/lib/videoTexture');
+
+    const missingUrl = 'media-library://asset-missing-9';
+    let reRenderCalls = 0;
+    const onMissingLoad = () => {
+      reRenderCalls += 1;
+      // Simulate Viewport3D setTexTick -> useMemo re-running getOrLoadMediaTexture
+      getOrLoadMediaTexture(missingUrl, onMissingLoad);
+    };
+    getOrLoadMediaTexture(missingUrl, onMissingLoad);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(resolveQueue).toHaveLength(1);
+    resolveQueue[0].resolve(null);
+    await new Promise((r) => setTimeout(r, 15));
+
+    expect(isMediaAssetMissing(missingUrl)).toBe(true);
+    expect(getMediaLoadError(missingUrl)).toContain('asset-missing-9');
+    expect(reRenderCalls).toBe(1);
+    // Must short-circuit subsequent calls without starting another IndexedDB lookup
+    expect(resolveQueue).toHaveLength(1);
+
+    // Stale async resolution after invalidateMediaTexture must revoke its objectUrl and not cache
+    const staleUrl = 'media-library://asset-stale-2';
+    getOrLoadMediaTexture(staleUrl);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(resolveQueue).toHaveLength(2);
+    invalidateMediaTexture(staleUrl);
+
+    const staleBlob = `blob:http://localhost:5175/${++createdUrlCounter}`;
+    resolveQueue[1].resolve({
+      objectUrl: staleBlob,
+      meta: {
+        id: 'asset-stale-2',
+        name: 'Stale.mp4',
+        kind: 'video',
+        mimeType: 'video/mp4',
+        sizeBytes: 2048,
+        addedAt: Date.now(),
+      },
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(revokedUrls).toContain(staleBlob);
+  });
+});

@@ -1,17 +1,188 @@
 /**
- * Real video media binding for the Studio viewport.
+ * Real video/image media binding for the Studio viewport.
  *
- * Core owns the pure transport logic (`@veldlux/core` media.ts); this module binds
- * it to actual HTMLMediaElement / THREE.VideoTexture instances in the browser.
+ * Core owns the pure transport & reference logic (`@veldlux/core` media.ts);
+ * this module binds it to actual HTMLMediaElement / THREE.Texture instances
+ * in the browser, keyed by stable logical identity (`media-library://<assetId>`
+ * or direct URL) rather than transient `blob:` URLs.
  */
 import * as THREE from 'three';
-import { detectMediaKind, type VideoTransportState } from '@veldlux/core';
+import {
+  detectMediaKind,
+  parseMediaLibraryRef,
+  type MediaKind,
+  type VideoTransportState,
+} from '@veldlux/core';
 
-const IMAGE_TEX_CACHE = new Map<string, THREE.Texture>();
-const VIDEO_CACHE = new Map<
-  string,
-  { texture: THREE.VideoTexture; state: VideoTransportState; element: HTMLVideoElement }
->();
+interface VideoCacheEntry {
+  texture: THREE.VideoTexture;
+  state: VideoTransportState;
+  element: HTMLVideoElement;
+  objectUrl?: string;
+}
+
+interface ImageCacheEntry {
+  texture: THREE.Texture;
+  objectUrl?: string;
+}
+
+const IMAGE_TEX_CACHE = new Map<string, ImageCacheEntry>();
+const VIDEO_CACHE = new Map<string, VideoCacheEntry>();
+const PLACEHOLDER_CACHE = new Map<string, THREE.Texture>();
+const IN_FLIGHT_RESOLUTIONS = new Map<string, Promise<void>>();
+const PENDING_CALLBACKS = new Map<string, Set<() => void>>();
+const LOAD_GENERATIONS = new Map<string, number>();
+const MISSING_MEDIA_ASSETS = new Set<string>();
+const MEDIA_ERRORS = new Map<string, string>();
+
+function bumpGeneration(url: string): number {
+  const next = (LOAD_GENERATIONS.get(url) ?? 0) + 1;
+  LOAD_GENERATIONS.set(url, next);
+  return next;
+}
+
+function getGeneration(url: string): number {
+  return LOAD_GENERATIONS.get(url) ?? 0;
+}
+
+function notifyLoadCallbacks(url: string): void {
+  const cbs = PENDING_CALLBACKS.get(url);
+  if (!cbs) return;
+  PENDING_CALLBACKS.delete(url);
+  for (const cb of cbs) {
+    try {
+      cb();
+    } catch {
+      /* ignore listener errors */
+    }
+  }
+}
+
+function getOrCreatePlaceholder(url: string): THREE.Texture {
+  const existing = PLACEHOLDER_CACHE.get(url);
+  if (existing) return existing;
+  const placeholder = new THREE.Texture();
+  placeholder.colorSpace = THREE.SRGBColorSpace;
+  PLACEHOLDER_CACHE.set(url, placeholder);
+  return placeholder;
+}
+
+function createVideoEntry(
+  logicalUrl: string,
+  playableSrc: string,
+  opts?: { label?: string; objectUrl?: string; onLoad?: () => void },
+): VideoCacheEntry {
+  const element = document.createElement('video');
+  element.src = playableSrc;
+  element.loop = true;
+  element.muted = true; // autoplay-safe; UI can unmute on user gesture
+  element.playsInline = true;
+  element.crossOrigin = 'anonymous';
+  element.preload = 'auto';
+
+  const gen = getGeneration(logicalUrl);
+  const state: VideoTransportState = {
+    url: logicalUrl,
+    label: opts?.label,
+    playing: false,
+    loop: true,
+    muted: true,
+    currentTime: 0,
+    duration: 0,
+    readyState: 0,
+    playbackRate: 1,
+  };
+
+  element.addEventListener('loadeddata', () => {
+    if (getGeneration(logicalUrl) !== gen) return;
+    state.readyState = element.readyState;
+    state.duration = Number.isFinite(element.duration) ? element.duration : 0;
+    state.error = undefined;
+    MEDIA_ERRORS.delete(logicalUrl);
+    opts?.onLoad?.();
+    notifyLoadCallbacks(logicalUrl);
+  });
+  element.addEventListener('timeupdate', () => {
+    if (getGeneration(logicalUrl) !== gen) return;
+    state.currentTime = element.currentTime;
+  });
+  element.addEventListener('play', () => {
+    if (getGeneration(logicalUrl) !== gen) return;
+    state.playing = true;
+  });
+  element.addEventListener('pause', () => {
+    if (getGeneration(logicalUrl) !== gen) return;
+    state.playing = false;
+  });
+  element.addEventListener('error', () => {
+    if (getGeneration(logicalUrl) !== gen) return;
+    const code = element.error?.code;
+    const msg =
+      code === 4
+        ? `Format atau codec video tidak didukung browser (${opts?.label ?? logicalUrl})`
+        : `Gagal decode video (${opts?.label ?? logicalUrl})`;
+    state.error = msg;
+    state.playing = false;
+    MEDIA_ERRORS.set(logicalUrl, msg);
+    notifyLoadCallbacks(logicalUrl);
+  });
+
+  const texture = new THREE.VideoTexture(element);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+
+  element.play().catch((err) => {
+    if (getGeneration(logicalUrl) !== gen) return;
+    state.playing = false;
+    // NotAllowedError is normal when autoplay is blocked before gesture; keep non-fatal
+    if (err instanceof Error && err.name !== 'NotAllowedError') {
+      state.error = `Playback error: ${err.message}`;
+      MEDIA_ERRORS.set(logicalUrl, state.error);
+    }
+  });
+
+  const entry: VideoCacheEntry = {
+    texture,
+    state,
+    element,
+    objectUrl: opts?.objectUrl,
+  };
+  VIDEO_CACHE.set(logicalUrl, entry);
+  return entry;
+}
+
+function createImageEntry(
+  logicalUrl: string,
+  playableSrc: string,
+  opts?: { objectUrl?: string; onLoad?: () => void },
+): ImageCacheEntry {
+  const gen = getGeneration(logicalUrl);
+  const loader = new THREE.TextureLoader();
+  const tex = loader.load(
+    playableSrc,
+    () => {
+      if (getGeneration(logicalUrl) !== gen) return;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.needsUpdate = true;
+      MEDIA_ERRORS.delete(logicalUrl);
+      opts?.onLoad?.();
+      notifyLoadCallbacks(logicalUrl);
+    },
+    undefined,
+    () => {
+      if (getGeneration(logicalUrl) !== gen) return;
+      MEDIA_ERRORS.set(logicalUrl, `Gagal memuat gambar (${logicalUrl})`);
+      notifyLoadCallbacks(logicalUrl);
+    },
+  );
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const entry: ImageCacheEntry = { texture: tex, objectUrl: opts?.objectUrl };
+  IMAGE_TEX_CACHE.set(logicalUrl, entry);
+  return entry;
+}
 
 export function getVideoTransport(url: string): VideoTransportState | undefined {
   return VIDEO_CACHE.get(url)?.state;
@@ -24,8 +195,10 @@ export function getAllVideoTransports(): VideoTransportState[] {
 export function playVideoUrl(url: string): void {
   const v = VIDEO_CACHE.get(url);
   if (!v) return;
-  v.element.play().catch(() => {});
   v.state.playing = true;
+  v.element.play().catch(() => {
+    v.state.playing = false;
+  });
 }
 
 export function pauseVideoUrl(url: string): void {
@@ -74,99 +247,180 @@ export function syncAllVideosToLeader(leaderUrl?: string): void {
   }
 }
 
+export function isMediaAssetMissing(url: string): boolean {
+  return MISSING_MEDIA_ASSETS.has(url);
+}
+
+export function getMediaLoadError(url: string): string | undefined {
+  return MEDIA_ERRORS.get(url);
+}
+
+export function getMediaTextureDebugStats(): {
+  imageCount: number;
+  videoCount: number;
+  inFlightCount: number;
+  placeholderCount: number;
+  missingCount: number;
+} {
+  return {
+    imageCount: IMAGE_TEX_CACHE.size,
+    videoCount: VIDEO_CACHE.size,
+    inFlightCount: IN_FLIGHT_RESOLUTIONS.size,
+    placeholderCount: PLACEHOLDER_CACHE.size,
+    missingCount: MISSING_MEDIA_ASSETS.size,
+  };
+}
+
+/** Disposes cached texture, video element, and object URL for one logical URL. */
+export function invalidateMediaTexture(url: string): void {
+  bumpGeneration(url);
+  PENDING_CALLBACKS.delete(url);
+  MISSING_MEDIA_ASSETS.delete(url);
+  MEDIA_ERRORS.delete(url);
+
+  const v = VIDEO_CACHE.get(url);
+  if (v) {
+    VIDEO_CACHE.delete(url);
+    try {
+      v.element.pause();
+      v.element.removeAttribute('src');
+      v.element.load();
+    } catch {
+      /* ignore DOM cleanup issues */
+    }
+    v.texture.dispose();
+    if (v.objectUrl) URL.revokeObjectURL(v.objectUrl);
+  }
+
+  const img = IMAGE_TEX_CACHE.get(url);
+  if (img) {
+    IMAGE_TEX_CACHE.delete(url);
+    img.texture.dispose();
+    if (img.objectUrl) URL.revokeObjectURL(img.objectUrl);
+  }
+
+  const ph = PLACEHOLDER_CACHE.get(url);
+  if (ph) {
+    PLACEHOLDER_CACHE.delete(url);
+    ph.dispose();
+  }
+}
+
 /**
- * Loads (and caches) the media texture for a group URL. Images use TextureLoader;
- * `.mp4`/`.webm` URLs create a muted, looping, inline `HTMLVideoElement` +
- * `THREE.VideoTexture` that the projective receiver shader samples every frame.
+ * Disposes only textures/object URLs no longer referenced by any active Screen Group.
+ * Shared assets used by multiple Screen Groups remain alive.
+ */
+export function releaseUnusedMediaTextures(activeLogicalUrls: ReadonlySet<string>): void {
+  const cachedUrls = new Set<string>([
+    ...VIDEO_CACHE.keys(),
+    ...IMAGE_TEX_CACHE.keys(),
+    ...PLACEHOLDER_CACHE.keys(),
+  ]);
+  for (const url of cachedUrls) {
+    if (!activeLogicalUrls.has(url)) {
+      invalidateMediaTexture(url);
+    }
+  }
+}
+
+/**
+ * Loads (and caches) the media texture for a group URL keyed by its stable logical
+ * identity (`media-library://<assetId>` or direct URL). Concurrent resolutions are
+ * deduplicated and stale async loads are discarded safely.
  */
 export function getOrLoadMediaTexture(
   url: string,
   onLoad?: () => void,
   mimeType?: string,
+  kindHint?: MediaKind,
 ): THREE.Texture {
-  // Media-library assets (`media-library://<assetId>`) resolve their blob from
-  // IndexedDB via the MediaLibrary (docs/research/BROWSER-MEDIA-PERSISTENCE.md).
-  if (url.startsWith('media-library://')) {
-    const cached = VIDEO_CACHE.get(url) ?? IMAGE_TEX_CACHE.get(url);
-    if (cached) return 'texture' in cached ? cached.texture : (cached as THREE.Texture);
-    import('./mediaLibrary')
-      .then((m) => m.loadMediaObjectUrl(url.slice('media-library://'.length)))
-      .then((objectUrl) => {
-        if (objectUrl) getOrLoadMediaTexture(objectUrl, onLoad, mimeType);
+  const assetId = parseMediaLibraryRef(url);
+  if (assetId !== null) {
+    const cachedVideo = VIDEO_CACHE.get(url);
+    if (cachedVideo) return cachedVideo.texture;
+    const cachedImage = IMAGE_TEX_CACHE.get(url);
+    if (cachedImage) return cachedImage.texture;
+
+    const placeholder = getOrCreatePlaceholder(url);
+    if (MISSING_MEDIA_ASSETS.has(url) || MEDIA_ERRORS.has(url)) {
+      return placeholder;
+    }
+
+    if (onLoad) {
+      let set = PENDING_CALLBACKS.get(url);
+      if (!set) {
+        set = new Set();
+        PENDING_CALLBACKS.set(url, set);
+      }
+      set.add(onLoad);
+    }
+
+    if (IN_FLIGHT_RESOLUTIONS.has(url)) {
+      return placeholder;
+    }
+
+    const gen = getGeneration(url);
+    const promise = import('./mediaLibrary')
+      .then((m) => m.resolveMediaAsset(assetId))
+      .then((resolved) => {
+        if (getGeneration(url) !== gen) {
+          if (resolved?.objectUrl) URL.revokeObjectURL(resolved.objectUrl);
+          return;
+        }
+        if (!resolved) {
+          MISSING_MEDIA_ASSETS.add(url);
+          MEDIA_ERRORS.set(url, `Media asset tidak ditemukan di Media Library (${assetId})`);
+          notifyLoadCallbacks(url);
+          return;
+        }
+
+        MISSING_MEDIA_ASSETS.delete(url);
+        const resolvedKind: MediaKind =
+          resolved.meta.kind ??
+          kindHint ??
+          detectMediaKind(resolved.meta.name, resolved.meta.mimeType || mimeType);
+
+        if (resolvedKind === 'video') {
+          createVideoEntry(url, resolved.objectUrl, {
+            label: resolved.meta.name,
+            objectUrl: resolved.objectUrl,
+          });
+        } else {
+          createImageEntry(url, resolved.objectUrl, {
+            objectUrl: resolved.objectUrl,
+          });
+        }
+
+        const ph = PLACEHOLDER_CACHE.get(url);
+        if (ph) {
+          PLACEHOLDER_CACHE.delete(url);
+          ph.dispose();
+        }
+        notifyLoadCallbacks(url);
       })
-      .catch(() => {});
-    // Placeholder 1×1 texture until the blob resolves; onLoad re-renders.
-    const placeholder = new THREE.Texture();
-    placeholder.colorSpace = THREE.SRGBColorSpace;
+      .catch((err) => {
+        if (getGeneration(url) !== gen) return;
+        MEDIA_ERRORS.set(url, `Gagal membuka Media Library: ${String(err)}`);
+        notifyLoadCallbacks(url);
+      })
+      .finally(() => {
+        IN_FLIGHT_RESOLUTIONS.delete(url);
+      });
+
+    IN_FLIGHT_RESOLUTIONS.set(url, promise);
     return placeholder;
   }
 
-  if (detectMediaKind(url, mimeType) === 'video') {
+  const effectiveKind: MediaKind =
+    kindHint ?? detectMediaKind(url, mimeType);
+
+  if (effectiveKind === 'video') {
     const cached = VIDEO_CACHE.get(url);
     if (cached) return cached.texture;
-
-    const element = document.createElement('video');
-    element.src = url;
-    element.loop = true;
-    element.muted = true; // autoplay-safe; UI can unmute on user gesture
-    element.playsInline = true;
-    element.crossOrigin = 'anonymous';
-    element.preload = 'auto';
-
-    const state: VideoTransportState = {
-      url,
-      playing: false,
-      loop: true,
-      muted: true,
-      currentTime: 0,
-      duration: 0,
-      readyState: 0,
-      playbackRate: 1,
-    };
-
-    element.addEventListener('loadeddata', () => {
-      state.readyState = element.readyState;
-      state.duration = Number.isFinite(element.duration) ? element.duration : 0;
-      onLoad?.();
-    });
-    element.addEventListener('timeupdate', () => {
-      state.currentTime = element.currentTime;
-    });
-    element.addEventListener('play', () => {
-      state.playing = true;
-    });
-    element.addEventListener('pause', () => {
-      state.playing = false;
-    });
-    element.addEventListener('error', () => {
-      state.error = `Gagal memuat video: ${url}`;
-    });
-
-    const texture = new THREE.VideoTexture(element);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.wrapS = THREE.ClampToEdgeWrapping;
-    texture.wrapT = THREE.ClampToEdgeWrapping;
-
-    element.play().catch(() => {
-      // Autoplay refused (rare for muted inline video); Play Dock can retry on gesture.
-    });
-
-    VIDEO_CACHE.set(url, { texture, state, element });
-    return texture;
+    return createVideoEntry(url, url, { onLoad }).texture;
   }
 
   const cached = IMAGE_TEX_CACHE.get(url);
-  if (cached) return cached;
-
-  const loader = new THREE.TextureLoader();
-  const tex = loader.load(url, () => {
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.ClampToEdgeWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.needsUpdate = true;
-    onLoad?.();
-  });
-  tex.colorSpace = THREE.SRGBColorSpace;
-  IMAGE_TEX_CACHE.set(url, tex);
-  return tex;
+  if (cached) return cached.texture;
+  return createImageEntry(url, url, { onLoad }).texture;
 }

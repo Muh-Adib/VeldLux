@@ -1,4 +1,4 @@
-import type { ScreenGroup } from './types';
+import type { ScreenGroup, VeldLuxProject } from './types';
 
 /**
  * Media kind detection + headless video transport state machine.
@@ -8,7 +8,23 @@ import type { ScreenGroup } from './types';
  */
 export type MediaKind = 'image' | 'video';
 
+export const MEDIA_LIBRARY_PREFIX = 'media-library://';
+
 const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogv', 'ogg']);
+
+export function isMediaLibraryRef(url: string | undefined | null): url is string {
+  return typeof url === 'string' && url.startsWith(MEDIA_LIBRARY_PREFIX);
+}
+
+export function parseMediaLibraryRef(url: string | undefined | null): string | null {
+  if (!isMediaLibraryRef(url)) return null;
+  const id = url.slice(MEDIA_LIBRARY_PREFIX.length).trim();
+  return id.length > 0 ? id : null;
+}
+
+export function toMediaLibraryRef(assetId: string): string {
+  return `${MEDIA_LIBRARY_PREFIX}${assetId}`;
+}
 
 export function mediaExtension(url: string): string {
   const clean = url.split('?')[0].split('#')[0];
@@ -24,6 +40,34 @@ export function detectMediaKind(url: string, mimeType?: string): MediaKind {
     if (mime.startsWith('image/')) return 'image';
   }
   return VIDEO_EXTENSIONS.has(mediaExtension(url)) ? 'video' : 'image';
+}
+
+/**
+ * Resolves `ScreenGroup.mediaKind` safely without overwriting an existing `video`
+ * kind when `mediaUrl` is an extensionless `media-library://` reference (e.g. when
+ * the user changes `fitMode` or `mediaName`).
+ */
+export function resolveGroupMediaKind(opts: {
+  explicitKind?: MediaKind;
+  mediaMode: ScreenGroup['mediaMode'];
+  mediaUrl?: string;
+  previousUrl?: string;
+  previousKind?: MediaKind;
+  mimeType?: string;
+}): MediaKind | undefined {
+  if (opts.mediaMode !== 'custom-media') return opts.previousKind;
+  if (opts.explicitKind) return opts.explicitKind;
+  if (opts.mimeType) return detectMediaKind(opts.mediaUrl ?? '', opts.mimeType);
+  if (opts.mediaUrl && opts.mediaUrl === opts.previousUrl && opts.previousKind) {
+    return opts.previousKind;
+  }
+  if (opts.mediaUrl) {
+    if (isMediaLibraryRef(opts.mediaUrl) && opts.previousKind && !opts.previousUrl) {
+      return opts.previousKind;
+    }
+    return detectMediaKind(opts.mediaUrl);
+  }
+  return opts.previousKind;
 }
 
 export function isVideoMediaUrl(url: string, mimeType?: string): boolean {
@@ -262,4 +306,179 @@ export function auditVideoPlayback(
       ? `${playingCount}/${videoGroups.length} looping videos playing (readyState >= 2)`
       : `${errors.length} video issue(s): ${errors.slice(0, 4).join('; ')}`,
   };
+}
+
+export type MediaReferenceSource =
+  | 'current-project'
+  | 'saved-project'
+  | 'local-draft'
+  | 'undo-history';
+
+export interface MediaAssetReference {
+  assetId: string;
+  sourceKind: MediaReferenceSource;
+  projectId?: string;
+  projectName?: string;
+  location: string;
+}
+
+function isProjectLike(value: unknown): value is Partial<VeldLuxProject> {
+  return typeof value === 'object' && value !== null;
+}
+
+/**
+ * Collects all `media-library://<assetId>` references in a project snapshot
+ * across `ScreenGroup.mediaUrl` and `ProjectorHead.customMediaUrl`.
+ */
+export function collectProjectMediaReferences(
+  project: unknown,
+  sourceKind: MediaReferenceSource = 'current-project',
+  meta?: { projectId?: string; projectName?: string },
+): MediaAssetReference[] {
+  if (!isProjectLike(project)) return [];
+  const refs: MediaAssetReference[] = [];
+  const seen = new Set<string>();
+  const projectId = meta?.projectId ?? (typeof project.id === 'string' ? project.id : undefined);
+  const projectName = meta?.projectName ?? (typeof project.name === 'string' ? project.name : undefined);
+
+  const pushRef = (assetId: string | null, location: string) => {
+    if (!assetId) return;
+    const key = `${assetId}|${sourceKind}|${projectId ?? ''}|${location}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    refs.push({ assetId, sourceKind, projectId, projectName, location });
+  };
+
+  if (Array.isArray(project.groups)) {
+    for (const g of project.groups) {
+      if (g && typeof g === 'object' && (g as ScreenGroup).mediaMode === 'custom-media') {
+        const assetId = parseMediaLibraryRef((g as ScreenGroup).mediaUrl);
+        if (assetId) {
+          pushRef(assetId, `Screen Group "${(g as ScreenGroup).name ?? (g as ScreenGroup).id}"`);
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(project.projectors)) {
+    for (const p of project.projectors) {
+      if (p && typeof p === 'object') {
+        const assetId = parseMediaLibraryRef((p as { customMediaUrl?: string }).customMediaUrl);
+        if (assetId) {
+          pushRef(assetId, `Projector "${(p as { name?: string; id?: string }).name ?? (p as { id?: string }).id ?? 'unknown'}"`);
+        }
+      }
+    }
+  }
+
+  return refs;
+}
+
+export function collectAllMediaReferences(opts: {
+  currentProject?: VeldLuxProject | null;
+  undoSnapshots?: VeldLuxProject[];
+  savedProjects?: Array<{ id: string; name: string; snapshot: unknown }>;
+  localDraft?: unknown | null;
+}): MediaAssetReference[] {
+  const refs: MediaAssetReference[] = [];
+  if (opts.currentProject) {
+    refs.push(...collectProjectMediaReferences(opts.currentProject, 'current-project'));
+  }
+  if (Array.isArray(opts.undoSnapshots)) {
+    for (const snap of opts.undoSnapshots) {
+      refs.push(...collectProjectMediaReferences(snap, 'undo-history'));
+    }
+  }
+  if (Array.isArray(opts.savedProjects)) {
+    for (const saved of opts.savedProjects) {
+      refs.push(
+        ...collectProjectMediaReferences(saved.snapshot, 'saved-project', {
+          projectId: saved.id,
+          projectName: saved.name,
+        }),
+      );
+    }
+  }
+  if (opts.localDraft) {
+    refs.push(...collectProjectMediaReferences(opts.localDraft, 'local-draft'));
+  }
+  return refs;
+}
+
+export interface MediaDeleteCheck {
+  allowed: boolean;
+  references: MediaAssetReference[];
+  reason?: string;
+}
+
+/**
+ * Determines whether a Media Library asset can be deleted safely.
+ * Blocks deletion whenever references exist OR reference verification failed.
+ */
+export function canDeleteMediaAsset(
+  assetId: string,
+  references: MediaAssetReference[],
+  verificationError?: string | null,
+): MediaDeleteCheck {
+  if (verificationError) {
+    return {
+      allowed: false,
+      references: [],
+      reason: `Tidak dapat memverifikasi referensi proyek (${verificationError}). Penghapusan dibatalkan demi keamanan data.`,
+    };
+  }
+  const matching = references.filter((r) => r.assetId === assetId);
+  if (matching.length === 0) {
+    return { allowed: true, references: [] };
+  }
+  const labels = Array.from(
+    new Set(
+      matching.map((m) => {
+        const scope =
+          m.sourceKind === 'current-project'
+            ? 'Proyek aktif'
+            : m.sourceKind === 'saved-project'
+              ? `Proyek tersimpan "${m.projectName ?? m.projectId ?? 'Tanpa nama'}"`
+              : m.sourceKind === 'local-draft'
+                ? 'Draft lokal'
+                : 'Riwayat Undo/Redo';
+        return `${scope} (${m.location})`;
+      }),
+    ),
+  );
+  return {
+    allowed: false,
+    references: matching,
+    reason: `Aset masih digunakan oleh: ${labels.slice(0, 4).join(', ')}${labels.length > 4 ? ` (+${labels.length - 4} lainnya)` : ''}.`,
+  };
+}
+
+export interface MissingMediaGroupInfo {
+  groupId: string;
+  groupName: string;
+  assetId: string;
+  mediaUrl: string;
+  mediaName?: string;
+}
+
+export function findMissingMediaGroups(
+  project: VeldLuxProject,
+  availableAssetIds: ReadonlySet<string>,
+): MissingMediaGroupInfo[] {
+  const missing: MissingMediaGroupInfo[] = [];
+  for (const g of project.groups) {
+    if (g.mediaMode !== 'custom-media' || !g.mediaUrl) continue;
+    const assetId = parseMediaLibraryRef(g.mediaUrl);
+    if (!assetId) continue;
+    if (!availableAssetIds.has(assetId)) {
+      missing.push({
+        groupId: g.id,
+        groupName: g.name,
+        assetId,
+        mediaUrl: g.mediaUrl,
+        mediaName: g.mediaName,
+      });
+    }
+  }
+  return missing;
 }

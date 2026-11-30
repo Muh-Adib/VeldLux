@@ -1,8 +1,6 @@
 import type { CalibrationGridSpec } from '@veldlux/core';
 import * as THREE from 'three';
 
-const IMAGE_TEX_CACHE = new Map<string, THREE.Texture>();
-
 export interface BuiltInMediaItem {
   id: string;
   label: string;
@@ -48,29 +46,6 @@ export const BUILT_IN_MEDIA_LIBRARY: BuiltInMediaItem[] = [
     category: 'calibration',
   },
 ];
-
-/**
- * Loads and caches an image texture for custom/show media slots.
- */
-export function getOrLoadMediaTexture(
-  url: string,
-  onLoad?: () => void,
-): THREE.Texture {
-  const cached = IMAGE_TEX_CACHE.get(url);
-  if (cached) return cached;
-
-  const loader = new THREE.TextureLoader();
-  const tex = loader.load(url, () => {
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.ClampToEdgeWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.needsUpdate = true;
-    onLoad?.();
-  });
-  tex.colorSpace = THREE.SRGBColorSpace;
-  IMAGE_TEX_CACHE.set(url, tex);
-  return tex;
-}
 
 /**
  * Procedurally renders a crisp WUXGA technical test pattern (`test-pattern` mode).

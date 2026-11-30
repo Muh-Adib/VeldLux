@@ -24,21 +24,36 @@ const SlicePreview: React.FC<{
   label: string;
 }> = ({ url, slice, aspect, label }) => {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [missing, setMissing] = useState(false);
   const isLibrary = url.startsWith('media-library://');
 
   useEffect(() => {
     let revoked: string | null = null;
+    let cancelled = false;
+    setMissing(false);
     if (isLibrary) {
-      loadMediaObjectUrl(url.slice('media-library://'.length)).then((u) => {
-        if (u) {
-          setObjectUrl(u);
-          revoked = u;
-        }
-      });
+      loadMediaObjectUrl(url.slice('media-library://'.length))
+        .then((u) => {
+          if (cancelled) {
+            if (u) URL.revokeObjectURL(u);
+            return;
+          }
+          if (u) {
+            setObjectUrl(u);
+            revoked = u;
+          } else {
+            setObjectUrl(null);
+            setMissing(true);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setMissing(true);
+        });
     } else {
       setObjectUrl(url);
     }
     return () => {
+      cancelled = true;
       if (revoked) URL.revokeObjectURL(revoked);
     };
   }, [url, isLibrary]);
@@ -71,7 +86,7 @@ const SlicePreview: React.FC<{
           />
         ) : (
           <div className="flex h-full items-center justify-center text-[10px] text-slate-500">
-            loading…
+            {missing ? 'Missing asset' : 'loading…'}
           </div>
         )}
         {/* Slice bounds overlay */}
@@ -119,7 +134,7 @@ export const OutputMappingPreview: React.FC<OutputMappingPreviewProps> = ({
         const surfaceH = grp.surface?.heightM ?? surfaceW * 0.6;
         const aspect = surfaceW / Math.max(0.1, surfaceH);
         const mediaUrl = grp.mediaUrl ?? '';
-        const hasMedia = mediaUrl.length > 0;
+        const hasMedia = grp.mediaMode === 'custom-media' && mediaUrl.length > 0;
         return (
           <div key={grp.id} className="space-y-1.5">
             <p className="text-[11px] font-semibold" style={{ color: grp.color }}>

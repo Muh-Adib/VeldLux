@@ -1,38 +1,65 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Film, Image as ImageIcon, Trash2, X, HardDrive } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Film, Image as ImageIcon, Trash2, X, HardDrive } from 'lucide-react';
+import {
+  canDeleteMediaAsset,
+  collectAllMediaReferences,
+  findMissingMediaGroups,
+  toMediaLibraryRef,
+  type VeldLuxProject,
+} from '@veldlux/core';
 import {
   listMediaAssets,
   saveMediaAsset,
   deleteMediaAsset,
   type MediaAssetMeta,
 } from '../lib/mediaLibrary';
+import { listSavedProjectSnapshots } from '../lib/projectLibrary';
+import { invalidateMediaTexture } from '../lib/videoTexture';
 
 /**
  * MediaManagerPanel — centralized media library for VeldLux Studio.
- * Stores uploads in IndexedDB (persistent across reloads) and lets the user
- * assign an asset to a Screen Group (SET_GROUP_MEDIA) or unassign it.
+ * Stores uploads in IndexedDB (persistent across reloads), checks project/draft/history
+ * references before deletion, and surfaces missing-asset recovery.
  */
 
 interface MediaManagerPanelProps {
   open: boolean;
   onClose: () => void;
+  currentProject: VeldLuxProject;
+  undoSnapshots: VeldLuxProject[];
+  localDraftKey: string;
   groups: Array<{ id: string; name: string; mediaUrl?: string; mediaName?: string }>;
   onAssign: (groupId: string, url: string, name: string, kind: 'video' | 'image') => void;
+  onResetGroupMedia?: (groupId: string) => void;
 }
 
 const fmtSize = (b: number) =>
   b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 
+function readLocalDraftSafe(key: string): unknown | null {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
   open,
   onClose,
+  currentProject,
+  undoSnapshots,
+  localDraftKey,
   groups,
   onAssign,
+  onResetGroupMedia,
 }) => {
   const [assets, setAssets] = useState<MediaAssetMeta[]>([]);
   const [busy, setBusy] = useState(false);
   const [assigning, setAssigning] = useState<string | null>(null);
   const [quota, setQuota] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     listMediaAssets()
@@ -44,23 +71,77 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
   }, []);
 
   useEffect(() => {
-    if (open) refresh();
+    if (open) {
+      setErrorMsg(null);
+      refresh();
+    }
   }, [open, refresh]);
+
+  const activeAndHistoryRefs = useMemo(() => {
+    const refs = collectAllMediaReferences({
+      currentProject,
+      undoSnapshots,
+      localDraft: readLocalDraftSafe(localDraftKey),
+    });
+    return new Set(refs.map((r) => r.assetId));
+  }, [currentProject, undoSnapshots, localDraftKey]);
+
+  const missingGroups = useMemo(
+    () => findMissingMediaGroups(currentProject, new Set(assets.map((a) => a.id))),
+    [currentProject, assets],
+  );
 
   if (!open) return null;
 
   const handleFiles = async (files: FileList | null) => {
     if (!files?.length) return;
     setBusy(true);
+    setErrorMsg(null);
     for (const f of Array.from(files)) {
       try {
         await saveMediaAsset(f);
       } catch (err) {
         console.error('Failed to store media asset', err);
+        setErrorMsg(
+          `Gagal menyimpan "${f.name}": ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
     setBusy(false);
     refresh();
+  };
+
+  const handleDelete = async (asset: MediaAssetMeta) => {
+    setErrorMsg(null);
+    let savedProjects: Array<{ id: string; name: string; snapshot: unknown }> = [];
+    let verificationError: string | null = null;
+    try {
+      savedProjects = await listSavedProjectSnapshots();
+    } catch (err) {
+      verificationError = err instanceof Error ? err.message : String(err);
+    }
+
+    const allRefs = collectAllMediaReferences({
+      currentProject,
+      undoSnapshots,
+      savedProjects,
+      localDraft: readLocalDraftSafe(localDraftKey),
+    });
+    const check = canDeleteMediaAsset(asset.id, allRefs, verificationError);
+    if (!check.allowed) {
+      setErrorMsg(check.reason ?? 'Aset masih direferensikan dan tidak dapat dihapus.');
+      return;
+    }
+
+    try {
+      await deleteMediaAsset(asset.id);
+      invalidateMediaTexture(toMediaLibraryRef(asset.id));
+      refresh();
+    } catch (err) {
+      setErrorMsg(
+        `Gagal menghapus "${asset.name}": ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   };
 
   return (
@@ -102,9 +183,46 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
               accept="video/*,image/*"
               multiple
               className="hidden"
-              onChange={(e) => handleFiles(e.target.files)}
+              onChange={(e) => {
+                handleFiles(e.target.files);
+                e.target.value = '';
+              }}
             />
           </label>
+          {errorMsg && (
+            <div
+              role="alert"
+              className="mt-2 flex items-start gap-2 rounded-md border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs text-rose-200"
+            >
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+          {missingGroups.length > 0 && (
+            <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+              <p className="font-semibold">
+                Missing Media Asset pada proyek aktif ({missingGroups.length} group):
+              </p>
+              <ul className="mt-1 space-y-1">
+                {missingGroups.map((m) => (
+                  <li key={m.groupId} className="flex items-center justify-between gap-2">
+                    <span className="truncate">
+                      {m.groupName}: {m.mediaName ?? m.assetId}
+                    </span>
+                    {onResetGroupMedia && (
+                      <button
+                        type="button"
+                        onClick={() => onResetGroupMedia(m.groupId)}
+                        className="shrink-0 rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-100 hover:bg-amber-500/30"
+                      >
+                        Reset 1:1 Grid
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
@@ -114,47 +232,54 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
             </p>
           )}
           <ul className="space-y-2">
-            {assets.map((a) => (
-              <li
-                key={a.id}
-                className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#0f1420] px-3 py-2"
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  {a.kind === 'video' ? (
-                    <Film className="h-4 w-4 shrink-0 text-cyan-400" aria-hidden="true" />
-                  ) : (
-                    <ImageIcon className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
-                  )}
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-medium text-white">{a.name}</p>
-                    <p className="text-[10px] text-slate-400">
-                      {a.kind === 'video' ? 'Video' : 'Gambar'} · {fmtSize(a.sizeBytes)}
-                    </p>
+            {assets.map((a) => {
+              const inUseLocally = activeAndHistoryRefs.has(a.id);
+              return (
+                <li
+                  key={a.id}
+                  className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#0f1420] px-3 py-2"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    {a.kind === 'video' ? (
+                      <Film className="h-4 w-4 shrink-0 text-cyan-400" aria-hidden="true" />
+                    ) : (
+                      <ImageIcon className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-medium text-white">
+                        {a.name}{' '}
+                        {inUseLocally && (
+                          <span className="ml-1 rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-cyan-300">
+                            In Use
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-[10px] text-slate-400">
+                        {a.kind === 'video' ? 'Video' : 'Gambar'} · {fmtSize(a.sizeBytes)}
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label={`Assign ${a.name} to screen group`}
-                    className="rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-cyan-300 hover:bg-slate-700"
-                    onClick={() => setAssigning(assigning === a.id ? null : a.id)}
-                  >
-                    Assign
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Delete ${a.name}`}
-                    className="rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
-                    onClick={async () => {
-                      await deleteMediaAsset(a.id);
-                      refresh();
-                    }}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </li>
-            ))}
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label={`Assign ${a.name} to screen group`}
+                      className="rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-cyan-300 hover:bg-slate-700"
+                      onClick={() => setAssigning(assigning === a.id ? null : a.id)}
+                    >
+                      Assign
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete ${a.name}`}
+                      className="rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+                      onClick={() => handleDelete(a)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
 
           {assigning && (
@@ -170,7 +295,7 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
                     className="rounded-md bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-cyan-600 hover:text-white"
                     onClick={() => {
                       const a = assets.find((x) => x.id === assigning);
-                      if (a) onAssign(g.id, `media-library://${a.id}`, a.name, a.kind);
+                      if (a) onAssign(g.id, toMediaLibraryRef(a.id), a.name, a.kind);
                       setAssigning(null);
                     }}
                   >

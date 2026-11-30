@@ -12,8 +12,11 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  findMissingMediaGroups,
   measureHead,
+  parseMediaLibraryRef,
   solveGroupSeams,
+  toMediaLibraryRef,
   type CornerPinWarp,
   type PlayDockStep,
   type PolygonMask,
@@ -24,6 +27,8 @@ import {
   type VeldLuxProject,
 } from '@veldlux/core';
 import { BUILT_IN_MEDIA_LIBRARY } from '../lib/calibrationCanvas';
+import { listMediaAssets, saveMediaAsset, type MediaAssetMeta } from '../lib/mediaLibrary';
+import { getMediaLoadError, isMediaAssetMissing } from '../lib/videoTexture';
 
 interface PlayDockProps {
   project: VeldLuxProject;
@@ -42,7 +47,9 @@ interface PlayDockProps {
     mediaUrl?: string,
     mediaName?: string,
     fitMode?: ScreenGroup['fitMode'],
+    mediaKind?: ScreenGroup['mediaKind'],
   ) => void;
+  onNotify?: (msg: string) => void;
   onUpdateWarpAndMasks: (id: string, cornerPin?: CornerPinWarp, masks?: PolygonMask[]) => void;
   onApplyAllShowArt: () => void;
   walkthroughProgress: number;
@@ -70,6 +77,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
   onUpdateGroup,
   onGroupBlend,
   onSetGroupMedia,
+  onNotify,
   onUpdateWarpAndMasks,
   onApplyAllShowArt,
   walkthroughProgress,
@@ -77,6 +85,28 @@ export const PlayDock: React.FC<PlayDockProps> = ({
 }) => {
   const [playingShow, setPlayingShow] = useState(false);
   const [dragCorner, setDragCorner] = useState<'nw' | 'ne' | 'se' | 'sw' | null>(null);
+  const [libraryAssets, setLibraryAssets] = useState<MediaAssetMeta[]>([]);
+  const [uploadingGroupId, setUploadingGroupId] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (project.activeStep !== 'input') return;
+    let cancelled = false;
+    listMediaAssets()
+      .then((list) => {
+        if (!cancelled) setLibraryAssets(list);
+      })
+      .catch(() => {
+        if (!cancelled) setLibraryAssets([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [project.activeStep, project.groups]);
+
+  const missingGroupIds = new Set(
+    findMissingMediaGroups(project, new Set(libraryAssets.map((a) => a.id))).map((m) => m.groupId),
+  );
 
   // Solve seams across ALL ScreenGroups (walls + floor!)
   const allSeams = project.groups.flatMap((g) =>
@@ -298,98 +328,200 @@ export const PlayDock: React.FC<PlayDockProps> = ({
           })}
 
         {/* ====================================================================
-         * STEP 3: INPUT MEDIA LIBRARY (Built-in Magic Splash Art + File Upload)
+         * STEP 3: INPUT MEDIA LIBRARY (Built-in Magic Splash Art + Media Library)
          * ================================================================== */}
         {project.activeStep === 'input' &&
-          project.groups.map((grp) => (
-            <div
-              key={grp.id}
-              className="flex min-w-[295px] flex-1 flex-col justify-between rounded-md border border-slate-800 bg-[#090d14] p-2.5"
-            >
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 font-semibold text-white">
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: grp.color }} />
-                  {grp.name}
-                </span>
-                <div className="flex gap-1">
-                  {(['fill', 'fit', 'stretch'] as const).map((fm) => (
-                    <button
-                      key={fm}
-                      type="button"
-                      onClick={() =>
-                        onSetGroupMedia(grp.id, grp.mediaMode, grp.mediaUrl, grp.mediaName, fm)
-                      }
-                      className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${
-                        grp.fitMode === fm
-                          ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/40'
-                          : 'bg-slate-800 text-slate-400'
-                      }`}
-                    >
-                      {fm}
-                    </button>
-                  ))}
+          project.groups.map((grp) => {
+            const isMissing =
+              grp.mediaMode === 'custom-media' &&
+              !!grp.mediaUrl &&
+              (isMediaAssetMissing(grp.mediaUrl) ||
+                (libraryAssets.length > 0 && missingGroupIds.has(grp.id)));
+            const loadErr = grp.mediaUrl ? getMediaLoadError(grp.mediaUrl) : undefined;
+            const currentLibId = parseMediaLibraryRef(grp.mediaUrl);
+            const currentInBuiltIn = BUILT_IN_MEDIA_LIBRARY.some((m) => m.url === grp.mediaUrl);
+            const currentInLibrary = libraryAssets.some(
+              (a) => toMediaLibraryRef(a.id) === grp.mediaUrl,
+            );
+            return (
+              <div
+                key={grp.id}
+                className="flex min-w-[295px] flex-1 flex-col justify-between rounded-md border border-slate-800 bg-[#090d14] p-2.5"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 font-semibold text-white">
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: grp.color }} />
+                    {grp.name}
+                  </span>
+                  <div className="flex gap-1">
+                    {(['fill', 'fit', 'stretch'] as const).map((fm) => (
+                      <button
+                        key={fm}
+                        type="button"
+                        onClick={() =>
+                          onSetGroupMedia(
+                            grp.id,
+                            grp.mediaMode,
+                            grp.mediaUrl,
+                            grp.mediaName,
+                            fm,
+                            grp.mediaKind,
+                          )
+                        }
+                        className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${
+                          grp.fitMode === fm
+                            ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/40'
+                            : 'bg-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {fm}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
 
-              <div className="my-1.5 flex items-center gap-1.5">
-                <select
-                  aria-label={`${grp.name} content source`}
-                  value={
-                    grp.mediaMode === 'calibration-1to1'
-                      ? 'cal-1to1'
-                      : grp.mediaMode === 'test-pattern'
-                        ? 'tech-pattern'
-                        : grp.mediaUrl ?? 'cal-1to1'
-                  }
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (v === 'cal-1to1') {
-                      onSetGroupMedia(grp.id, 'calibration-1to1');
-                    } else if (v === 'tech-pattern') {
-                      onSetGroupMedia(grp.id, 'test-pattern');
-                    } else {
-                      const item = BUILT_IN_MEDIA_LIBRARY.find((m) => m.url === v);
-                      onSetGroupMedia(grp.id, 'custom-media', v, item?.label ?? 'Show Media');
+                <div className="my-1.5 flex items-center gap-1.5">
+                  <select
+                    aria-label={`${grp.name} content source`}
+                    value={
+                      grp.mediaMode === 'calibration-1to1'
+                        ? 'cal-1to1'
+                        : grp.mediaMode === 'test-pattern'
+                          ? 'tech-pattern'
+                          : grp.mediaUrl ?? 'cal-1to1'
                     }
-                  }}
-                  className="min-w-0 flex-1 rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-[11px] text-white"
-                >
-                  <option value="cal-1to1">1:1 Metric Calibration Grid (Square)</option>
-                  <option value="tech-pattern">WUXGA Technical Alignment Pattern</option>
-                  {BUILT_IN_MEDIA_LIBRARY.map((item) => (
-                    <option key={item.id} value={item.url}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-
-                <label
-                  title="Upload custom PNG/JPG/WebP texture"
-                  className="flex cursor-pointer items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
-                >
-                  <Upload className="h-3 w-3" />
-                  File
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
                     onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) {
-                        const blobUrl = URL.createObjectURL(f);
-                        onSetGroupMedia(grp.id, 'custom-media', blobUrl, f.name);
+                      const v = e.target.value;
+                      setUploadError(null);
+                      if (v === 'cal-1to1') {
+                        onSetGroupMedia(grp.id, 'calibration-1to1');
+                      } else if (v === 'tech-pattern') {
+                        onSetGroupMedia(grp.id, 'test-pattern');
+                      } else {
+                        const builtIn = BUILT_IN_MEDIA_LIBRARY.find((m) => m.url === v);
+                        if (builtIn) {
+                          onSetGroupMedia(
+                            grp.id,
+                            'custom-media',
+                            v,
+                            builtIn.label,
+                            grp.fitMode,
+                            'image',
+                          );
+                          return;
+                        }
+                        const libAsset = libraryAssets.find((a) => toMediaLibraryRef(a.id) === v);
+                        if (libAsset) {
+                          onSetGroupMedia(
+                            grp.id,
+                            'custom-media',
+                            v,
+                            libAsset.name,
+                            grp.fitMode,
+                            libAsset.kind,
+                          );
+                          return;
+                        }
+                        onSetGroupMedia(
+                          grp.id,
+                          'custom-media',
+                          v,
+                          grp.mediaName ?? 'Show Media',
+                          grp.fitMode,
+                          grp.mediaKind,
+                        );
                       }
-                      e.target.value = '';
                     }}
-                  />
-                </label>
-              </div>
+                    className="min-w-0 flex-1 rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-[11px] text-white"
+                  >
+                    <option value="cal-1to1">1:1 Metric Calibration Grid (Square)</option>
+                    <option value="tech-pattern">WUXGA Technical Alignment Pattern</option>
+                    {BUILT_IN_MEDIA_LIBRARY.map((item) => (
+                      <option key={item.id} value={item.url}>
+                        {item.label}
+                      </option>
+                    ))}
+                    {libraryAssets.map((a) => (
+                      <option key={a.id} value={toMediaLibraryRef(a.id)}>
+                        {a.kind === 'video' ? '🎬' : '🖼'} {a.name}
+                      </option>
+                    ))}
+                    {grp.mediaMode === 'custom-media' &&
+                      grp.mediaUrl &&
+                      !currentInBuiltIn &&
+                      !currentInLibrary && (
+                        <option value={grp.mediaUrl}>
+                          {currentLibId ? `[Missing] ${grp.mediaName ?? currentLibId}` : grp.mediaName ?? grp.mediaUrl}
+                        </option>
+                      )}
+                  </select>
 
-              <div className="truncate font-mono text-[10px] text-slate-400">
-                Active: {grp.mediaMode === 'calibration-1to1' ? '1:1 Square Grid' : grp.mediaName ?? grp.mediaMode}
+                  <label
+                    title="Upload custom video (MP4/WebM) or image (PNG/JPG/WebP) to Media Library"
+                    className="flex cursor-pointer items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+                  >
+                    <Upload className="h-3 w-3" />
+                    {uploadingGroupId === grp.id ? 'Saving…' : 'File'}
+                    <input
+                      type="file"
+                      accept="video/*,image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!f) return;
+                        setUploadingGroupId(grp.id);
+                        setUploadError(null);
+                        try {
+                          const meta = await saveMediaAsset(f);
+                          setLibraryAssets((prev) => [meta, ...prev.filter((x) => x.id !== meta.id)]);
+                          onSetGroupMedia(
+                            grp.id,
+                            'custom-media',
+                            toMediaLibraryRef(meta.id),
+                            meta.name,
+                            grp.fitMode,
+                            meta.kind,
+                          );
+                          onNotify?.(`Uploaded "${meta.name}" (${meta.kind}) ke Media Library`);
+                        } catch (err) {
+                          const msg = `Gagal menyimpan media "${f.name}": ${err instanceof Error ? err.message : String(err)}`;
+                          setUploadError(msg);
+                          onNotify?.(msg);
+                        } finally {
+                          setUploadingGroupId(null);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 truncate font-mono text-[10px] text-slate-400">
+                  <span className="truncate">
+                    Active:{' '}
+                    {grp.mediaMode === 'calibration-1to1'
+                      ? '1:1 Square Grid'
+                      : `${grp.mediaName ?? grp.mediaMode}${grp.mediaKind ? ` (${grp.mediaKind})` : ''}`}
+                  </span>
+                  {(isMissing || loadErr) && (
+                    <button
+                      type="button"
+                      onClick={() => onSetGroupMedia(grp.id, 'calibration-1to1')}
+                      className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200 ring-1 ring-amber-500/40 hover:bg-amber-500/30"
+                      title={loadErr ?? 'Asset hilang dari Media Library — klik untuk reset ke 1:1 Grid'}
+                    >
+                      {isMissing ? 'Missing · Reset 1:1' : 'Error · Reset 1:1'}
+                    </button>
+                  )}
+                </div>
+                {uploadError && (
+                  <p className="mt-1 truncate text-[10px] text-rose-400" role="alert">
+                    {uploadError}
+                  </p>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
 
         {/* ====================================================================
          * STEP 4: SOFT EDGE (Wall + Floor Seam Matrix & Transfer Curves)

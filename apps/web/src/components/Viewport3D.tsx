@@ -25,7 +25,7 @@ import {
   createTechnicalPatternTexture,
 } from '../lib/calibrationCanvas';
 import ProjectionGizmo from './ProjectionGizmo';
-import { getOrLoadMediaTexture } from '../lib/videoTexture';
+import { getOrLoadMediaTexture, releaseUnusedMediaTextures } from '../lib/videoTexture';
 
 export interface MeasurePoints {
   p1: Vec3 | null;
@@ -135,18 +135,41 @@ function VenueMeshRenderer({
   }, [layerGeometries]);
 
   // Build per-ScreenGroup textures (1:1 Calibration Grid, Show Art, Tech Pattern,
-  // or real looping MP4/WebM VideoTexture)
+  // or real looping MP4/WebM VideoTexture). `texTick` refreshes when async media-library:// resolves.
   const groupTextures = useMemo(() => {
+    void texTick;
     return project.groups.slice(0, 8).map((g) => {
       if (g.mediaMode === 'custom-media' && g.mediaUrl) {
-        return getOrLoadMediaTexture(g.mediaUrl, () => setTexTick((t) => t + 1), g.mediaKind === 'video' ? 'video/mp4' : undefined);
+        return getOrLoadMediaTexture(
+          g.mediaUrl,
+          () => setTexTick((t) => t + 1),
+          undefined,
+          g.mediaKind,
+        );
       }
       if (g.mediaMode === 'test-pattern') {
         return createTechnicalPatternTexture(g.name, g.color);
       }
       return createCalibrationTexture(buildCalibrationSpec(g));
     });
-  }, [project.groups, contextEpoch]);
+  }, [project.groups, contextEpoch, texTick]);
+
+  // Release cached media textures & object URLs when no ScreenGroup references them anymore
+  useEffect(() => {
+    const activeUrls = new Set<string>();
+    for (const g of project.groups) {
+      if (g.mediaMode === 'custom-media' && g.mediaUrl) {
+        activeUrls.add(g.mediaUrl);
+      }
+    }
+    releaseUnusedMediaTextures(activeUrls);
+  }, [project.groups, project.id]);
+
+  useEffect(() => {
+    return () => {
+      releaseUnusedMediaTextures(new Set());
+    };
+  }, []);
 
   // Pack active projectors into GPU DataTextures
   const packedRef = useRef<PackedProjectorGpuData | undefined>(undefined);

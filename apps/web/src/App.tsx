@@ -489,6 +489,9 @@ export const App: React.FC = () => {
         <MediaManagerPanel
           open={mediaManagerOpen}
           onClose={() => setMediaManagerOpen(false)}
+          currentProject={project}
+          undoSnapshots={store.getHistorySnapshots()}
+          localDraftKey={LOCAL_DRAFT_KEY}
           groups={project.groups}
           onAssign={(groupId, url, name, kind) =>
             dispatch({
@@ -498,6 +501,16 @@ export const App: React.FC = () => {
               mediaUrl: url,
               mediaName: name,
               mediaKind: kind,
+            })
+          }
+          onResetGroupMedia={(groupId) =>
+            dispatch({
+              type: 'SET_GROUP_MEDIA',
+              groupId,
+              mediaMode: 'calibration-1to1',
+              mediaUrl: undefined,
+              mediaName: undefined,
+              mediaKind: undefined,
             })
           }
         />
@@ -580,9 +593,10 @@ export const App: React.FC = () => {
         onGroupBlend={(groupId, enabled, curve) =>
           dispatch({ type: 'SET_GROUP_BLEND', groupId, enabled, curve })
         }
-        onSetGroupMedia={(groupId, mediaMode, mediaUrl, mediaName, fitMode) =>
-          dispatch({ type: 'SET_GROUP_MEDIA', groupId, mediaMode, mediaUrl, mediaName, fitMode })
+        onSetGroupMedia={(groupId, mediaMode, mediaUrl, mediaName, fitMode, mediaKind) =>
+          dispatch({ type: 'SET_GROUP_MEDIA', groupId, mediaMode, mediaUrl, mediaName, fitMode, mediaKind })
         }
+        onNotify={flashNotice}
         onUpdateWarpAndMasks={(id, cornerPin, masks) =>
           dispatch({ type: 'UPDATE_HEAD_WARP_AND_MASKS', id, cornerPin, masks })
         }

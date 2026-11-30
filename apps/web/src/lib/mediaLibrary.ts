@@ -82,10 +82,13 @@ export async function saveMediaAsset(file: File): Promise<MediaAssetMeta> {
     blob: file,
   };
   const db = await openDb();
-  const tx = db.transaction(STORE, 'readwrite');
-  tx.objectStore(STORE).put(rec);
-  await txDone(tx);
-  db.close();
+  try {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).put(rec);
+    await txDone(tx);
+  } finally {
+    db.close();
+  }
   const { blob: _blob, ...meta } = rec;
   return meta;
 }
@@ -93,27 +96,52 @@ export async function saveMediaAsset(file: File): Promise<MediaAssetMeta> {
 /** List all assets (metadata only, no blobs). */
 export async function listMediaAssets(): Promise<MediaAssetMeta[]> {
   const db = await openDb();
-  const tx = db.transaction(STORE, 'readonly');
-  const req = tx.objectStore(STORE).getAll();
-  const recs: MediaAssetRecord[] = await new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result as MediaAssetRecord[]);
-    req.onerror = () => reject(req.error);
-  });
-  db.close();
-  return recs.map(({ blob: _blob, ...meta }) => meta);
+  try {
+    const tx = db.transaction(STORE, 'readonly');
+    const req = tx.objectStore(STORE).getAll();
+    const recs: MediaAssetRecord[] = await new Promise((resolve, reject) => {
+      req.onsuccess = () => resolve(req.result as MediaAssetRecord[]);
+      req.onerror = () => reject(req.error);
+    });
+    return recs.map(({ blob: _blob, ...meta }) => meta);
+  } finally {
+    db.close();
+  }
+}
+
+/** Get the full record (metadata + Blob) for an asset. */
+export async function getMediaAssetRecord(assetId: string): Promise<MediaAssetRecord | null> {
+  const db = await openDb();
+  try {
+    const tx = db.transaction(STORE, 'readonly');
+    const req = tx.objectStore(STORE).get(assetId);
+    const rec = await new Promise<MediaAssetRecord | undefined>((resolve, reject) => {
+      req.onsuccess = () => resolve(req.result as MediaAssetRecord | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    return rec ?? null;
+  } finally {
+    db.close();
+  }
 }
 
 /** Get the raw Blob for an asset (for createObjectURL). */
 export async function getMediaBlob(assetId: string): Promise<Blob | null> {
-  const db = await openDb();
-  const tx = db.transaction(STORE, 'readonly');
-  const req = tx.objectStore(STORE).get(assetId);
-  const rec = await new Promise<MediaAssetRecord | undefined>((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result as MediaAssetRecord | undefined);
-    req.onerror = () => reject(req.error);
-  });
-  db.close();
+  const rec = await getMediaAssetRecord(assetId);
   return rec?.blob ?? null;
+}
+
+/** Resolve metadata + object URL in one IndexedDB read; caller must revoke objectUrl. */
+export async function resolveMediaAsset(
+  assetId: string,
+): Promise<{ objectUrl: string; meta: MediaAssetMeta } | null> {
+  const rec = await getMediaAssetRecord(assetId);
+  if (!rec?.blob) return null;
+  const { blob, ...meta } = rec;
+  return {
+    objectUrl: URL.createObjectURL(blob),
+    meta,
+  };
 }
 
 /** Create an object URL for playback; caller must URL.revokeObjectURL it. */
@@ -125,8 +153,11 @@ export async function loadMediaObjectUrl(assetId: string): Promise<string | null
 /** Delete an asset by id. */
 export async function deleteMediaAsset(assetId: string): Promise<void> {
   const db = await openDb();
-  const tx = db.transaction(STORE, 'readwrite');
-  tx.objectStore(STORE).delete(assetId);
-  await txDone(tx);
-  db.close();
+  try {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).delete(assetId);
+    await txDone(tx);
+  } finally {
+    db.close();
+  }
 }
