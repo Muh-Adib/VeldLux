@@ -2,7 +2,7 @@
 
 - **Origin Conversation**: [Magic Splash → VeldLux Session](conversation://e9984db8-4133-4864-91e0-b6ce88b2172b)
 - **Implementation & Verification Session**: [VeldLux 2.0 Full Build](conversation://bc7ac4df-f3cd-4daf-b9d3-d0aee7f12641)
-- **Project Root**: `/Users/macprom12020/Code/VeldLux`
+- **Project Root**: `/Users/macbook/code/VeldLux`
 - **ERP UDP Board**: `VeldLux` (`cmwyt2gg500ifki01m7eu86rr`)
 
 ## Completed 1:1 Physical Fidelity Deep Modules (`v2.0`)
@@ -15,5 +15,18 @@
    - Asymmetric frustum shifts (`Pitch = 0°, V-Shift = -50%` shifts image down with `0°` keystone), 4-corner inverse homography warp, feathered polygon masks (pillars/doors), S-curve wall+floor seam solver, and a 64-projector GLSL receiver shader with an `8×8` (`2048×2048`) depth shadow atlas, back-projection rejection, and `3.65 m` horizontal roof-lid clipping.
 4. **Flux-Conserving Radiometric Heatmap, Contrast Ratio & 13-Point Lens View (`photometrics.ts`)**:
    - Evaluates exact surface illuminance (`lx`), luminance (`nit`), pixel pitch (`mm/px`), ambient Contrast Ratio (`CR`), and 13-point optical lens views (`4×3` + center) in both headless MCP audits and live GPU false-color overlays.
-5. **Atomic `ProjectStore`, Echo-Free Duplex LiveSync & 21 MCP Tools (`store.ts`, `sync.ts`, `packages/mcp-server`)**:
-   - Single-step `Undo`/`Redo` across compound actions (`ENABLE_CALIBRATION_1TO1`, `EXTRUDE_FLOOR_PLAN`), echo-free WebSocket LiveSync (`clientId` + monotonic `revision`), lossless FieldLux `v1.1` `.flx.json` import/export, printable HTML/Markdown Tech Rider generation, and 21 MCP tools.
+5. **Atomic `ProjectStore`, Echo-Free Duplex LiveSync & 22 MCP Tools (`store.ts`, `sync.ts`, `packages/mcp-server`)**:
+   - Single-step `Undo`/`Redo` across compound actions (`ENABLE_CALIBRATION_1TO1`, `EXTRUDE_FLOOR_PLAN`), echo-free WebSocket LiveSync (`clientId` + monotonic `revision`), lossless FieldLux `v1.1` `.flx.json` import/export, printable HTML/Markdown Tech Rider generation, and 22 registered MCP tools (`server.ts`).
+6. **Browser Persistence (`veldlux-media` & `veldlux-projects` IndexedDB)**:
+   - Uploaded video/image blobs persist in IndexedDB (`veldlux-media`) via stable `media-library://<assetId>` references (with `navigator.storage.persist()` best-effort, origin quota limits, and cross-project/draft/undo-history delete protection).
+
+## Batch 1 & Parity Status Separation (`fix/batch1-media-persistence`)
+
+| Scope | Implementation | Unit Tests | Browser Verification | Merge Status |
+|---|---|---|---|---|
+| **Batch 1 (`F-01`, `F-02`, `F-03`)** | Implemented (`PlayDock` transport Play/Pause/Seek + `aria-label`, `clearMediaLoadError`, `findMissingMediaProjectors`) | Passed (31 tests across `core` + `apps/web/test`) | Verified on `http://127.0.0.1:5175` (MP4 upload, Play/Pause/Seek, step-switch persistence, shared multi-group media, 1:1 reset safety); WebM `MediaRecorder` & `QuotaExceededError` DevTools simulation untested in sandbox (`page.evaluate` unavailable) | Pending independent review approval (`fix/batch1-media-persistence`, not merged to `main`) |
+| **Placement Tool (`solveFloorGrid`, `solveWallSpan`, `solveCircularArray`, `solveMirrorArray`)** | Implemented | Passed (`placement.test.ts`) | Needs edge-case/empty-project check | On `main` |
+| **Exclude Layer (`LayersPanel` + `SET_LAYER_ROLE`)** | Implemented | Covered in `core.test.ts` | Verified in Studio UI | On `main` |
+| **PDF Tech Rider (`exportTechRiderHtml`/`Md` + `window.print()`)** | Partial (no A3 2D/XLSX/CSV/MVR yet) | Covered in `core.test.ts` | Partial | On `main` |
+| **Dual Workspace (`Ctrl+1`/`Ctrl+2`)** | Partial (switches `cameraMode` only; editing lock queued in Batch 3 `F-05`) | Not yet | Partial | On `main` |
+| **Version History (`F-04`, Batch 2)** | Not started | — | — | Queued (must extend media reference safety to `versions` snapshots) |

@@ -1,7 +1,5 @@
 # VeldLux — 3D Projection Mapping & Stage Lighting Studio (`v2.0`)
 
-Repository root: `/Users/macprom12020/Code/VeldLux`
-
 VeldLux 2.0 is a 1:1 physical-scale 3D projection mapping, photometric analysis, and stage lighting simulation studio built as a TypeScript/Bun monorepo (`@veldlux/core`, `@veldlux/mcp-server`, `@veldlux/web`).
 
 ## Key Architecture & Engineering Documents
@@ -17,23 +15,22 @@ VeldLux 2.0 is a 1:1 physical-scale 3D projection mapping, photometric analysis,
 ## Commands
 
 ```bash
-cd /Users/macprom12020/Code/VeldLux
 bun install
 bun run dev          # Launch VeldLux Studio 2.0 at http://127.0.0.1:5175
-bun run test         # Run headless @veldlux/core unit & integration suite
+bun run test         # Run headless @veldlux/core and @veldlux/web regression tests
 bun run typecheck    # Strict TypeScript check across core, mcp-server, and web
 bun run build        # Build @veldlux/core, @veldlux/mcp-server, and production Vite bundle
-bun run mcp          # Start veldlux-mcp (21 MCP tools over STDIO + LiveSync ws://127.0.0.1:4310/ws)
+bun run mcp          # Start veldlux-mcp (22 MCP tools over STDIO + LiveSync ws://127.0.0.1:4310/ws)
 ```
 
-## MCP Client Configuration (`21` Tools)
+## MCP Client Configuration (`22` Tools)
 
 ```json
 {
   "mcpServers": {
     "veldlux": {
       "command": "bun",
-      "args": ["run", "/Users/macprom12020/Code/VeldLux/packages/mcp-server/src/server.ts"]
+      "args": ["run", "packages/mcp-server/src/server.ts"]
     }
   }
 }

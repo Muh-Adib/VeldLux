@@ -86,7 +86,7 @@ The project-management dialog listing all `Project Library` entries (with `New P
 The interactive 3-axis drag handle attached to the selected `Projector Head` or `Stage Fixture` in the viewport. Uses commit-on-release: one atomic position command per drag, with 0.1 m snapping; locked objects are not draggable.
 
 ### Media Library
-The persistent media asset store (browser IndexedDB) holding uploaded videos and images as blobs, referenced from `Screen Group` media via `media-library://<assetId>` URLs and rehydrated through object URLs.
+The persistent media asset store (`veldlux-media` browser IndexedDB) holding uploaded videos and images as blobs, referenced from `Screen Group` media via `media-library://<assetId>` URLs and rehydrated through object URLs. Bounded by browser origin storage quota; deletion is blocked while referenced by the active project, undo/redo history, local draft, saved projects, or (once Batch 2 Version History lands) saved version snapshots.
 
 ### Circular Array
 A batch-placement pattern placing N `Projector Head` units evenly on a circle of a given radius around a center point, each aimed nadir at the center. Solved by the Placement Tool.

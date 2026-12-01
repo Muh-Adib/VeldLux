@@ -1,7 +1,7 @@
 # VeldLux 2.0 — Repository-Grounded Senior Engineering Review & Implementation Plan
 
-> **Tanggal Audit:** 2026-11-30  
-> **Target Repository:** `Muh-Adib/VeldLux` (`HEAD`: `4477bd1659e9fdf32ee6d19d75efc8d391953421`)  
+> **Tanggal Audit Awal:** 2026-11-30 (`main`: `4477bd1659e9fdf32ee6d19d75efc8d391953421`)  
+> **Pembaruan Rekonsiliasi:** 2026-12-01 (Branch: `fix/batch1-media-persistence`)  
 > **Lingkup:** Audit implementasi aktual terhadap [FIELDLUX-PARITY-SPEC.md](../specs/FIELDLUX-PARITY-SPEC.md), [FIELDLUX-VS-VELDLUX-100-DIFFERENCES.md](./FIELDLUX-VS-VELDLUX-100-DIFFERENCES.md), [FIELDLUX-FEATURE-INVENTORY.md](./FIELDLUX-FEATURE-INVENTORY.md), dan [to-questionnaire-instalasi-visual-dan-asset.md](../../to-questionnaire-instalasi-visual-dan-asset.md).
 
 ---
@@ -19,10 +19,19 @@ Seluruh gerbang mutu lulus (`exit code 0`):
 - **Headless Core Tests (`bun test packages/core/test`):** **24 pass, 0 fail**, `4047 expect()` calls across 3 files (`core.test.ts`, `media-assets.test.ts`, `placement.test.ts`) dalam `4.99s`.
 - **Production Build (`vite build`):** sukses (`dist/index.html`, `dist/assets/index-BEvmFUqT.css 38.33 kB`, `dist/assets/index-DGm6OvXB.js 1,568.72 kB`), dengan warning Vite mengenai `mediaLibrary.ts` yang di-import secara dinamis di `videoTexture.ts` sekaligus statis di `MediaManagerPanel.tsx` dan `OutputMappingPreview.tsx`.
 
-### 1.3 Keterbatasan Verifikasi & Status Runtime
-- **Unit Test Coverage Gap:** `bun run test` hanya menguji `packages/core/test`. Browser storage (`IndexedDB`), `THREE.VideoTexture` / WebGL shader, dan komponen UI React **belum tercakup oleh automated test**.
-- **Browser Runtime Verification:** `localhost:5175` terdeteksi listening (`node`), tetapi `agent-browser` CLI belum terpasang di host (`agent-browser not found`) dan `chrome-devtools-mcp__list_pages` tidak merespons (tidak ada target DevTools aktif). Seluruh temuan UI/IndexedDB/WebGL (`F-01` s/d `F-05`) telah **terkonfirmasi melalui static source-code audit**, namun **reproduksi interaktif di browser belum dijalankan**.
-- **MCP Server Tool Count:** `packages/mcp-server/src/server.ts` memiliki **22** registrasi `server.tool(...)` (bukan 18 atau 21 seperti yang tertulis di `ARCHITECTURE.md` / `veldlux-ops/SKILL.md`): `venue_inspect`, `venue_load_3d_file`, `floorplan_extrude_2d`, `venue_layer_configure`, `preset_load`, `catalog_list`, `project_state`, `projector_upsert_batch`, `projector_snap_to_truss`, `floor_array_solve`, `wall_span_solve`, `surface_detect_and_blend`, `projector_warp_and_mask`, `calibration_enable_1to1`, `environment_and_heatmap_configure`, `photometrics_audit`, `lens_view_13pt`, `lighting_upsert_batch`, `flx_import_export`, `show_media_assign`, `qc_audit`, `export_tech_rider`.
+### 1.3 Status Terbaru Batch 1 (`fix/batch1-media-persistence`) & Keterbatasan Verifikasi
+- **Implementasi Batch 1 (`F-01`, `F-02`, `F-03`):**
+  - `media-library://<assetId>` sebagai identitas logis stabil di `ProjectStore` (`packages/core/src/media.ts`), terpisah dari `blob:` object URL di `apps/web/src/lib/videoTexture.ts`.
+  - Deduplikasi in-flight resolution, ref-counted lifecycle cleanup (`releaseUnusedMediaTextures`), generation guard untuk mencegah stale async loading, cooldown retry (`clearMediaLoadError`) pada error transien, serta kontrol transport video (Play/Pause/Seek) per Screen Group di `PlayDock.tsx` Step 3 (`Input Media`).
+  - Upload terpadu ke IndexedDB `veldlux-media` (`saveMediaAsset`), proteksi hapus lintas proyek aktif, `veldlux-projects` tersimpan, `localDraft`, dan `undoSnapshots`, serta deteksi missing asset untuk Group dan Projector (`findMissingMediaGroups`, `findMissingMediaProjectors`).
+- **Cakupan Automated Test (`bun run test`):** Sekarang menjalankan `packages/core/test` dan `apps/web/test` (unit test `videoTexture.test.ts` + `core.test.ts`, `media-assets.test.ts`, `placement.test.ts`). WebGL shader rendering dan IndexedDB native browser tetap diverifikasi terpisah via browser E2E.
+- **Status Audit 4 Fitur FieldLux Parity (Tidak Diimplementasi Ulang):**
+  1. **Placement Tool (`PlacementToolModal`, `solveFloorGrid`, `solveWallSpan`, `solveCircularArray`, `solveMirrorArray`):** `implemented` dan teruji di `placement.test.ts`.
+  2. **Exclude Layer (`LayersPanel` + `SET_LAYER_ROLE`):** `implemented` — menyembunyikan layer dari render, shadow atlas, dan bounds (`excluded`).
+  3. **PDF Tech Rider (`exportTechRiderHtml`/`Md` + `window.print()`):** `partial` — cetak HTML/Markdown/PDF via browser print dialog sudah ada; denah berskala A3 dan ekspor `XLSX`/`CSV`/`DXF`/`MVR` belum ada.
+  4. **Dual Workspace (`Ctrl+1`/`Ctrl+2`):** `partial` — baru mengganti `cameraMode` (`free-3d`/`walkthrough`) dan menampilkan notice; penguncian edit & penyembunyian gizmo dijadwalkan di Batch 3 (`F-05`).
+- **Catatan Version History (`F-04`, Batch 2):** Pekerjaan `veldlux-projects` v2 (`versions` store) belum dimulai; saat diimplementasikan wajib memperluas `collectAllMediaReferences` ke snapshot `versions` agar media reference safety tetap terjaga.
+- **MCP Server Tool Count:** `packages/mcp-server/src/server.ts` memiliki **22** registrasi `server.tool(...)` (bukan 18 atau 21 seperti yang tertulis di dokumen lama): `venue_inspect`, `venue_load_3d_file`, `floorplan_extrude_2d`, `venue_layer_configure`, `preset_load`, `catalog_list`, `project_state`, `projector_upsert_batch`, `projector_snap_to_truss`, `floor_array_solve`, `wall_span_solve`, `surface_detect_and_blend`, `projector_warp_and_mask`, `calibration_enable_1to1`, `environment_and_heatmap_configure`, `photometrics_audit`, `lens_view_13pt`, `lighting_upsert_batch`, `flx_import_export`, `show_media_assign`, `qc_audit`, `export_tech_rider`.
 
 ---
 

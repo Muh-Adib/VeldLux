@@ -29,7 +29,8 @@ This specification resolves all 12 architectural flaws observed in legacy web pr
    - **Closed Floor & Pillar Cutout Triangulation**: Triangulates room polygons with optional pillar holes via Earcut (`THREE.ShapeUtils.triangulateShape`) into `Venue` `receiver` layers.
    - **Modeling Primitives**: Quick parametric builders for `Room Box`, `Planar Screen`, `Curved/Cylinder Screen`, and `Column Occluder`.
 4. **Persistence & Interoperability**:
-   - Local browser draft auto-save (`localStorage`) + named snapshots (`Save`, `Revert`).
+   - Local browser draft auto-save (`localStorage`) + named snapshots (`Save`, `Revert`) in `veldlux-projects` IndexedDB.
+   - Persistent **Media Library** (`veldlux-media` IndexedDB) storing uploaded video/image `Blob`s referenced via stable `media-library://<assetId>` URIs, with best-effort `navigator.storage.persist()`, quota reporting, missing-asset recovery, and cross-project/draft/undo-history delete protection (bounded by browser origin quota; future Version History `F-04` must also be included in reference checks).
    - Native `.veldlux.json` v2.0 export/import.
    - Lossless FieldLux v1.1 `.flx.json` import and export (preserving `modelFileUrls`, `assetCacheKey`, `sourceHash`, `objectMaterials`, `cameraSnapshot`, `settings`, `edgeBlending`, and `warping`).
    - Exportable **Engineering Tech Rider** in both Markdown (`.md`) and print-ready HTML/PDF report (including BOM, power draw, rigging coordinates, seam QC table, and photometric summary).
@@ -62,7 +63,7 @@ This specification resolves all 12 architectural flaws observed in legacy web pr
 ### 2.5 6-Stage `Play Dock` Workflow & Studio UI (`/better-interface`)
 - **`1 Outputs`**: Output table with live `on-face` / `off-face` status, `Throw Telemetry`, and test pattern toggles.
 - **`2 Surfaces`**: Planar & cylindrical `Detect Surfaces` + automatic `Shared Canvas` UV slice computation for both walls and floors.
-- **`3 Input`**: Built-in Magic Splash WUXGA asset library (`01`–`05`), `1:1` physical-aspect `Calibration Grid`, technical WUXGA grid, local image upload, and `Fill / Fit / Stretch` modes.
+- **`3 Input`**: Built-in Magic Splash WUXGA asset library (`01`–`05`), `1:1` physical-aspect `Calibration Grid`, technical WUXGA grid, unified local video/image upload (`video/*,image/*`) persisted to `veldlux-media` IndexedDB (`media-library://<assetId>`), and `Fill / Fit / Stretch` modes.
 - **`4 Soft Edge`**: Unified **Wall + Floor Seam Solver** with green (`15–25%`) / amber / red badges, `Linear` / `Gamma 2.2` / `S-Curve` selection, luminance sum verification (`0.9–1.1×`), and 1-click spacing optimization.
 - **`5 Masks`**: Interactive 2D raster canvas for dragging 4-corner `Corner Pin` warps and drawing/editing feathered `Polygon Mask` cutouts (`Invert`, `Feather %`, pillar/arch presets).
 - **`6 Show & Walk`**: Show playback timeline + `1.65 m` eye-level `Walkthrough` camera with both path scrubber and `WASD` + `Q/E` + `Esc` keyboard controls, `1.75 m` human scale reference toggle, and `3D Measure` ruler.
@@ -70,4 +71,4 @@ This specification resolves all 12 architectural flaws observed in legacy web pr
 ### 2.6 Atomic `ProjectStore`, Echo-Free `LiveSync` & Full `veldlux-mcp` Parity
 - Every mutation executes as a single undoable command stamped with `revision` and `originClientId`.
 - Bi-directional `Undo`/`Redo` and command sync over WebSocket (`ws://127.0.0.1:4310/ws`) and in-memory test duplex adapters with zero echo loops.
-- 18 deterministic MCP tools covering 3D model loading, 2D floor-plan extrusion, layer classification, wall/floor array synthesis, truss snapping, seam solving, homography/mask editing, photometric heatmap evaluation, 13-point lens view, QC gap auditing, and Tech Rider export.
+- 22 deterministic MCP tools covering 3D model loading, 2D floor-plan extrusion, layer classification, wall/floor array synthesis, truss snapping, seam solving, homography/mask editing, photometric heatmap evaluation, 13-point lens view, QC gap auditing, and Tech Rider export.
