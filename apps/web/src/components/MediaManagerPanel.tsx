@@ -4,6 +4,7 @@ import {
   canDeleteMediaAsset,
   collectAllMediaReferences,
   findMissingMediaGroups,
+  findMissingMediaProjectors,
   toMediaLibraryRef,
   type VeldLuxProject,
 } from '@veldlux/core';
@@ -84,10 +85,14 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
       localDraft: readLocalDraftSafe(localDraftKey),
     });
     return new Set(refs.map((r) => r.assetId));
-  }, [currentProject, undoSnapshots, localDraftKey]);
+  }, [open, currentProject, undoSnapshots, localDraftKey]);
 
   const missingGroups = useMemo(
     () => findMissingMediaGroups(currentProject, new Set(assets.map((a) => a.id))),
+    [currentProject, assets],
+  );
+  const missingProjectors = useMemo(
+    () => findMissingMediaProjectors(currentProject, new Set(assets.map((a) => a.id))),
     [currentProject, assets],
   );
 
@@ -198,10 +203,10 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
               <span>{errorMsg}</span>
             </div>
           )}
-          {missingGroups.length > 0 && (
+          {(missingGroups.length > 0 || missingProjectors.length > 0) && (
             <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
               <p className="font-semibold">
-                Missing Media Asset pada proyek aktif ({missingGroups.length} group):
+                Missing Media Asset pada proyek aktif ({missingGroups.length + missingProjectors.length} item):
               </p>
               <ul className="mt-1 space-y-1">
                 {missingGroups.map((m) => (
@@ -218,6 +223,13 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
                         Reset 1:1 Grid
                       </button>
                     )}
+                  </li>
+                ))}
+                {missingProjectors.map((p) => (
+                  <li key={p.headId} className="flex items-center justify-between gap-2">
+                    <span className="truncate">
+                      Projector {p.headName}: {p.assetId}
+                    </span>
                   </li>
                 ))}
               </ul>

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 let resolveQueue: Array<{
   assetId: string;
   resolve: (val: { objectUrl: string; meta: { id: string; name: string; kind: 'video' | 'image'; mimeType: string; sizeBytes: number; addedAt: number } } | null) => void;
+  reject: (err: unknown) => void;
 }> = [];
 
 const revokedUrls: string[] = [];
@@ -10,8 +11,8 @@ let createdUrlCounter = 0;
 
 mock.module('../src/lib/mediaLibrary', () => ({
   resolveMediaAsset: (assetId: string) =>
-    new Promise((resolve) => {
-      resolveQueue.push({ assetId, resolve });
+    new Promise((resolve, reject) => {
+      resolveQueue.push({ assetId, resolve, reject });
     }),
 }));
 
@@ -188,5 +189,53 @@ describe('videoTexture F-01 resolver & lifecycle', () => {
     });
     await new Promise((r) => setTimeout(r, 10));
     expect(revokedUrls).toContain(staleBlob);
+  });
+
+  test('transient resolveMediaAsset failure can recover via clearMediaLoadError and retry', async () => {
+    const {
+      getOrLoadMediaTexture,
+      clearMediaLoadError,
+      getMediaLoadError,
+      isMediaAssetMissing,
+    } = await import('../src/lib/videoTexture');
+
+    const transientUrl = 'media-library://asset-transient-1';
+    getOrLoadMediaTexture(transientUrl);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(resolveQueue).toHaveLength(1);
+    resolveQueue[0].reject(new Error('IndexedDB temporary lock'));
+    await new Promise((r) => setTimeout(r, 15));
+
+    expect(isMediaAssetMissing(transientUrl)).toBe(false);
+    expect(getMediaLoadError(transientUrl)).toContain('IndexedDB temporary lock');
+
+    // Immediate call within cooldown short-circuits (no extra IndexedDB lookup)
+    getOrLoadMediaTexture(transientUrl);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(resolveQueue).toHaveLength(1);
+
+    // Clearing error (or waiting past cooldown) allows clean retry and recovery
+    clearMediaLoadError(transientUrl);
+    let recovered = false;
+    getOrLoadMediaTexture(transientUrl, () => {
+      recovered = true;
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(resolveQueue).toHaveLength(2);
+    const recoveredBlob = `blob:http://localhost:5175/${++createdUrlCounter}`;
+    resolveQueue[1].resolve({
+      objectUrl: recoveredBlob,
+      meta: {
+        id: 'asset-transient-1',
+        name: 'Recovered.mp4',
+        kind: 'video',
+        mimeType: 'video/mp4',
+        sizeBytes: 4096,
+        addedAt: Date.now(),
+      },
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    expect(recovered).toBe(true);
+    expect(getMediaLoadError(transientUrl)).toBeUndefined();
   });
 });

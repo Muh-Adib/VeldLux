@@ -55,15 +55,15 @@ export function resolveGroupMediaKind(opts: {
   previousKind?: MediaKind;
   mimeType?: string;
 }): MediaKind | undefined {
-  if (opts.mediaMode !== 'custom-media') return opts.previousKind;
+  if (opts.mediaMode !== 'custom-media') return undefined;
   if (opts.explicitKind) return opts.explicitKind;
   if (opts.mimeType) return detectMediaKind(opts.mediaUrl ?? '', opts.mimeType);
   if (opts.mediaUrl && opts.mediaUrl === opts.previousUrl && opts.previousKind) {
     return opts.previousKind;
   }
   if (opts.mediaUrl) {
-    if (isMediaLibraryRef(opts.mediaUrl) && opts.previousKind && !opts.previousUrl) {
-      return opts.previousKind;
+    if (isMediaLibraryRef(opts.mediaUrl)) {
+      return undefined;
     }
     return detectMediaKind(opts.mediaUrl);
   }
@@ -459,6 +459,34 @@ export interface MissingMediaGroupInfo {
   assetId: string;
   mediaUrl: string;
   mediaName?: string;
+}
+
+export interface MissingMediaProjectorInfo {
+  headId: string;
+  headName: string;
+  assetId: string;
+  mediaUrl: string;
+}
+
+export function findMissingMediaProjectors(
+  project: VeldLuxProject,
+  availableAssetIds: ReadonlySet<string>,
+): MissingMediaProjectorInfo[] {
+  const missing: MissingMediaProjectorInfo[] = [];
+  for (const p of project.projectors) {
+    if (!p.customMediaUrl) continue;
+    const assetId = parseMediaLibraryRef(p.customMediaUrl);
+    if (!assetId) continue;
+    if (!availableAssetIds.has(assetId)) {
+      missing.push({
+        headId: p.id,
+        headName: p.name,
+        assetId,
+        mediaUrl: p.customMediaUrl,
+      });
+    }
+  }
+  return missing;
 }
 
 export function findMissingMediaGroups(

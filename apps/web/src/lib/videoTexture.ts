@@ -32,8 +32,14 @@ const PLACEHOLDER_CACHE = new Map<string, THREE.Texture>();
 const IN_FLIGHT_RESOLUTIONS = new Map<string, Promise<void>>();
 const PENDING_CALLBACKS = new Map<string, Set<() => void>>();
 const LOAD_GENERATIONS = new Map<string, number>();
+interface MediaErrorEntry {
+  message: string;
+  at: number;
+}
+
+const MEDIA_ERROR_RETRY_COOLDOWN_MS = 3000;
 const MISSING_MEDIA_ASSETS = new Set<string>();
-const MEDIA_ERRORS = new Map<string, string>();
+const MEDIA_ERRORS = new Map<string, MediaErrorEntry>();
 
 function bumpGeneration(url: string): number {
   const next = (LOAD_GENERATIONS.get(url) ?? 0) + 1;
@@ -123,7 +129,7 @@ function createVideoEntry(
         : `Gagal decode video (${opts?.label ?? logicalUrl})`;
     state.error = msg;
     state.playing = false;
-    MEDIA_ERRORS.set(logicalUrl, msg);
+    MEDIA_ERRORS.set(logicalUrl, { message: msg, at: Date.now() });
     notifyLoadCallbacks(logicalUrl);
   });
 
@@ -138,7 +144,7 @@ function createVideoEntry(
     // NotAllowedError is normal when autoplay is blocked before gesture; keep non-fatal
     if (err instanceof Error && err.name !== 'NotAllowedError') {
       state.error = `Playback error: ${err.message}`;
-      MEDIA_ERRORS.set(logicalUrl, state.error);
+      MEDIA_ERRORS.set(logicalUrl, { message: state.error, at: Date.now() });
     }
   });
 
@@ -174,7 +180,10 @@ function createImageEntry(
     undefined,
     () => {
       if (getGeneration(logicalUrl) !== gen) return;
-      MEDIA_ERRORS.set(logicalUrl, `Gagal memuat gambar (${logicalUrl})`);
+      MEDIA_ERRORS.set(logicalUrl, {
+        message: `Gagal memuat gambar (${logicalUrl})`,
+        at: Date.now(),
+      });
       notifyLoadCallbacks(logicalUrl);
     },
   );
@@ -252,7 +261,12 @@ export function isMediaAssetMissing(url: string): boolean {
 }
 
 export function getMediaLoadError(url: string): string | undefined {
-  return MEDIA_ERRORS.get(url);
+  return MEDIA_ERRORS.get(url)?.message;
+}
+
+export function clearMediaLoadError(url: string): void {
+  MISSING_MEDIA_ASSETS.delete(url);
+  MEDIA_ERRORS.delete(url);
 }
 
 export function getMediaTextureDebugStats(): {
@@ -342,8 +356,16 @@ export function getOrLoadMediaTexture(
     if (cachedImage) return cachedImage.texture;
 
     const placeholder = getOrCreatePlaceholder(url);
-    if (MISSING_MEDIA_ASSETS.has(url) || MEDIA_ERRORS.has(url)) {
+    if (MISSING_MEDIA_ASSETS.has(url)) {
       return placeholder;
+    }
+
+    const recentErr = MEDIA_ERRORS.get(url);
+    if (recentErr && Date.now() - recentErr.at < MEDIA_ERROR_RETRY_COOLDOWN_MS) {
+      return placeholder;
+    }
+    if (recentErr) {
+      MEDIA_ERRORS.delete(url);
     }
 
     if (onLoad) {
@@ -369,12 +391,16 @@ export function getOrLoadMediaTexture(
         }
         if (!resolved) {
           MISSING_MEDIA_ASSETS.add(url);
-          MEDIA_ERRORS.set(url, `Media asset tidak ditemukan di Media Library (${assetId})`);
+          MEDIA_ERRORS.set(url, {
+            message: `Media asset tidak ditemukan di Media Library (${assetId})`,
+            at: Date.now(),
+          });
           notifyLoadCallbacks(url);
           return;
         }
 
         MISSING_MEDIA_ASSETS.delete(url);
+        MEDIA_ERRORS.delete(url);
         const resolvedKind: MediaKind =
           resolved.meta.kind ??
           kindHint ??
@@ -400,7 +426,10 @@ export function getOrLoadMediaTexture(
       })
       .catch((err) => {
         if (getGeneration(url) !== gen) return;
-        MEDIA_ERRORS.set(url, `Gagal membuka Media Library: ${String(err)}`);
+        MEDIA_ERRORS.set(url, {
+          message: `Gagal membuka Media Library: ${String(err)}`,
+          at: Date.now(),
+        });
         notifyLoadCallbacks(url);
       })
       .finally(() => {

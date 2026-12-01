@@ -243,6 +243,7 @@ import {
   collectProjectMediaReferences,
   createProjectFromPreset,
   findMissingMediaGroups,
+  findMissingMediaProjectors,
   isMediaLibraryRef,
   parseMediaLibraryRef,
   ProjectStore,
@@ -299,13 +300,24 @@ describe('Batch 1 Media Persistence & Reference Safety (F-01, F-02, F-03)', () =
       }),
     ).toBe('video');
 
-    // Resetting back to calibration-1to1 clears stale mediaUrl so asset is no longer In Use
+    // Switching to another media-library:// ref without explicitKind must NOT misclassify as 'image'
+    expect(
+      resolveGroupMediaKind({
+        mediaMode: 'custom-media',
+        mediaUrl: 'media-library://asset-vid-2',
+        previousUrl: 'media-library://asset-vid-1',
+        previousKind: 'video',
+      }),
+    ).toBeUndefined();
+
+    // Resetting back to calibration-1to1 clears stale mediaUrl & mediaKind so asset is no longer In Use
     store.dispatch({
       type: 'SET_GROUP_MEDIA',
       groupId,
       mediaMode: 'calibration-1to1',
     });
     expect(store.getState().groups[0].mediaUrl).toBeUndefined();
+    expect(store.getState().groups[0].mediaKind).toBeUndefined();
     expect(collectAllMediaReferences({ currentProject: store.getState() })).toHaveLength(0);
   });
 
@@ -402,5 +414,39 @@ describe('Batch 1 Media Persistence & Reference Safety (F-01, F-02, F-03)', () =
     expect(missing).toHaveLength(1);
     expect(missing[0].assetId).toBe('asset-gone');
     expect(missing[0].groupId).toBe(project.groups[0].id);
+
+    project.projectors.push({
+      id: 'pj-missing-1',
+      name: 'PJ Missing',
+      specId: 'epson-eb-pu1007b-elplu03s',
+      groupId: project.groups[0].id,
+      mountMode: 'wall',
+      position: { x: 0, y: 3, z: 0 },
+      yawDeg: 0,
+      pitchDeg: 0,
+      rollDeg: 0,
+      throwRatio: 0.7,
+      lumens: 7000,
+      resX: 1920,
+      resY: 1200,
+      vShiftPct: 0,
+      hShiftPct: 0,
+      power: true,
+      beamPreview: true,
+      customMediaUrl: 'media-library://asset-pj-gone',
+      locked: false,
+      cornerPin: {
+        enabled: false,
+        nw: { u: 0, v: 1 },
+        ne: { u: 1, v: 1 },
+        se: { u: 1, v: 0 },
+        sw: { u: 0, v: 0 },
+      },
+      masks: [],
+    });
+    const missingPjs = findMissingMediaProjectors(project, available);
+    expect(missingPjs).toHaveLength(1);
+    expect(missingPjs[0].assetId).toBe('asset-pj-gone');
+    expect(missingPjs[0].headId).toBe('pj-missing-1');
   });
 });

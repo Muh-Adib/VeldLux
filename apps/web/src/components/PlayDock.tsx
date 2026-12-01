@@ -28,7 +28,13 @@ import {
 } from '@veldlux/core';
 import { BUILT_IN_MEDIA_LIBRARY } from '../lib/calibrationCanvas';
 import { listMediaAssets, saveMediaAsset, type MediaAssetMeta } from '../lib/mediaLibrary';
-import { getMediaLoadError, isMediaAssetMissing } from '../lib/videoTexture';
+import {
+  getMediaLoadError,
+  getVideoTransport,
+  isMediaAssetMissing,
+  seekVideoUrl,
+  toggleVideoUrl,
+} from '../lib/videoTexture';
 
 interface PlayDockProps {
   project: VeldLuxProject;
@@ -88,6 +94,17 @@ export const PlayDock: React.FC<PlayDockProps> = ({
   const [libraryAssets, setLibraryAssets] = useState<MediaAssetMeta[]>([]);
   const [uploadingGroupId, setUploadingGroupId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [, setTransportTick] = useState(0);
+
+  const hasVideoGroup =
+    project.activeStep === 'input' &&
+    project.groups.some((g) => g.mediaMode === 'custom-media' && g.mediaKind === 'video' && !!g.mediaUrl);
+
+  useEffect(() => {
+    if (!hasVideoGroup) return;
+    const id = window.setInterval(() => setTransportTick((t) => t + 1), 250);
+    return () => window.clearInterval(id);
+  }, [hasVideoGroup]);
 
   useEffect(() => {
     if (project.activeStep !== 'input') return;
@@ -102,7 +119,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [project.activeStep, project.groups]);
+  }, [project.activeStep, project.id]);
 
   const missingGroupIds = new Set(
     findMissingMediaGroups(project, new Set(libraryAssets.map((a) => a.id))).map((m) => m.groupId),
@@ -465,6 +482,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                     <input
                       type="file"
                       accept="video/*,image/*"
+                      aria-label={`Upload media for ${grp.name}`}
                       className="hidden"
                       onChange={async (e) => {
                         const f = e.target.files?.[0];
@@ -514,6 +532,50 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                     </button>
                   )}
                 </div>
+                {grp.mediaMode === 'custom-media' &&
+                  grp.mediaKind === 'video' &&
+                  grp.mediaUrl &&
+                  !isMissing &&
+                  !loadErr &&
+                  (() => {
+                    const vt = getVideoTransport(grp.mediaUrl);
+                    const cur = vt?.currentTime ?? 0;
+                    const dur = vt && Number.isFinite(vt.duration) && vt.duration > 0 ? vt.duration : 0;
+                    const fmt = (s: number) =>
+                      `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+                    return (
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-label={vt?.playing ? `Pause ${grp.name} video` : `Play ${grp.name} video`}
+                          onClick={() => {
+                            toggleVideoUrl(grp.mediaUrl!);
+                            setTransportTick((t) => t + 1);
+                          }}
+                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-slate-800 text-cyan-300 hover:bg-slate-700"
+                        >
+                          {vt?.playing ? <Pause className="h-2.5 w-2.5" /> : <Play className="h-2.5 w-2.5" />}
+                        </button>
+                        <input
+                          type="range"
+                          aria-label={`${grp.name} video seek`}
+                          min={0}
+                          max={dur}
+                          step={0.1}
+                          value={Math.min(cur, dur || 0)}
+                          disabled={dur <= 0}
+                          onChange={(e) => {
+                            seekVideoUrl(grp.mediaUrl!, Number(e.target.value));
+                            setTransportTick((t) => t + 1);
+                          }}
+                          className="min-w-0 flex-1 accent-cyan-400"
+                        />
+                        <span className="shrink-0 font-mono text-[9px] text-slate-400">
+                          {fmt(cur)}/{fmt(dur)}
+                        </span>
+                      </div>
+                    );
+                  })()}
                 {uploadError && (
                   <p className="mt-1 truncate text-[10px] text-rose-400" role="alert">
                     {uploadError}
