@@ -238,4 +238,111 @@ describe('videoTexture F-01 resolver & lifecycle', () => {
     expect(recovered).toBe(true);
     expect(getMediaLoadError(transientUrl)).toBeUndefined();
   });
+
+  test('P2-01: rapid media switching A -> B -> A starts fresh resolution and revokes stale gen-0 blob', async () => {
+    const {
+      getOrLoadMediaTexture,
+      invalidateMediaTexture,
+      getVideoTransport,
+      getMediaTextureDebugStats,
+    } = await import('../src/lib/videoTexture');
+
+    const urlA = 'media-library://asset-rapid-A';
+    let aLoadedCount = 0;
+
+    // 1. Select A (starts gen 0)
+    const ph0 = getOrLoadMediaTexture(urlA, () => {
+      aLoadedCount++;
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(resolveQueue).toHaveLength(1);
+
+    // 2. Switch to B -> A is invalidated before gen 0 settles
+    invalidateMediaTexture(urlA);
+
+    // 3. Switch back to A -> must start a NEW gen-1 resolution immediately
+    const ph1 = getOrLoadMediaTexture(urlA, () => {
+      aLoadedCount++;
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(resolveQueue).toHaveLength(2);
+    expect(getMediaTextureDebugStats().inFlightCount).toBe(1);
+
+    // 4. Stale gen-0 settles first: must be revoked and NOT wipe gen-1 in-flight!
+    const staleBlobA = `blob:http://localhost:5175/${++createdUrlCounter}`;
+    resolveQueue[0].resolve({
+      objectUrl: staleBlobA,
+      meta: {
+        id: 'asset-rapid-A',
+        name: 'A.mp4',
+        kind: 'video',
+        mimeType: 'video/mp4',
+        sizeBytes: 1000,
+        addedAt: Date.now(),
+      },
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(revokedUrls).toContain(staleBlobA);
+    expect(getVideoTransport(urlA)).toBeUndefined();
+    expect(getMediaTextureDebugStats().inFlightCount).toBe(1);
+
+    // 5. Fresh gen-1 settles: must cache and notify callback!
+    const freshBlobA = `blob:http://localhost:5175/${++createdUrlCounter}`;
+    resolveQueue[1].resolve({
+      objectUrl: freshBlobA,
+      meta: {
+        id: 'asset-rapid-A',
+        name: 'A.mp4',
+        kind: 'video',
+        mimeType: 'video/mp4',
+        sizeBytes: 1000,
+        addedAt: Date.now(),
+      },
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(aLoadedCount).toBe(1);
+    expect(getVideoTransport(urlA)).toBeDefined();
+    expect(getOrLoadMediaTexture(urlA)).not.toBe(ph0);
+    expect(getOrLoadMediaTexture(urlA)).not.toBe(ph1);
+  });
+
+  test('P2-02: classifies missing vs transient vs unsupported and supports controlled retryMediaLoad', async () => {
+    const {
+      getOrLoadMediaTexture,
+      getMediaLoadErrorInfo,
+      retryMediaLoad,
+    } = await import('../src/lib/videoTexture');
+
+    const url = 'media-library://asset-retry-ctrl';
+    getOrLoadMediaTexture(url);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(resolveQueue).toHaveLength(1);
+    resolveQueue[0].reject(new Error('Transient IDB error'));
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(getMediaLoadErrorInfo(url)?.kind).toBe('transient');
+
+    let retried = false;
+    retryMediaLoad(url, () => {
+      retried = true;
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(resolveQueue).toHaveLength(2);
+
+    const blobUrl = `blob:http://localhost:5175/${++createdUrlCounter}`;
+    resolveQueue[1].resolve({
+      objectUrl: blobUrl,
+      meta: {
+        id: 'asset-retry-ctrl',
+        name: 'Clip.mp4',
+        kind: 'video',
+        mimeType: 'video/mp4',
+        sizeBytes: 2048,
+        addedAt: Date.now(),
+      },
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(retried).toBe(true);
+    expect(getMediaLoadErrorInfo(url)).toBeUndefined();
+  });
 });

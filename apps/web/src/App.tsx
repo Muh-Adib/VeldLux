@@ -491,6 +491,10 @@ export const App: React.FC = () => {
           onClose={() => setMediaManagerOpen(false)}
           currentProject={project}
           undoSnapshots={store.getHistorySnapshots()}
+          getLatestProjectState={() => ({
+            currentProject: store.getState(),
+            undoSnapshots: store.getHistorySnapshots(),
+          })}
           localDraftKey={LOCAL_DRAFT_KEY}
           groups={project.groups}
           onAssign={(groupId, url, name, kind) =>

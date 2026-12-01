@@ -29,10 +29,14 @@ interface ImageCacheEntry {
 const IMAGE_TEX_CACHE = new Map<string, ImageCacheEntry>();
 const VIDEO_CACHE = new Map<string, VideoCacheEntry>();
 const PLACEHOLDER_CACHE = new Map<string, THREE.Texture>();
-const IN_FLIGHT_RESOLUTIONS = new Map<string, Promise<void>>();
+const IN_FLIGHT_RESOLUTIONS = new Map<string, { gen: number; promise: Promise<void> }>();
 const PENDING_CALLBACKS = new Map<string, Set<() => void>>();
 const LOAD_GENERATIONS = new Map<string, number>();
+
+export type MediaLoadErrorKind = 'missing' | 'transient' | 'unsupported';
+
 interface MediaErrorEntry {
+  kind: MediaLoadErrorKind;
   message: string;
   at: number;
 }
@@ -123,13 +127,17 @@ function createVideoEntry(
   element.addEventListener('error', () => {
     if (getGeneration(logicalUrl) !== gen) return;
     const code = element.error?.code;
-    const msg =
-      code === 4
-        ? `Format atau codec video tidak didukung browser (${opts?.label ?? logicalUrl})`
-        : `Gagal decode video (${opts?.label ?? logicalUrl})`;
+    const isUnsupported = code === 4;
+    const msg = isUnsupported
+      ? `Format atau codec video tidak didukung browser (${opts?.label ?? logicalUrl})`
+      : `Gagal decode video (${opts?.label ?? logicalUrl})`;
     state.error = msg;
     state.playing = false;
-    MEDIA_ERRORS.set(logicalUrl, { message: msg, at: Date.now() });
+    MEDIA_ERRORS.set(logicalUrl, {
+      kind: isUnsupported ? 'unsupported' : 'transient',
+      message: msg,
+      at: Date.now(),
+    });
     notifyLoadCallbacks(logicalUrl);
   });
 
@@ -143,8 +151,13 @@ function createVideoEntry(
     state.playing = false;
     // NotAllowedError is normal when autoplay is blocked before gesture; keep non-fatal
     if (err instanceof Error && err.name !== 'NotAllowedError') {
+      const isUnsupported = err.name === 'NotSupportedError';
       state.error = `Playback error: ${err.message}`;
-      MEDIA_ERRORS.set(logicalUrl, { message: state.error, at: Date.now() });
+      MEDIA_ERRORS.set(logicalUrl, {
+        kind: isUnsupported ? 'unsupported' : 'transient',
+        message: state.error,
+        at: Date.now(),
+      });
     }
   });
 
@@ -181,6 +194,7 @@ function createImageEntry(
     () => {
       if (getGeneration(logicalUrl) !== gen) return;
       MEDIA_ERRORS.set(logicalUrl, {
+        kind: 'transient',
         message: `Gagal memuat gambar (${logicalUrl})`,
         at: Date.now(),
       });
@@ -195,6 +209,10 @@ function createImageEntry(
 
 export function getVideoTransport(url: string): VideoTransportState | undefined {
   return VIDEO_CACHE.get(url)?.state;
+}
+
+export function getVideoElement(url: string): HTMLVideoElement | undefined {
+  return VIDEO_CACHE.get(url)?.element;
 }
 
 export function getAllVideoTransports(): VideoTransportState[] {
@@ -264,9 +282,29 @@ export function getMediaLoadError(url: string): string | undefined {
   return MEDIA_ERRORS.get(url)?.message;
 }
 
+export function getMediaLoadErrorInfo(
+  url: string,
+): { kind: MediaLoadErrorKind; message: string } | undefined {
+  const entry = MEDIA_ERRORS.get(url);
+  if (!entry) return undefined;
+  return { kind: entry.kind, message: entry.message };
+}
+
 export function clearMediaLoadError(url: string): void {
   MISSING_MEDIA_ASSETS.delete(url);
   MEDIA_ERRORS.delete(url);
+}
+
+/**
+ * Controlled user-triggered retry for transient media load/decode failures.
+ * Clears cached error/broken entries once and initiates a fresh load without
+ * forcing a reset to calibration grid.
+ */
+export function retryMediaLoad(url: string, onLoad?: () => void): void {
+  const info = MEDIA_ERRORS.get(url);
+  if (info?.kind === 'unsupported') return;
+  invalidateMediaTexture(url);
+  getOrLoadMediaTexture(url, onLoad);
 }
 
 export function getMediaTextureDebugStats(): {
@@ -288,6 +326,7 @@ export function getMediaTextureDebugStats(): {
 /** Disposes cached texture, video element, and object URL for one logical URL. */
 export function invalidateMediaTexture(url: string): void {
   bumpGeneration(url);
+  IN_FLIGHT_RESOLUTIONS.delete(url);
   PENDING_CALLBACKS.delete(url);
   MISSING_MEDIA_ASSETS.delete(url);
   MEDIA_ERRORS.delete(url);
@@ -377,11 +416,12 @@ export function getOrLoadMediaTexture(
       set.add(onLoad);
     }
 
-    if (IN_FLIGHT_RESOLUTIONS.has(url)) {
+    const gen = getGeneration(url);
+    const inFlight = IN_FLIGHT_RESOLUTIONS.get(url);
+    if (inFlight && inFlight.gen === gen) {
       return placeholder;
     }
 
-    const gen = getGeneration(url);
     const promise = import('./mediaLibrary')
       .then((m) => m.resolveMediaAsset(assetId))
       .then((resolved) => {
@@ -392,6 +432,7 @@ export function getOrLoadMediaTexture(
         if (!resolved) {
           MISSING_MEDIA_ASSETS.add(url);
           MEDIA_ERRORS.set(url, {
+            kind: 'missing',
             message: `Media asset tidak ditemukan di Media Library (${assetId})`,
             at: Date.now(),
           });
@@ -427,16 +468,19 @@ export function getOrLoadMediaTexture(
       .catch((err) => {
         if (getGeneration(url) !== gen) return;
         MEDIA_ERRORS.set(url, {
+          kind: 'transient',
           message: `Gagal membuka Media Library: ${String(err)}`,
           at: Date.now(),
         });
         notifyLoadCallbacks(url);
       })
       .finally(() => {
-        IN_FLIGHT_RESOLUTIONS.delete(url);
+        if (IN_FLIGHT_RESOLUTIONS.get(url)?.gen === gen) {
+          IN_FLIGHT_RESOLUTIONS.delete(url);
+        }
       });
 
-    IN_FLIGHT_RESOLUTIONS.set(url, promise);
+    IN_FLIGHT_RESOLUTIONS.set(url, { gen, promise });
     return placeholder;
   }
 

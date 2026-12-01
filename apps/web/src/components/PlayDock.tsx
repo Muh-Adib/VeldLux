@@ -29,9 +29,10 @@ import {
 import { BUILT_IN_MEDIA_LIBRARY } from '../lib/calibrationCanvas';
 import { listMediaAssets, saveMediaAsset, type MediaAssetMeta } from '../lib/mediaLibrary';
 import {
-  getMediaLoadError,
+  getMediaLoadErrorInfo,
   getVideoTransport,
   isMediaAssetMissing,
+  retryMediaLoad,
   seekVideoUrl,
   toggleVideoUrl,
 } from '../lib/videoTexture';
@@ -354,7 +355,8 @@ export const PlayDock: React.FC<PlayDockProps> = ({
               !!grp.mediaUrl &&
               (isMediaAssetMissing(grp.mediaUrl) ||
                 (libraryAssets.length > 0 && missingGroupIds.has(grp.id)));
-            const loadErr = grp.mediaUrl ? getMediaLoadError(grp.mediaUrl) : undefined;
+            const loadErrInfo = grp.mediaUrl ? getMediaLoadErrorInfo(grp.mediaUrl) : undefined;
+            const loadErr = loadErrInfo?.message;
             const currentLibId = parseMediaLibraryRef(grp.mediaUrl);
             const currentInBuiltIn = BUILT_IN_MEDIA_LIBRARY.some((m) => m.url === grp.mediaUrl);
             const currentInLibrary = libraryAssets.some(
@@ -521,15 +523,34 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                       ? '1:1 Square Grid'
                       : `${grp.mediaName ?? grp.mediaMode}${grp.mediaKind ? ` (${grp.mediaKind})` : ''}`}
                   </span>
-                  {(isMissing || loadErr) && (
-                    <button
-                      type="button"
-                      onClick={() => onSetGroupMedia(grp.id, 'calibration-1to1')}
-                      className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200 ring-1 ring-amber-500/40 hover:bg-amber-500/30"
-                      title={loadErr ?? 'Asset hilang dari Media Library — klik untuk reset ke 1:1 Grid'}
-                    >
-                      {isMissing ? 'Missing · Reset 1:1' : 'Error · Reset 1:1'}
-                    </button>
+                  {(isMissing || loadErrInfo) && (
+                    <div className="flex shrink-0 items-center gap-1">
+                      {!isMissing && loadErrInfo?.kind === 'transient' && grp.mediaUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            retryMediaLoad(grp.mediaUrl!, () => setTransportTick((t) => t + 1));
+                            setTransportTick((t) => t + 1);
+                          }}
+                          className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-cyan-200 ring-1 ring-cyan-500/40 hover:bg-cyan-500/30"
+                          title={loadErr ?? 'Error sementara — klik untuk coba muat ulang'}
+                        >
+                          Retry
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onSetGroupMedia(grp.id, 'calibration-1to1')}
+                        className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200 ring-1 ring-amber-500/40 hover:bg-amber-500/30"
+                        title={loadErr ?? 'Asset hilang dari Media Library — klik untuk reset ke 1:1 Grid'}
+                      >
+                        {isMissing || loadErrInfo?.kind === 'missing'
+                          ? 'Missing · Reset 1:1'
+                          : loadErrInfo?.kind === 'unsupported'
+                            ? 'Codec Unsupported · Reset 1:1'
+                            : 'Error · Reset 1:1'}
+                      </button>
+                    </div>
                   )}
                 </div>
                 {grp.mediaMode === 'custom-media' &&

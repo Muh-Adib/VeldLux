@@ -13,18 +13,23 @@
 - **Commit sebelumnya:** `448a5e7` (solvers, parity spec, questionnaire), `39fcd56` (MeshBVH, 2D extrusion, shader, photometrics, MCP), `5225736` (migrasi awal).
 - **`git status --short`:** `?? "Sample Project Test/"` (berisi `Floor.mp4`, `LOOPING KANAN.mp4`, `LOOPING KIRI.mp4`, `MagicSplash/`, `Sample 2/`). Tidak ada modifikasi kode yang belum ter-commit sebelum audit ini.
 
-### 1.2 Quality Gate (`bun run typecheck && bun run test && bun run build`)
-Seluruh gerbang mutu lulus (`exit code 0`):
+### 1.2 Baseline Quality Gate (`main`: `4477bd1`)
+Seluruh gerbang mutu baseline pada commit `4477bd1` lulus (`exit code 0`):
 - **Typecheck (`tsc --noEmit`):** 0 error pada `packages/core`, `packages/mcp-server`, dan `apps/web`.
 - **Headless Core Tests (`bun test packages/core/test`):** **24 pass, 0 fail**, `4047 expect()` calls across 3 files (`core.test.ts`, `media-assets.test.ts`, `placement.test.ts`) dalam `4.99s`.
 - **Production Build (`vite build`):** sukses (`dist/index.html`, `dist/assets/index-BEvmFUqT.css 38.33 kB`, `dist/assets/index-DGm6OvXB.js 1,568.72 kB`), dengan warning Vite mengenai `mediaLibrary.ts` yang di-import secara dinamis di `videoTexture.ts` sekaligus statis di `MediaManagerPanel.tsx` dan `OutputMappingPreview.tsx`.
 
 ### 1.3 Status Terbaru Batch 1 (`fix/batch1-media-persistence`) & Keterbatasan Verifikasi
-- **Implementasi Batch 1 (`F-01`, `F-02`, `F-03`):**
+- **Implementasi Batch 1 (`F-01`, `F-02`, `F-03`) & Final Correction (`P1-01`..`P2-03`):**
   - `media-library://<assetId>` sebagai identitas logis stabil di `ProjectStore` (`packages/core/src/media.ts`), terpisah dari `blob:` object URL di `apps/web/src/lib/videoTexture.ts`.
-  - Deduplikasi in-flight resolution, ref-counted lifecycle cleanup (`releaseUnusedMediaTextures`), generation guard untuk mencegah stale async loading, cooldown retry (`clearMediaLoadError`) pada error transien, serta kontrol transport video (Play/Pause/Seek) per Screen Group di `PlayDock.tsx` Step 3 (`Input Media`).
-  - Upload terpadu ke IndexedDB `veldlux-media` (`saveMediaAsset`), proteksi hapus lintas proyek aktif, `veldlux-projects` tersimpan, `localDraft`, dan `undoSnapshots`, serta deteksi missing asset untuk Group dan Projector (`findMissingMediaGroups`, `findMissingMediaProjectors`).
-- **Cakupan Automated Test (`bun run test`):** Sekarang menjalankan `packages/core/test` dan `apps/web/test` (unit test `videoTexture.test.ts` + `core.test.ts`, `media-assets.test.ts`, `placement.test.ts`). WebGL shader rendering dan IndexedDB native browser tetap diverifikasi terpisah via browser E2E.
+  - **Shared Transport untuk Shared Asset:** Aset video yang dibagikan oleh beberapa `ScreenGroup` berbagi satu `HTMLVideoElement` & `VideoTexture` di `videoTexture.ts` (tidak ada decoder duplikat maupun playback independen per group untuk aset yang sama).
+  - Deduplikasi in-flight resolution berbasis `{ gen, promise }` agar pergantian cepat (`A → B → A`) tidak menghapus entri in-flight generasi terbaru, ref-counted lifecycle cleanup (`releaseUnusedMediaTextures`), klasifikasi error (`missing` / `transient` / `unsupported`) + retry terkontrol (`retryMediaLoad`), serta preview slice video (`VideoSliceCanvas`) di `OutputMappingPreview.tsx`.
+  - Upload terpadu ke IndexedDB `veldlux-media` (`saveMediaAsset`, penyimpanan lokal persisten dengan batas kuota/eviksi browser, bukan jaminan permanen mutlak), proteksi hapus fail-safe + revision guard (`verifyAndDeleteMediaAsset` di `mediaDeleteGuard.ts` lintas proyek aktif, `veldlux-projects` tersimpan, `localDraft`, dan `undoSnapshots`; transaksi lintas-DB antar-tab tetap dibatasi oleh arsitektur IndexedDB browser), serta deteksi missing asset untuk Group dan Projector (`findMissingMediaGroups`, `findMissingMediaProjectors`).
+- **Cakupan Automated Test Terbaru (`bun run test`):** Menjalankan `packages/core/test` (`core.test.ts`, `media-assets.test.ts`, `placement.test.ts`) dan `apps/web/test` (`videoTexture.test.ts`, `mediaDeleteGuard.test.ts`) secara terpisah dari baseline `24` test `main`. WebGL shader rendering dan IndexedDB native browser diverifikasi terpisah via browser E2E.
+- **Langkah Uji Manual `QuotaExceededError` (Chrome DevTools):**
+  1. Buka VeldLux di Chrome (`http://127.0.0.1:5175`), buka DevTools (`Application` → `Storage`).
+  2. Aktifkan *Simulate custom storage quota* (mis. `5 MB`), lalu upload file video > 5 MB di Media Manager atau Play Dock Step 3.
+  3. Verifikasi toast/error UI menampilkan pesan kuota penuh tanpa crash dan tanpa meninggalkan referensi `media-library://` yatim.
 - **Status Audit 4 Fitur FieldLux Parity (Tidak Diimplementasi Ulang):**
   1. **Placement Tool (`PlacementToolModal`, `solveFloorGrid`, `solveWallSpan`, `solveCircularArray`, `solveMirrorArray`):** `implemented` dan teruji di `placement.test.ts`.
   2. **Exclude Layer (`LayersPanel` + `SET_LAYER_ROLE`):** `implemented` — menyembunyikan layer dari render, shadow atlas, dan bounds (`excluded`).

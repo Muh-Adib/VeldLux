@@ -1,7 +1,19 @@
-import React, { useMemo, useEffect, useState } from 'react';
+import React, { useMemo, useEffect, useRef, useState } from 'react';
 import { MonitorPlay } from 'lucide-react';
-import type { ProjectorHead, ScreenGroup, VeldLuxProject } from '@veldlux/core';
+import {
+  detectMediaKind,
+  type MediaKind,
+  type ProjectorHead,
+  type ScreenGroup,
+  type VeldLuxProject,
+} from '@veldlux/core';
 import { loadMediaObjectUrl } from '../lib/mediaLibrary';
+import {
+  getMediaLoadError,
+  getOrLoadMediaTexture,
+  getVideoElement,
+  isMediaAssetMissing,
+} from '../lib/videoTexture';
 
 /**
  * OutputMappingPreview — per-projector raster preview (Play Dock step 1).
@@ -9,6 +21,10 @@ import { loadMediaObjectUrl } from '../lib/mediaLibrary';
  * Shows exactly what each projector head outputs: its Shared Canvas UV slice
  * of the group's media, proportionally sized by the head's projected surface
  * width so operators see the real on-wall footprint ratio.
+ *
+ * Video groups reuse the single shared HTMLVideoElement from `videoTexture.ts`
+ * (zero duplicate decoders per projector) by blitting each head's UV slice to
+ * a lightweight <canvas>.
  */
 
 interface OutputMappingPreviewProps {
@@ -16,18 +32,92 @@ interface OutputMappingPreviewProps {
   onSelectHead: (id: string) => void;
 }
 
-/** Renders the visible portion of a shared image for one head's UV slice. */
+const VideoSliceCanvas: React.FC<{
+  url: string;
+  slice: { uMin: number; uMax: number; vMin: number; vMax: number };
+  aspect: number;
+  label: string;
+}> = ({ url, slice, aspect, label }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [, setLoadTick] = useState(0);
+  const [hasFrame, setHasFrame] = useState(false);
+
+  useEffect(() => {
+    setHasFrame(false);
+    getOrLoadMediaTexture(url, () => setLoadTick((t) => t + 1), undefined, 'video');
+
+    let rafId = 0;
+    let active = true;
+    const draw = () => {
+      if (!active) return;
+      const vid = getVideoElement(url);
+      const canvas = canvasRef.current;
+      if (vid && canvas && vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const sx = Math.max(0, slice.uMin) * vid.videoWidth;
+          const sw = Math.max(1, (slice.uMax - slice.uMin) * vid.videoWidth);
+          const sy = Math.max(0, (1 - slice.vMax) * vid.videoHeight);
+          const sh = Math.max(1, (slice.vMax - slice.vMin) * vid.videoHeight);
+          ctx.drawImage(vid, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+          setHasFrame((prev) => (prev ? prev : true));
+        }
+      }
+      rafId = window.requestAnimationFrame(draw);
+    };
+    rafId = window.requestAnimationFrame(draw);
+    return () => {
+      active = false;
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [url, slice.uMin, slice.uMax, slice.vMin, slice.vMax]);
+
+  const missing = isMediaAssetMissing(url);
+  const err = getMediaLoadError(url);
+  const canvasW = 240;
+  const canvasH = Math.max(60, Math.round(canvasW / Math.max(0.2, aspect)));
+
+  return (
+    <>
+      <canvas
+        ref={canvasRef}
+        width={canvasW}
+        height={canvasH}
+        aria-label={`${label} video output slice`}
+        className={`h-full w-full object-fill ${hasFrame ? 'block' : 'hidden'}`}
+      />
+      {!hasFrame && (
+        <div className="flex h-full items-center justify-center px-1 text-center text-[10px] text-slate-500">
+          {missing ? 'Missing asset' : err ? 'Video error' : 'loading video…'}
+        </div>
+      )}
+    </>
+  );
+};
+
+/** Renders the visible portion of a shared image or video for one head's UV slice. */
 const SlicePreview: React.FC<{
   url: string;
+  mediaKind?: MediaKind;
   slice: { uMin: number; uMax: number; vMin: number; vMax: number };
   aspect: number; // surface width / height
   label: string;
-}> = ({ url, slice, aspect, label }) => {
+}> = ({ url, mediaKind, slice, aspect, label }) => {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const isLibrary = url.startsWith('media-library://');
+  const isVideo =
+    url !== '__none__' &&
+    (mediaKind === 'video' ||
+      !!getVideoElement(url) ||
+      (!isLibrary && detectMediaKind(url) === 'video'));
 
   useEffect(() => {
+    if (isVideo || url === '__none__') {
+      setObjectUrl(null);
+      setMissing(false);
+      return;
+    }
     let revoked: string | null = null;
     let cancelled = false;
     setMissing(false);
@@ -56,11 +146,11 @@ const SlicePreview: React.FC<{
       cancelled = true;
       if (revoked) URL.revokeObjectURL(revoked);
     };
-  }, [url, isLibrary]);
+  }, [url, isLibrary, isVideo]);
 
   const wPct = (slice.uMax - slice.uMin) * 100;
   const hPct = (slice.vMax - slice.vMin) * 100;
-  const showImage = url && url !== '__none__' ? (!isLibrary || objectUrl) : false;
+  const showImage = !isVideo && url && url !== '__none__' ? (!isLibrary || objectUrl) : false;
 
   return (
     <figure
@@ -71,7 +161,9 @@ const SlicePreview: React.FC<{
         className="relative w-full overflow-hidden bg-slate-950"
         style={{ aspectRatio: `${Math.max(0.1, aspect)}` }}
       >
-        {showImage && (isLibrary ? objectUrl : url) ? (
+        {isVideo ? (
+          <VideoSliceCanvas url={url} slice={slice} aspect={aspect} label={label} />
+        ) : showImage && (isLibrary ? objectUrl : url) ? (
           <img
             src={isLibrary ? (objectUrl ?? undefined) : url}
             alt={`${label} output slice`}
@@ -152,6 +244,7 @@ export const OutputMappingPreview: React.FC<OutputMappingPreviewProps> = ({
                 >
                   <SlicePreview
                     url={hasMedia ? mediaUrl : '__none__'}
+                    mediaKind={grp.mediaKind}
                     slice={
                       pj.slice ?? { uMin: 0, uMax: 1, vMin: 0, vMax: 1 }
                     }
