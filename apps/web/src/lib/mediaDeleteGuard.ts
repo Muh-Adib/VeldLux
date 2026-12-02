@@ -53,6 +53,7 @@ export interface VerifyAndDeleteMediaOptions {
   };
   listSavedProjects: () => Promise<Array<{ id: string; name: string; snapshot: unknown }>>;
   deleteAsset: (assetId: string) => Promise<void>;
+  restoreAsset?: (assetId: string) => Promise<boolean | void>;
   onInvalidated?: (logicalUrl: string) => void;
 }
 
@@ -62,11 +63,13 @@ export interface VerifyAndDeleteMediaResult {
 }
 
 /**
- * Fail-safe, revision-checked media deletion guard.
+ * Fail-safe, revision-checked media deletion guard with recoverable soft-delete fallback.
  * Blocks deletion if any reference source fails to read/parse OR if the active
  * project revision changes (e.g., via MCP LiveSync or UI assign) while verifying.
- * Note: IndexedDB `veldlux-media` and `veldlux-projects` are separate DBs, so
- * cross-tab concurrent writes are not atomically locked by the browser.
+ * If revision changes during the async soft-delete write itself, `restoreAsset`
+ * rolls back the soft-delete automatically.
+ * Note: IndexedDB `veldlux-media` and `veldlux-projects` are separate DBs without
+ * cross-tab atomic locking; permanent deletion / GC is deferred to Batch 2 (F-04).
  */
 export async function verifyAndDeleteMediaAsset(
   opts: VerifyAndDeleteMediaOptions,
@@ -128,6 +131,14 @@ export async function verifyAndDeleteMediaAsset(
   }
 
   await opts.deleteAsset(opts.assetId);
+  if (opts.getProjectState().currentProject.revision !== initialRevision) {
+    await opts.restoreAsset?.(opts.assetId);
+    return {
+      deleted: false,
+      reason:
+        'Proyek berubah saat penghapusan (LiveSync atau edit aktif). Penghapusan dibatalkan dan aset dipulihkan.',
+    };
+  }
   opts.onInvalidated?.(toMediaLibraryRef(opts.assetId));
   return { deleted: true };
 }

@@ -25,6 +25,7 @@ export interface MediaAssetMeta {
   mimeType: string;
   sizeBytes: number;
   addedAt: number;
+  deletedAt?: number;
 }
 
 interface MediaAssetRecord extends MediaAssetMeta {
@@ -93,7 +94,7 @@ export async function saveMediaAsset(file: File): Promise<MediaAssetMeta> {
   return meta;
 }
 
-/** List all assets (metadata only, no blobs). */
+/** List all active (non-soft-deleted) assets (metadata only, no blobs). */
 export async function listMediaAssets(): Promise<MediaAssetMeta[]> {
   const db = await openDb();
   try {
@@ -103,7 +104,7 @@ export async function listMediaAssets(): Promise<MediaAssetMeta[]> {
       req.onsuccess = () => resolve(req.result as MediaAssetRecord[]);
       req.onerror = () => reject(req.error);
     });
-    return recs.map(({ blob: _blob, ...meta }) => meta);
+    return recs.filter((r) => r.deletedAt == null).map(({ blob: _blob, ...meta }) => meta);
   } finally {
     db.close();
   }
@@ -136,7 +137,7 @@ export async function resolveMediaAsset(
   assetId: string,
 ): Promise<{ objectUrl: string; meta: MediaAssetMeta } | null> {
   const rec = await getMediaAssetRecord(assetId);
-  if (!rec?.blob) return null;
+  if (!rec?.blob || rec.deletedAt != null) return null;
   const { blob, ...meta } = rec;
   return {
     objectUrl: URL.createObjectURL(blob),
@@ -146,18 +147,54 @@ export async function resolveMediaAsset(
 
 /** Create an object URL for playback; caller must URL.revokeObjectURL it. */
 export async function loadMediaObjectUrl(assetId: string): Promise<string | null> {
-  const blob = await getMediaBlob(assetId);
-  return blob ? URL.createObjectURL(blob) : null;
+  const rec = await getMediaAssetRecord(assetId);
+  if (!rec?.blob || rec.deletedAt != null) return null;
+  return URL.createObjectURL(rec.blob);
 }
 
-/** Delete an asset by id. */
+/**
+ * Soft-delete an asset by id (sets `deletedAt`, keeping Blob recoverable).
+ * Permanent physical deletion and garbage collection are scheduled for Batch 2 (F-04).
+ */
 export async function deleteMediaAsset(assetId: string): Promise<void> {
   const db = await openDb();
   try {
     const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).delete(assetId);
+    const store = tx.objectStore(STORE);
+    const req = store.get(assetId);
+    const rec = await new Promise<MediaAssetRecord | undefined>((resolve, reject) => {
+      req.onsuccess = () => resolve(req.result as MediaAssetRecord | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    if (rec && rec.deletedAt == null) {
+      store.put({ ...rec, deletedAt: Date.now() });
+    }
     await txDone(tx);
   } finally {
     db.close();
   }
+}
+
+/** Restore a soft-deleted asset so it is active again in Media Library. */
+export async function restoreMediaAsset(assetId: string): Promise<boolean> {
+  const db = await openDb();
+  let restored = false;
+  try {
+    const tx = db.transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    const req = store.get(assetId);
+    const rec = await new Promise<MediaAssetRecord | undefined>((resolve, reject) => {
+      req.onsuccess = () => resolve(req.result as MediaAssetRecord | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    if (rec && rec.deletedAt != null) {
+      const { deletedAt: _deletedAt, ...activeRec } = rec;
+      store.put(activeRec);
+      restored = true;
+    }
+    await txDone(tx);
+  } finally {
+    db.close();
+  }
+  return restored;
 }

@@ -115,4 +115,43 @@ describe('P1-01 & P1-02 fail-safe media deletion guard', () => {
     expect(deletedIds).toEqual(['asset-free']);
     expect(invalidated).toEqual([toMediaLibraryRef('asset-free')]);
   });
+
+  it('rolls back soft-delete via restoreAsset if project revision changes during async delete', async () => {
+    let project = createMagicSplashPreset();
+    const softDeleted: string[] = [];
+    const restored: string[] = [];
+    const invalidated: string[] = [];
+
+    const res = await verifyAndDeleteMediaAsset({
+      assetId: 'asset-race-during-delete',
+      localDraftKey: 'veldlux_draft',
+      storage: { getItem: () => null },
+      getProjectState: () => ({ currentProject: project, undoSnapshots: [] }),
+      listSavedProjects: async () => [],
+      deleteAsset: async (id) => {
+        softDeleted.push(id);
+        // Simulate MCP LiveSync assigning the asset while IndexedDB soft-delete is in flight
+        project = {
+          ...project,
+          revision: project.revision + 1,
+          groups: project.groups.map((g, idx) =>
+            idx === 0
+              ? { ...g, mediaMode: 'custom-media', mediaUrl: toMediaLibraryRef('asset-race-during-delete') }
+              : g,
+          ),
+        };
+      },
+      restoreAsset: async (id) => {
+        restored.push(id);
+        return true;
+      },
+      onInvalidated: (ref) => invalidated.push(ref),
+    });
+
+    expect(res.deleted).toBe(false);
+    expect(res.reason).toContain('dipulihkan');
+    expect(softDeleted).toEqual(['asset-race-during-delete']);
+    expect(restored).toEqual(['asset-race-during-delete']);
+    expect(invalidated).toEqual([]);
+  });
 });

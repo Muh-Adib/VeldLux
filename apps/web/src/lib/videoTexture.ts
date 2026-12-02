@@ -31,6 +31,7 @@ const VIDEO_CACHE = new Map<string, VideoCacheEntry>();
 const PLACEHOLDER_CACHE = new Map<string, THREE.Texture>();
 const IN_FLIGHT_RESOLUTIONS = new Map<string, { gen: number; promise: Promise<void> }>();
 const PENDING_CALLBACKS = new Map<string, Set<() => void>>();
+const MEDIA_CHANGE_LISTENERS = new Set<(url: string) => void>();
 const LOAD_GENERATIONS = new Map<string, number>();
 
 export type MediaLoadErrorKind = 'missing' | 'transient' | 'unsupported';
@@ -55,13 +56,28 @@ function getGeneration(url: string): number {
   return LOAD_GENERATIONS.get(url) ?? 0;
 }
 
+export function subscribeMediaTextureChanges(listener: (url: string) => void): () => void {
+  MEDIA_CHANGE_LISTENERS.add(listener);
+  return () => {
+    MEDIA_CHANGE_LISTENERS.delete(listener);
+  };
+}
+
 function notifyLoadCallbacks(url: string): void {
   const cbs = PENDING_CALLBACKS.get(url);
-  if (!cbs) return;
-  PENDING_CALLBACKS.delete(url);
-  for (const cb of cbs) {
+  if (cbs) {
+    PENDING_CALLBACKS.delete(url);
+    for (const cb of cbs) {
+      try {
+        cb();
+      } catch {
+        /* ignore listener errors */
+      }
+    }
+  }
+  for (const listener of MEDIA_CHANGE_LISTENERS) {
     try {
-      cb();
+      listener(url);
     } catch {
       /* ignore listener errors */
     }

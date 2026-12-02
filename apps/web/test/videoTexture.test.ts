@@ -311,16 +311,25 @@ describe('videoTexture F-01 resolver & lifecycle', () => {
       getOrLoadMediaTexture,
       getMediaLoadErrorInfo,
       retryMediaLoad,
+      subscribeMediaTextureChanges,
     } = await import('../src/lib/videoTexture');
 
     const url = 'media-library://asset-retry-ctrl';
-    getOrLoadMediaTexture(url);
+    // Simulate Viewport3D holding the placeholder and subscribing to texture changes
+    let viewportTexTick = 0;
+    const unsub = subscribeMediaTextureChanges((changedUrl) => {
+      if (changedUrl === url) viewportTexTick++;
+    });
+
+    const placeholder = getOrLoadMediaTexture(url);
     await new Promise((r) => setTimeout(r, 5));
     expect(resolveQueue).toHaveLength(1);
     resolveQueue[0].reject(new Error('Transient IDB error'));
     await new Promise((r) => setTimeout(r, 10));
 
     expect(getMediaLoadErrorInfo(url)?.kind).toBe('transient');
+    expect(getOrLoadMediaTexture(url)).toBe(placeholder);
+    const ticksBeforeRetry = viewportTexTick;
 
     let retried = false;
     retryMediaLoad(url, () => {
@@ -344,5 +353,10 @@ describe('videoTexture F-01 resolver & lifecycle', () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(retried).toBe(true);
     expect(getMediaLoadErrorInfo(url)).toBeUndefined();
+    expect(viewportTexTick).toBeGreaterThan(ticksBeforeRetry);
+    // Viewport3D re-reading the same logicalUrl now gets the real VideoTexture, not placeholder
+    const updatedTex = getOrLoadMediaTexture(url);
+    expect(updatedTex).not.toBe(placeholder);
+    unsub();
   });
 });

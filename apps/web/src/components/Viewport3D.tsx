@@ -25,7 +25,11 @@ import {
   createTechnicalPatternTexture,
 } from '../lib/calibrationCanvas';
 import ProjectionGizmo from './ProjectionGizmo';
-import { getOrLoadMediaTexture, releaseUnusedMediaTextures } from '../lib/videoTexture';
+import {
+  getOrLoadMediaTexture,
+  releaseUnusedMediaTextures,
+  subscribeMediaTextureChanges,
+} from '../lib/videoTexture';
 
 export interface MeasurePoints {
   p1: Vec3 | null;
@@ -108,6 +112,12 @@ function VenueMeshRenderer({
 }) {
   const { gl } = useThree();
   const [texTick, setTexTick] = useState(0);
+
+  useEffect(() => {
+    return subscribeMediaTextureChanges(() => {
+      setTexTick((t) => t + 1);
+    });
+  }, []);
 
   ensureDefaultMagicSplashMesh(project.venue);
   const rawBuffers = getVenueMeshBuffers(project.venue.id) ?? [];
