@@ -3,7 +3,7 @@ name: veldlux-ops
 description: >-
   Operate, automate, inspect, and verify VeldLux Studio 2.0
   (http://127.0.0.1:5175 + veldlux-mcp ws://127.0.0.1:4310/ws), including
-  headless @veldlux/core BVH/optics/photometrics APIs, 21 MCP tools, real
+  headless @veldlux/core BVH/optics/photometrics APIs, 22 MCP tools, real
   3D mesh imports (.fbx/.glb/.obj), 2D CAD floor-plan extrusion (.dxf/.dwg),
   browser verification via agent-browser, and multi-asset Sample Project Test QA.
 ---
@@ -22,10 +22,10 @@ bun run typecheck   # Strict tsc --noEmit across core, mcp-server, and web
 bun run test        # Headless @veldlux/core unit & integration suite (bun test)
 bun run build       # Build core, mcp-server, and production Vite bundle
 bun run dev         # Studio 2.0 Web UI at http://127.0.0.1:5175
-bun run mcp         # 21-tool veldlux-mcp server + LiveSync ws://127.0.0.1:4310/ws
+bun run mcp         # 22-tool veldlux-mcp server + LiveSync ws://127.0.0.1:4310/ws
 ```
 
-- **Headless / CLI / MCP First**: All geometry (`MeshBVH`), 2D extrusion, optics (`Pitch=0, V-Shift=-50%`, `Nadir -90°`), seam blending, 13-point `Lens View`, and photometric `lux`/`nit`/`CR` live in `@veldlux/core` and `veldlux-mcp` (21 tools).
+- **Headless / CLI / MCP First**: All geometry (`MeshBVH`), 2D extrusion, optics (`Pitch=0, V-Shift=-50%`, `Nadir -90°`), seam blending, 13-point `Lens View`, and photometric `lux`/`nit`/`CR` live in `@veldlux/core` and `veldlux-mcp` (22 tools).
 - **Live Browser Verification**: Attach Chrome via `agent-browser --session veldlux2 open http://127.0.0.1:5175/` (verify `0` console/page errors and `MCP` badge green when `bun run mcp` is active).
 
 ## 2. Pre-Flight Checklist (1:1 Physical Scale & Venue Geometry)
