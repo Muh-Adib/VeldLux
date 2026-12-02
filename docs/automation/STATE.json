@@ -1,0 +1,14 @@
+{
+  "schema": "veldlux-automation-state/1",
+  "baseline_sha": "3a5a5b8",
+  "current_card": null,
+  "phase": "idle",
+  "attempt_count": "0",
+  "last_passing_sha": null,
+  "candidate_sha": null,
+  "evidence_paths": [],
+  "blocked": [],
+  "next_action": "awaiting activation gate",
+  "model_route_verified": false,
+  "writer_lock": null
+}
