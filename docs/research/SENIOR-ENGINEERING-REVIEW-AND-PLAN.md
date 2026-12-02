@@ -19,16 +19,18 @@ Seluruh gerbang mutu baseline pada commit `4477bd1` lulus (`exit code 0`):
 - **Headless Core Tests (`bun test packages/core/test`):** **24 pass, 0 fail**, `4047 expect()` calls across 3 files (`core.test.ts`, `media-assets.test.ts`, `placement.test.ts`) dalam `4.99s`.
 - **Production Build (`vite build`):** sukses (`dist/index.html`, `dist/assets/index-BEvmFUqT.css 38.33 kB`, `dist/assets/index-DGm6OvXB.js 1,568.72 kB`), dengan warning Vite mengenai `mediaLibrary.ts` yang di-import secara dinamis di `videoTexture.ts` sekaligus statis di `MediaManagerPanel.tsx` dan `OutputMappingPreview.tsx`.
 
-### 1.3 Status Terbaru Batch 1 (`fix/batch1-media-persistence`) & Keterbatasan Verifikasi
-- **Implementasi Batch 1 (`F-01`, `F-02`, `F-03`) & Final Correction (`P1-01`..`P2-03`):**
+### 1.3 Status Terbaru Batch 1 (Merged ke `main` via `56bad90`) & Backlog Batch 2
+- **Implementasi Batch 1 (`F-01`, `F-02`, `F-03` + Final Acceptance Closure):**
   - `media-library://<assetId>` sebagai identitas logis stabil di `ProjectStore` (`packages/core/src/media.ts`), terpisah dari `blob:` object URL di `apps/web/src/lib/videoTexture.ts`.
   - **Shared Transport untuk Shared Asset:** Aset video yang dibagikan oleh beberapa `ScreenGroup` berbagi satu `HTMLVideoElement` & `VideoTexture` di `videoTexture.ts` (tidak ada decoder duplikat maupun playback independen per group untuk aset yang sama).
   - Deduplikasi in-flight resolution berbasis `{ gen, promise }` agar pergantian cepat (`A → B → A`) tidak menghapus entri in-flight generasi terbaru, ref-counted lifecycle cleanup (`releaseUnusedMediaTextures`), klasifikasi error (`missing` / `transient` / `unsupported`) + retry terkontrol (`retryMediaLoad`), sinkronisasi `Viewport3D` `texTick` via `subscribeMediaTextureChanges` saat Retry berhasil tanpa perlu mengganti media/step/edit proyek, serta preview slice video (`VideoSliceCanvas`) di `OutputMappingPreview.tsx`.
   - Upload terpadu ke IndexedDB `veldlux-media` (`saveMediaAsset`, penyimpanan lokal persisten dengan batas kuota/eviksi browser, bukan jaminan permanen mutlak). Penghapusan aset menggunakan **soft delete yang dapat dipulihkan** (`deletedAt` + `restoreMediaAsset` di `mediaLibrary.ts`), disertai proteksi hapus fail-safe + revision guard pre/post-delete (`verifyAndDeleteMediaAsset` di `mediaDeleteGuard.ts` lintas proyek aktif, `veldlux-projects` tersimpan, `localDraft`, dan `undoSnapshots`). Peringatan missing-asset & tombol `Reset 1:1 Grid` di `MediaManagerPanel.tsx` hanya tampil setelah daftar aset berhasil dimuat (`hasLoadedAssets && !loadingAssets && !libraryLoadError`).
-  - **Pekerjaan Lanjutan Eksplisit (di luar Batch 1):**
-    1. **Permanent Deletion & Garbage Collection:** Dijadwalkan bersama **Batch 2 (`F-04`)** karena transaksi lintas-DB (`veldlux-media` & `veldlux-projects`) antar-tab tidak dikunci atomik oleh browser.
-    2. **Fixture `.webm` Nyata:** Uji E2E video `.webm` di browser saat fixture `.webm` tersedia.
-    3. **Simulasi `QuotaExceededError`:** Uji manual melalui Chrome DevTools (`Application` → `Storage` → *Simulate custom storage quota*).
+  - **Backlog Batch 2 (`F-04` & Pekerjaan Lanjutan Eksplisit):**
+    1. **Version History (`F-04`):** `veldlux-projects` v2 (`versions` store) dan perluasan `collectAllMediaReferences` ke snapshot versi.
+    2. **Trash / Restore UI & Permanent Deletion / GC:** UI pemulihan aset soft-deleted (`deletedAt`) serta penghapusan fisik permanen + garbage collection.
+    3. **Cross-Tab Reference Safety:** Koordinasi/lock lintas-tab untuk operasi hapus/tulis antar `veldlux-media` dan `veldlux-projects`.
+    4. **Quota Handling (`QuotaExceededError`):** Penanganan UI penuh saat kuota IndexedDB terlampaui + uji simulasi Chrome DevTools (`Application` → `Storage` → *Simulate custom storage quota*).
+    5. **Fixture `.webm` Nyata:** Uji E2E video `.webm` di browser saat fixture `.webm` tersedia.
 - **Cakupan Automated Test Terbaru (`bun run test`):** Menjalankan `packages/core/test` (`core.test.ts`, `media-assets.test.ts`, `placement.test.ts`) dan `apps/web/test` (`videoTexture.test.ts`, `mediaDeleteGuard.test.ts`) secara terpisah dari baseline `24` test `main`. WebGL shader rendering dan IndexedDB native browser diverifikasi terpisah via browser E2E.
 - **Langkah Uji Manual `QuotaExceededError` (Chrome DevTools):**
   1. Buka VeldLux di Chrome (`http://127.0.0.1:5175`), buka DevTools (`Application` → `Storage`).

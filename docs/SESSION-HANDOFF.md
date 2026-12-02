@@ -20,13 +20,13 @@
 6. **Browser Persistence (`veldlux-media` & `veldlux-projects` IndexedDB)**:
    - Uploaded video/image blobs persist in IndexedDB (`veldlux-media`) via stable `media-library://<assetId>` references (with `navigator.storage.persist()` best-effort, origin quota limits, and cross-project/draft/undo-history delete protection).
 
-## Batch 1 & Parity Status Separation (`fix/batch1-media-persistence`)
+## Batch 1 & Parity Status Separation (`main`)
 
 | Scope | Implementation | Unit Tests | Browser Verification | Merge Status |
 |---|---|---|---|---|
-| **Batch 1 (`F-01`, `F-02`, `F-03` + Final Acceptance Closure)** | Implemented (`mediaLibrary.ts` recoverable soft delete `deletedAt` + `restoreMediaAsset`, `mediaDeleteGuard.ts` fail-safe + post-delete revision rollback, `videoTexture.ts` `subscribeMediaTextureChanges` + `Viewport3D` `texTick` sync on Retry, `MediaManagerPanel.tsx` `hasLoadedAssets` guard for missing-asset warning, `OutputMappingPreview.tsx` `VideoSliceCanvas`) | Passed (`39 pass, 0 fail` across `packages/core/test` + `apps/web/test`) | Verified on `http://127.0.0.1:5175` (`OutputMappingPreview` image & MP4, `MediaManagerPanel` states/delete guard, direct Step 3 group upload, Media Manager 2-step Assign); explicit follow-ups: real `.webm` E2E, manual Chrome DevTools `QuotaExceededError` simulation, and permanent deletion + GC in Batch 2 (`F-04`) | On `fix/batch1-media-persistence` (GO for merge; not merged to `main`) |
+| **Batch 1 (`F-01`, `F-02`, `F-03` + Final Acceptance Closure)** | Implemented (`mediaLibrary.ts` recoverable soft delete `deletedAt` + `restoreMediaAsset`, `mediaDeleteGuard.ts` fail-safe + post-delete revision rollback, `videoTexture.ts` `subscribeMediaTextureChanges` + `Viewport3D` `texTick` sync on Retry, `MediaManagerPanel.tsx` `hasLoadedAssets` guard for missing-asset warning, `OutputMappingPreview.tsx` `VideoSliceCanvas`) | Passed (`39 pass, 0 fail` across `packages/core/test` + `apps/web/test`) | Verified on `http://127.0.0.1:5175` (`OutputMappingPreview` image & MP4, `MediaManagerPanel` states/delete guard, direct Step 3 group upload, Media Manager 2-step Assign) | **Merged to `main`** (fast-forward `56bad90` from `fix/batch1-media-persistence`) |
 | **Placement Tool (`solveFloorGrid`, `solveWallSpan`, `solveCircularArray`, `solveMirrorArray`)** | Implemented | Passed (`placement.test.ts`) | Needs edge-case/empty-project check | On `main` |
 | **Exclude Layer (`LayersPanel` + `SET_LAYER_ROLE`)** | Implemented | Covered in `core.test.ts` | Verified in Studio UI | On `main` |
 | **PDF Tech Rider (`exportTechRiderHtml`/`Md` + `window.print()`)** | Partial (no A3 2D/XLSX/CSV/MVR yet) | Covered in `core.test.ts` | Partial | On `main` |
 | **Dual Workspace (`Ctrl+1`/`Ctrl+2`)** | Partial (switches `cameraMode` only; editing lock queued in Batch 3 `F-05`) | Not yet | Partial | On `main` |
-| **Version History (`F-04`, Batch 2)** | Not started | — | — | Queued (must extend media reference safety to `versions` snapshots) |
+| **Batch 2 Backlog (`F-04` & Media Follow-ups)** | Not started | — | — | Queued: Version History (`veldlux-projects` v2), `QuotaExceededError` handling, Trash/Restore UI, permanent deletion & GC, cross-tab reference safety, and real `.webm` E2E |
