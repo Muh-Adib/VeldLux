@@ -10,15 +10,20 @@ import {
   deleteProject,
   listProjectVersions,
   listProjects,
+  listSavedProjectSnapshots,
   loadProject,
   loadProjectVersion,
   ProjectStorageError,
   renameProject,
+  restoreProjectVersion,
   saveProject,
   saveProjectAs,
   saveProjectVersion,
+  saveProjectWithVersion,
+  saveSnapshotAs,
 } from '../src/lib/projectLibrary';
 import { validateProjectSnapshot } from '../src/lib/projectValidation';
+import { canDeleteMediaAsset, collectAllMediaReferences } from '@veldlux/core';
 
 const SNAP = (name: string) => ({ name, groups: [], projectors: [] });
 
@@ -126,18 +131,118 @@ describe('version history (veldlux-projects v2)', () => {
 });
 
 describe('saveProjectAs (F-04 Save As)', () => {
-  test('duplicates snapshot under new id with new name', async () => {
+  test('duplicates snapshot under new id with new name and independent snapshot metadata', async () => {
     await saveProject('src', 'Original', SNAP('Original'));
     const copy = await saveProjectAs('src', 'copy-1', 'Copy');
     expect(copy.id).toBe('copy-1');
     expect(copy.name).toBe('Copy');
     const rec = await loadProject('copy-1');
-    expect((rec?.snapshot as { name: string }).name).toBe('Original');
-    expect(await loadProject('src')).not.toBeNull();
+    expect((rec?.snapshot as { id?: string; name: string }).id).toBe('copy-1');
+    expect((rec?.snapshot as { name: string }).name).toBe('Copy');
+    const srcRec = await loadProject('src');
+    expect((srcRec?.snapshot as { name: string }).name).toBe('Original');
+    const copyVersions = await listProjectVersions('copy-1');
+    expect(copyVersions).toHaveLength(1);
+    expect(copyVersions[0].label).toBe('Save As');
+  });
+
+  test('saveSnapshotAs creates independent copy from in-memory snapshot', async () => {
+    const { meta, version } = await saveSnapshotAs('copy-2', 'Salinan Baru', SNAP('Lama'));
+    expect(meta.id).toBe('copy-2');
+    expect(meta.name).toBe('Salinan Baru');
+    expect(version.projectId).toBe('copy-2');
+    const rec = await loadProject('copy-2');
+    expect((rec?.snapshot as { id?: string; name: string }).id).toBe('copy-2');
+    expect((rec?.snapshot as { name: string }).name).toBe('Salinan Baru');
   });
 
   test('fails cleanly on missing source', async () => {
     await expect(saveProjectAs('ghost', 'n', 'n')).rejects.toThrow(ProjectStorageError);
+  });
+});
+
+describe('v1 -> v2 migration, atomic save, restore & version ref protection', () => {
+  test('migrates veldlux-projects v1 to v2 without losing legacy records', async () => {
+    const { indexedDB } = globalThis as unknown as { indexedDB: IDBFactory };
+    const db1 = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('veldlux-projects', 1);
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore('projects', { keyPath: 'id' });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const tx = db1.transaction('projects', 'readwrite');
+    tx.objectStore('projects').put({
+      id: 'v1-proj-1',
+      name: 'Legacy V1',
+      createdAt: 1000,
+      updatedAt: 2000,
+      snapshot: { name: 'Legacy V1', groups: [], projectors: [] },
+    });
+    await new Promise((r) => (tx.oncomplete = r));
+    db1.close();
+
+    // Opening via projectLibrary upgrades to v2 in-place
+    const list = await listProjects();
+    expect(list).toHaveLength(1);
+    expect(list[0].id).toBe('v1-proj-1');
+    expect(list[0].name).toBe('Legacy V1');
+    const loaded = await loadProject('v1-proj-1');
+    expect((loaded?.snapshot as { name: string }).name).toBe('Legacy V1');
+    expect(await listProjectVersions('v1-proj-1')).toHaveLength(0);
+  });
+
+  test('saveProjectWithVersion + restoreProjectVersion preserves full history', async () => {
+    const s1 = { ...SNAP('Show'), groups: [{ id: 'g1', name: 'Wall', orientation: 'custom', mediaMode: 'calibration-1to1', projectorIds: [] }], projectors: [] };
+    const s2 = { ...SNAP('Show'), groups: [{ id: 'g1', name: 'Wall', orientation: 'custom', mediaMode: 'custom-media', mediaUrl: 'media-library://asset-v2', projectorIds: [] }], projectors: [] };
+
+    const r1 = await saveProjectWithVersion('p-hist', 'Show', s1, 'v1', 'Initial');
+    await new Promise((r) => setTimeout(r, 5));
+    await saveProjectWithVersion('p-hist', 'Show', s2, 'v2', 'Added media');
+
+    const restored = await restoreProjectVersion('p-hist', r1.version.id);
+    expect((restored.project.snapshot as { groups: Array<{ mediaMode: string }> }).groups[0].mediaMode).toBe(
+      'calibration-1to1',
+    );
+    expect(restored.restoredVersion.label).toContain('Restore:');
+
+    // History now has 3 immutable entries (v1, v2, Restore: v1)
+    const versions = await listProjectVersions('p-hist');
+    expect(versions).toHaveLength(3);
+  });
+
+  test('listSavedProjectSnapshots protects media in older versions, venue.modelUrl, and floorPlan.imageUrl', async () => {
+    const sWithModel = {
+      name: 'VenueProj',
+      groups: [
+        {
+          id: 'g1',
+          name: 'Wall',
+          orientation: 'custom',
+          mediaMode: 'custom-media',
+          mediaUrl: 'media-library://asset-old-version',
+          projectorIds: [],
+        },
+      ],
+      projectors: [],
+      venue: {
+        name: 'Hall A',
+        modelUrl: 'media-library://asset-venue-fbx',
+        floorPlan: { imageUrl: 'media-library://asset-floorplan' },
+      },
+    };
+    const sNew = SNAP('VenueProj');
+    await saveProjectWithVersion('p-ref', 'VenueProj', sWithModel, 'v1');
+    await saveProjectWithVersion('p-ref', 'VenueProj', sNew, 'v2');
+
+    const savedSnapshots = await listSavedProjectSnapshots();
+    const refs = collectAllMediaReferences({ savedProjects: savedSnapshots });
+
+    expect(canDeleteMediaAsset('asset-old-version', refs).allowed).toBe(false);
+    expect(canDeleteMediaAsset('asset-venue-fbx', refs).allowed).toBe(false);
+    expect(canDeleteMediaAsset('asset-floorplan', refs).allowed).toBe(false);
+    expect(canDeleteMediaAsset('asset-unused', refs).allowed).toBe(true);
   });
 });
 

@@ -3,6 +3,7 @@ import {
   Box,
   Camera,
   CheckCircle2,
+  CopyPlus,
   Download,
   FileUp,
   Film,
@@ -47,6 +48,10 @@ interface TopBarProps {
   onOpenMediaManager: () => void;
   onOpenProjects: () => void;
   onSaveToProjects: () => void;
+  onSaveAs: () => void;
+  saveStatus: 'unsaved' | 'saving' | 'saved' | 'error';
+  lastSavedAt: number | null;
+  saveError?: string | null;
   onImport3DModel: (file: File) => void;
   onImportFlx: (file: File) => void;
   onSaveLocal: () => void;
@@ -83,6 +88,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenMediaManager,
   onOpenProjects,
   onSaveToProjects,
+  onSaveAs,
+  saveStatus,
+  lastSavedAt,
+  saveError,
   onOpenPlacementTool,
   onOpenQcModal,
   onImport3DModel,
@@ -118,7 +127,26 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="flex items-center gap-1.5 rounded border border-slate-700 bg-[#090d14] px-2 py-1 text-xs font-medium text-slate-200 hover:border-cyan-600 hover:text-white"
           title="Open Projects — switch, manage, or start a project"
         >
-          <span className="max-w-[185px] truncate">{project.name}</span>
+          <span className="max-w-[165px] truncate">{project.name}</span>
+          {saveStatus === 'unsaved' && (
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" title="Belum disimpan" />
+          )}
+          {saveStatus === 'saving' && (
+            <span className="text-[9px] text-cyan-400">Menyimpan…</span>
+          )}
+          {saveStatus === 'saved' && lastSavedAt && (
+            <span
+              className="text-[9px] text-emerald-400"
+              title={`Tersimpan ${new Date(lastSavedAt).toLocaleTimeString('id-ID')}`}
+            >
+              ✓
+            </span>
+          )}
+          {saveStatus === 'error' && (
+            <span className="text-[9px] text-rose-400" title={saveError ?? 'Gagal menyimpan'}>
+              !
+            </span>
+          )}
           <span className="text-[9px] text-slate-500">▼</span>
         </button>
 
@@ -156,10 +184,19 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={onSaveToProjects}
             aria-label="Save project to library"
-            title="Save to Projects library"
+            title="Save project & version (Ctrl+S)"
             className="rounded p-1.5 text-slate-300 hover:bg-slate-800"
           >
             <HardDriveDownload className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onSaveAs}
+            aria-label="Save project as copy"
+            title="Save As new project (Ctrl+Shift+S)"
+            className="rounded p-1.5 text-slate-300 hover:bg-slate-800"
+          >
+            <CopyPlus className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"

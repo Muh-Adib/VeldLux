@@ -363,7 +363,7 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
                     onClick={() => {
                       if (mutatingRef.current) return;
                       const a = assets.find((x) => x.id === assigning);
-                      if (a) onAssign(g.id, toMediaLibraryRef(a.id), a.name, a.kind);
+                      if (a && a.kind !== 'model') onAssign(g.id, toMediaLibraryRef(a.id), a.name, a.kind);
                       setAssigning(null);
                     }}
                   >

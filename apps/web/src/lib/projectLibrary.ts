@@ -38,6 +38,7 @@ export interface ProjectVersionRecord {
   id: string;
   projectId: string;
   label: string;
+  summary?: string;
   savedAt: number;
   snapshot: unknown;
 }
@@ -149,19 +150,34 @@ export async function listProjects(): Promise<ProjectRecordMeta[]> {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-/** List all saved project snapshots (for reference safety checks). */
+/** List all saved project snapshots + version snapshots (for reference safety checks). */
 export async function listSavedProjectSnapshots(): Promise<
   Array<{ id: string; name: string; snapshot: unknown }>
 > {
   const db = await openDb();
   try {
-    const tx = db.transaction(STORE, 'readonly');
-    const req = tx.objectStore(STORE).getAll();
-    const recs = await new Promise<ProjectRecord[]>((resolve, reject) => {
-      req.onsuccess = () => resolve((req.result as ProjectRecord[]) ?? []);
-      req.onerror = () => reject(req.error);
-    });
-    return recs.map((r) => ({ id: r.id, name: r.name, snapshot: r.snapshot }));
+    const tx = db.transaction([STORE, VERSIONS], 'readonly');
+    const projectsReq = tx.objectStore(STORE).getAll();
+    const versionsReq = tx.objectStore(VERSIONS).getAll();
+    const [projects, versions] = await Promise.all([
+      new Promise<ProjectRecord[]>((resolve, reject) => {
+        projectsReq.onsuccess = () => resolve((projectsReq.result as ProjectRecord[]) ?? []);
+        projectsReq.onerror = () => reject(projectsReq.error);
+      }),
+      new Promise<ProjectVersionRecord[]>((resolve, reject) => {
+        versionsReq.onsuccess = () => resolve((versionsReq.result as ProjectVersionRecord[]) ?? []);
+        versionsReq.onerror = () => reject(versionsReq.error);
+      }),
+    ]);
+    const nameById = new Map(projects.map((p) => [p.id, p.name]));
+    return [
+      ...projects.map((r) => ({ id: r.id, name: r.name, snapshot: r.snapshot })),
+      ...versions.map((v) => ({
+        id: `${v.projectId}@${v.id}`,
+        name: `${nameById.get(v.projectId) ?? v.projectId} (versi: ${v.label})`,
+        snapshot: v.snapshot,
+      })),
+    ];
   } finally {
     db.close();
   }
@@ -191,6 +207,10 @@ export async function loadProject(id: string): Promise<ProjectRecord | null> {
 
 /** Rename a saved project and sync the name inside its snapshot payload. */
 export async function renameProject(id: string, name: string): Promise<void> {
+  const trimmed = name.trim();
+  if (!trimmed) {
+    throw new ProjectStorageError('renameProject: name must not be blank', 'invalid');
+  }
   const db = await openDb();
   const tx = db.transaction(STORE, 'readwrite');
   const store = tx.objectStore(STORE);
@@ -202,11 +222,11 @@ export async function renameProject(id: string, name: string): Promise<void> {
     const inner = existing.snapshot as Record<string, unknown> | null;
     store.put({
       ...existing,
-      name,
+      name: trimmed,
       updatedAt: Date.now(),
       // F-04 fix: keep snapshot.name in sync with the record name.
       snapshot:
-        inner && typeof inner === 'object' ? { ...inner, name } : inner,
+        inner && typeof inner === 'object' ? { ...inner, name: trimmed } : inner,
     });
   }
   try {
@@ -256,6 +276,7 @@ export async function saveProjectVersion(
   projectId: string,
   label: string,
   snapshot: unknown,
+  summary?: string,
 ): Promise<ProjectVersionRecord> {
   const validation = validateProjectSnapshot(snapshot);
   if (!validation.ok) {
@@ -270,6 +291,7 @@ export async function saveProjectVersion(
     id: `${projectId}:${Date.now()}:${versionCounter++}`,
     projectId,
     label,
+    summary,
     savedAt: Date.now(),
     snapshot,
   };
@@ -282,6 +304,147 @@ export async function saveProjectVersion(
   }
   db.close();
   return rec;
+}
+
+/**
+ * Atomically save the project record AND append a version snapshot in a single
+ * readwrite transaction (`[STORE, VERSIONS]`). If either write fails or aborts,
+ * both roll back together.
+ */
+export async function saveProjectWithVersion(
+  id: string,
+  name: string,
+  snapshot: unknown,
+  label: string,
+  summary?: string,
+): Promise<{ meta: ProjectRecordMeta; version: ProjectVersionRecord }> {
+  const validation = validateProjectSnapshot(snapshot);
+  if (!validation.ok) {
+    throw new ProjectStorageError(
+      `saveProjectWithVersion rejected invalid snapshot: ${validation.reason}`,
+      'invalid',
+    );
+  }
+  const db = await openDb();
+  const tx = db.transaction([STORE, VERSIONS], 'readwrite');
+  const store = tx.objectStore(STORE);
+  const versions = tx.objectStore(VERSIONS);
+  const existing = await new Promise<ProjectRecord | undefined>((resolve) => {
+    const r = store.get(id);
+    r.onsuccess = () => resolve(r.result as ProjectRecord | undefined);
+  });
+  const now = Date.now();
+  const rec: ProjectRecord = {
+    id,
+    name,
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
+    snapshot,
+  };
+  const version: ProjectVersionRecord = {
+    id: `${id}:${now}:${versionCounter++}`,
+    projectId: id,
+    label,
+    summary,
+    savedAt: now,
+    snapshot,
+  };
+  store.put(rec);
+  versions.put(version);
+  try {
+    await txDone(tx);
+  } catch (err) {
+    db.close();
+    throw toStorageError(err, 'saveProjectWithVersion');
+  }
+  db.close();
+  const { snapshot: _s, ...meta } = rec;
+  return { meta, version };
+}
+
+/**
+ * Restore a historical version by creating a NEW version entry (never
+ * overwriting history) and updating the active project record atomically.
+ */
+export async function restoreProjectVersion(
+  projectId: string,
+  versionId: string,
+): Promise<{ project: ProjectRecord; restoredVersion: ProjectVersionRecord }> {
+  const db = await openDb();
+  const tx = db.transaction([STORE, VERSIONS], 'readwrite');
+  const store = tx.objectStore(STORE);
+  const versions = tx.objectStore(VERSIONS);
+
+  const [existingProject, targetVersion] = await Promise.all([
+    new Promise<ProjectRecord | undefined>((resolve, reject) => {
+      const r = store.get(projectId);
+      r.onsuccess = () => resolve(r.result as ProjectRecord | undefined);
+      r.onerror = () => reject(r.error);
+    }),
+    new Promise<ProjectVersionRecord | undefined>((resolve, reject) => {
+      const r = versions.get(versionId);
+      r.onsuccess = () => resolve(r.result as ProjectVersionRecord | undefined);
+      r.onerror = () => reject(r.error);
+    }),
+  ]);
+
+  if (!targetVersion || targetVersion.projectId !== projectId) {
+    tx.abort();
+    db.close();
+    throw new ProjectStorageError(
+      `restoreProjectVersion: version ${versionId} not found for project ${projectId}`,
+      'invalid',
+    );
+  }
+
+  const validation = validateProjectSnapshot(targetVersion.snapshot);
+  if (!validation.ok) {
+    tx.abort();
+    db.close();
+    throw new ProjectStorageError(
+      `restoreProjectVersion rejected corrupt version snapshot: ${validation.reason}`,
+      'invalid',
+    );
+  }
+
+  const now = Date.now();
+  const snapObj = targetVersion.snapshot as Record<string, unknown>;
+  const projectName =
+    existingProject?.name ??
+    (typeof snapObj.name === 'string' && snapObj.name.trim()
+      ? snapObj.name.trim()
+      : fallbackProjectName(snapObj, projectId));
+  const restoredSnap = {
+    ...snapObj,
+    id: projectId,
+    name: projectName,
+  };
+  const updatedProject: ProjectRecord = {
+    id: projectId,
+    name: projectName,
+    createdAt: existingProject?.createdAt ?? now,
+    updatedAt: now,
+    snapshot: restoredSnap,
+  };
+  const newVersion: ProjectVersionRecord = {
+    id: `${projectId}:${now}:${versionCounter++}`,
+    projectId,
+    label: `Restore: ${targetVersion.label}`,
+    summary: `Dipulihkan dari versi "${targetVersion.label}"`,
+    savedAt: now,
+    snapshot: restoredSnap,
+  };
+
+  store.put(updatedProject);
+  versions.put(newVersion);
+  try {
+    await txDone(tx);
+  } catch (err) {
+    db.close();
+    throw toStorageError(err, 'restoreProjectVersion');
+  }
+  db.close();
+  return { project: updatedProject, restoredVersion: newVersion };
 }
 
 /** List versions of a project, newest first (snapshot stripped). */
@@ -327,9 +490,39 @@ export async function loadProjectVersion(
 }
 
 /**
+ * Save a snapshot as a brand-new independent project ("Save As…").
+ * Updates `snapshot.id` and `snapshot.name` so the copy is self-consistent
+ * and never mutates the source project.
+ */
+export async function saveSnapshotAs(
+  newId: string,
+  newName: string,
+  snapshot: unknown,
+  label = 'Save As',
+): Promise<{ meta: ProjectRecordMeta; version: ProjectVersionRecord }> {
+  const trimmed = newName.trim();
+  if (!trimmed) {
+    throw new ProjectStorageError('saveSnapshotAs: name must not be blank', 'invalid');
+  }
+  const validation = validateProjectSnapshot(snapshot);
+  if (!validation.ok) {
+    throw new ProjectStorageError(
+      `saveSnapshotAs rejected invalid snapshot: ${validation.reason}`,
+      'invalid',
+    );
+  }
+  const cloned = {
+    ...(snapshot as Record<string, unknown>),
+    id: newId,
+    name: trimmed,
+  };
+  return saveProjectWithVersion(newId, trimmed, cloned, label, `Salinan proyek "${trimmed}"`);
+}
+
+/**
  * Duplicate a saved project under a new id ("Save As…"). Copies the source
- * snapshot, gives the copy the provided name, and records it as a fresh
- * project (new createdAt).
+ * snapshot, gives the copy the provided id/name, and records it as a fresh
+ * project (new createdAt) with an initial version.
  */
 export async function saveProjectAs(
   sourceId: string,
@@ -340,5 +533,6 @@ export async function saveProjectAs(
   if (!source) {
     throw new ProjectStorageError(`saveProjectAs: source ${sourceId} not found`, 'invalid');
   }
-  return saveProject(newId, newName, source.snapshot);
+  const { meta } = await saveSnapshotAs(newId, newName, source.snapshot);
+  return meta;
 }

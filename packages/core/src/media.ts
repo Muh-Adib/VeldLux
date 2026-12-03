@@ -371,6 +371,18 @@ export function collectProjectMediaReferences(
     }
   }
 
+  if (project.venue && typeof project.venue === 'object') {
+    const venue = project.venue as { name?: string; modelUrl?: string; floorPlan?: { imageUrl?: string } };
+    const modelAssetId = parseMediaLibraryRef(venue.modelUrl);
+    if (modelAssetId) {
+      pushRef(modelAssetId, `Venue 3D Model "${venue.name ?? 'venue'}"`);
+    }
+    const floorPlanAssetId = parseMediaLibraryRef(venue.floorPlan?.imageUrl);
+    if (floorPlanAssetId) {
+      pushRef(floorPlanAssetId, `Venue Floor Plan "${venue.name ?? 'venue'}"`);
+    }
+  }
+
   return refs;
 }
 

@@ -36,6 +36,15 @@ export function validateProjectSnapshot(snapshot: unknown): SnapshotValidationRe
   if (s.name.trim().length === 0) {
     return { ok: false, reason: 'snapshot.name must not be blank' };
   }
+  if (s.groups !== undefined && !Array.isArray(s.groups)) {
+    return { ok: false, reason: 'snapshot.groups must be an array' };
+  }
+  if (s.projectors !== undefined && !Array.isArray(s.projectors)) {
+    return { ok: false, reason: 'snapshot.projectors must be an array' };
+  }
+  if (s.venue !== undefined && (s.venue === null || typeof s.venue !== 'object' || Array.isArray(s.venue))) {
+    return { ok: false, reason: 'snapshot.venue must be an object' };
+  }
   return { ok: true };
 }
 

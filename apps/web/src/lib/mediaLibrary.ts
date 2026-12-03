@@ -21,7 +21,7 @@ const STORE = 'assets';
 export interface MediaAssetMeta {
   id: string;
   name: string;
-  kind: 'video' | 'image';
+  kind: 'video' | 'image' | 'model';
   mimeType: string;
   sizeBytes: number;
   addedAt: number;
@@ -64,10 +64,12 @@ async function requestPersistentStorage(): Promise<void> {
   }
 }
 
-function detectKind(mimeType: string, name: string): 'video' | 'image' {
+function detectKind(mimeType: string, name: string): 'video' | 'image' | 'model' {
   if (mimeType.startsWith('video/')) return 'video';
   const ext = name.split('.').pop()?.toLowerCase() ?? '';
-  return ['mp4', 'webm', 'mov', 'm4v', 'avi'].includes(ext) ? 'video' : 'image';
+  if (['mp4', 'webm', 'mov', 'm4v', 'avi'].includes(ext)) return 'video';
+  if (['fbx', 'glb', 'gltf', 'obj'].includes(ext)) return 'model';
+  return 'image';
 }
 
 /** Store a user-uploaded file. Returns the asset metadata (without blob). */

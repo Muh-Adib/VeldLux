@@ -7,6 +7,7 @@ import {
   loadVenueFrom3DAsset,
   ProjectStore,
   registerVenueMeshBuffers,
+  toMediaLibraryRef,
   type FixtureKind,
   type CameraMode,
   type FloorPlanSpec,
@@ -31,7 +32,17 @@ import {
 import { TopBar } from './components/TopBar';
 import { MediaManagerPanel } from './components/MediaManagerPanel';
 import { ProjectsModal } from './components/ProjectsModal';
-import { saveProject } from './lib/projectLibrary';
+import {
+  loadProject,
+  saveProjectWithVersion,
+  saveSnapshotAs,
+} from './lib/projectLibrary';
+import { validateProjectSnapshot } from './lib/projectValidation';
+import { saveMediaAsset } from './lib/mediaLibrary';
+import {
+  rehydrateProjectAssets,
+  type MissingProjectAsset,
+} from './lib/projectRehydration';
 import { Viewport3D, type MeasurePoints } from './components/Viewport3D';
 import { connectLiveSync, type LiveSyncClient } from './lib/liveSync';
 
@@ -59,6 +70,13 @@ export const App: React.FC = () => {
   const [qcModalOpen, setQcModalOpen] = useState(false);
   const [mediaManagerOpen, setMediaManagerOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
+  const [saveAsOpen, setSaveAsOpen] = useState(false);
+  const [saveAsName, setSaveAsName] = useState('');
+  const [saveStatus, setSaveStatus] = useState<'unsaved' | 'saving' | 'saved' | 'error'>('saved');
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [missingAssets, setMissingAssets] = useState<MissingProjectAsset[]>([]);
+  const savedRevisionRef = useRef<number>(store.getState().revision);
   const [dockExpanded, setDockExpanded] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [walkthroughProgress, setWalkthroughProgress] = useState(0.28);
@@ -148,7 +166,80 @@ export const App: React.FC = () => {
     }
   }, [project.venue.id, project.venue.layers.length, store]);
 
-  // Global Studio Keyboard Shortcuts (`Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+S`, `Shift+\``, `Esc`)
+  // Track unsaved changes whenever project.revision diverges from savedRevisionRef
+  useEffect(() => {
+    if (project.revision !== savedRevisionRef.current) {
+      setSaveStatus((cur) => (cur === 'saving' ? cur : 'unsaved'));
+    }
+  }, [project.revision]);
+
+  // Warn before closing tab if there are unsaved changes
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (saveStatus === 'unsaved') {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [saveStatus]);
+
+  const handleSaveProject = useCallback(async () => {
+    const cur = store.getState();
+    setSaveStatus('saving');
+    setSaveError(null);
+    try {
+      const label = `Rev ${cur.revision}`;
+      const summary = `${cur.projectors.length} proyektor · ${cur.groups.length} grup`;
+      await saveProjectWithVersion(cur.id, cur.name, cur, label, summary);
+      try {
+        localStorage.setItem(LOCAL_DRAFT_KEY, JSON.stringify(cur));
+      } catch {
+        // localStorage quota is secondary to IndexedDB
+      }
+      savedRevisionRef.current = cur.revision;
+      setSaveStatus('saved');
+      setLastSavedAt(Date.now());
+      flashNotice(`Saved "${cur.name}" (${label})`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setSaveStatus('error');
+      setSaveError(msg);
+      flashNotice(`Gagal menyimpan proyek: ${msg}`);
+    }
+  }, [store, flashNotice]);
+
+  const openSaveAsDialog = useCallback(() => {
+    const cur = store.getState();
+    setSaveAsName(`${cur.name} Copy`);
+    setSaveAsOpen(true);
+  }, [store]);
+
+  const handleOpenValidatedSnapshot = useCallback(
+    async (rawSnapshot: unknown, noticePrefix = 'Project opened') => {
+      const check = validateProjectSnapshot(rawSnapshot);
+      if (!check.ok) {
+        flashNotice(`Snapshot tidak valid (${check.reason}). Proyek aktif tidak diubah.`);
+        return;
+      }
+      const { project: rehydrated, missingAssets: missing } = await rehydrateProjectAssets(
+        rawSnapshot as VeldLuxProject,
+      );
+      dispatch({ type: 'REPLACE_PROJECT', project: rehydrated });
+      savedRevisionRef.current = rehydrated.revision;
+      setSaveStatus('saved');
+      setMissingAssets(missing);
+      if (missing.length > 0) {
+        flashNotice(`${noticePrefix} — ${missing.length} aset lokal hilang, silakan Relink.`);
+      } else {
+        flashNotice(noticePrefix);
+      }
+    },
+    [dispatch, flashNotice],
+  );
+
+  // Global Studio Keyboard Shortcuts (`Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+S`, `Ctrl+Shift+S`, `Shift+\``, `Esc`)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -160,8 +251,11 @@ export const App: React.FC = () => {
         else handleUndo();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        localStorage.setItem(LOCAL_DRAFT_KEY, JSON.stringify(store.getState()));
-        flashNotice('Saved project snapshot locally');
+        if (e.shiftKey) {
+          openSaveAsDialog();
+        } else {
+          void handleSaveProject();
+        }
       } else if (e.shiftKey && e.code === 'Backquote') {
         e.preventDefault();
         setDockExpanded((v) => !v);
@@ -187,7 +281,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleUndo, handleRedo, measureMode, dispatch, store, flashNotice]);
+  }, [handleUndo, handleRedo, handleSaveProject, openSaveAsDialog, measureMode, dispatch, store, flashNotice]);
 
 
   const qc = useMemo(() => store.runQcAudit(), [project, store]);
@@ -205,7 +299,14 @@ export const App: React.FC = () => {
   const handleImport3DModel = async (file: File) => {
     try {
       const buf = await file.arrayBuffer();
-      const venue = await loadVenueFrom3DAsset(buf, file.name);
+      let modelUrl: string | undefined;
+      try {
+        const meta = await saveMediaAsset(file);
+        modelUrl = toMediaLibraryRef(meta.id);
+      } catch {
+        // Fallback to RAM-only if media DB is unavailable
+      }
+      const venue = await loadVenueFrom3DAsset(buf, file.name, { modelUrl });
       dispatch({ type: 'SET_VENUE', venue });
       flashNotice(`Loaded 3D Venue "${file.name}" (scale ${venue.scaleFactor}×)`);
     } catch (err) {
@@ -310,21 +411,26 @@ export const App: React.FC = () => {
           flashNotice('Saved project snapshot locally');
         }}
         onOpenProjects={() => setProjectsOpen(true)}
-        onSaveToProjects={async () => {
+        onSaveToProjects={() => void handleSaveProject()}
+        onSaveAs={openSaveAsDialog}
+        saveStatus={saveStatus}
+        lastSavedAt={lastSavedAt}
+        saveError={saveError}
+        onRevertLocal={async () => {
           try {
-            await saveProject(project.id, project.name, project);
-            flashNotice(`Saved "${project.name}" to Projects`);
+            const fromDb = await loadProject(project.id);
+            if (fromDb) {
+              await handleOpenValidatedSnapshot(fromDb.snapshot, `Reverted "${project.name}" to saved`);
+              return;
+            }
+            const saved = localStorage.getItem(LOCAL_DRAFT_KEY);
+            if (saved) {
+              await handleOpenValidatedSnapshot(JSON.parse(saved), 'Reverted to local snapshot');
+            } else {
+              flashNotice('Belum ada snapshot tersimpan untuk proyek ini');
+            }
           } catch (err) {
-            flashNotice(`Failed to save project: ${String(err)}`);
-          }
-        }}
-        onRevertLocal={() => {
-          const saved = localStorage.getItem(LOCAL_DRAFT_KEY);
-          if (saved) {
-            dispatch({ type: 'REPLACE_PROJECT', project: JSON.parse(saved) as VeldLuxProject });
-            flashNotice('Reverted to saved snapshot');
-          } else {
-            flashNotice('No saved snapshot found yet');
+            flashNotice(`Gagal revert: ${err instanceof Error ? err.message : String(err)}`);
           }
         }}
         onExportTechRiderMd={() =>
@@ -441,6 +547,87 @@ export const App: React.FC = () => {
             )}
           </div>
 
+          {/* Missing local assets relink banner (F-04) */}
+          {missingAssets.length > 0 && (
+            <div
+              role="alert"
+              className="pointer-events-auto absolute left-3 top-12 z-20 max-w-md rounded-lg border border-amber-500/50 bg-[#1a1309]/95 p-3 text-xs text-amber-100 shadow-xl backdrop-blur"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-amber-300">
+                  {missingAssets.length} Aset Lokal Hilang (Perlu Relink)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMissingAssets([])}
+                  className="rounded px-1.5 py-0.5 text-[10px] text-amber-300 hover:bg-amber-900/40"
+                >
+                  Tutup
+                </button>
+              </div>
+              <ul className="mt-2 space-y-1.5">
+                {missingAssets.map((m) => (
+                  <li
+                    key={`${m.assetId}-${m.location}`}
+                    className="flex items-center justify-between gap-2 rounded bg-black/30 px-2 py-1"
+                  >
+                    <span className="truncate text-[11px]">
+                      {m.location}
+                      {m.expectedName ? ` (${m.expectedName})` : ''}
+                    </span>
+                    <label className="shrink-0 cursor-pointer rounded bg-amber-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-amber-500">
+                      Relink
+                      <input
+                        type="file"
+                        className="hidden"
+                        accept={
+                          m.kind === 'model'
+                            ? '.fbx,.glb,.gltf,.obj'
+                            : 'image/*,video/*'
+                        }
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!f) return;
+                          try {
+                            if (m.kind === 'model') {
+                              await handleImport3DModel(f);
+                            } else if (m.kind === 'media' && m.targetId) {
+                              const meta = await saveMediaAsset(f);
+                              if (meta.kind !== 'model') {
+                                dispatch({
+                                  type: 'SET_GROUP_MEDIA',
+                                  groupId: m.targetId,
+                                  mediaMode: 'custom-media',
+                                  mediaUrl: toMediaLibraryRef(meta.id),
+                                  mediaName: meta.name,
+                                  mediaKind: meta.kind,
+                                });
+                              }
+                            } else {
+                              const meta = await saveMediaAsset(f);
+                              flashNotice(`Uploaded "${meta.name}" untuk relink`);
+                            }
+                            setMissingAssets((prev) =>
+                              prev.filter(
+                                (x) =>
+                                  !(x.assetId === m.assetId && x.location === m.location),
+                              ),
+                            );
+                          } catch (err) {
+                            flashNotice(
+                              `Gagal relink "${f.name}": ${err instanceof Error ? err.message : String(err)}`,
+                            );
+                          }
+                        }}
+                      />
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {/* Non-blocking status pill */}
           {statusNotice && (
             <div
@@ -523,26 +710,98 @@ export const App: React.FC = () => {
           open={projectsOpen}
           onClose={() => setProjectsOpen(false)}
           currentProjectId={project.id}
+          hasUnsavedChanges={saveStatus === 'unsaved'}
+          onSaveAs={openSaveAsDialog}
+          onProjectRenamed={(id, newName) => {
+            if (id === project.id) {
+              dispatch({
+                type: 'REPLACE_PROJECT',
+                project: { ...store.getState(), name: newName },
+              });
+            }
+          }}
           onOpenProject={(snapshot) => {
-            dispatch({
-              type: 'REPLACE_PROJECT',
-              project: snapshot as VeldLuxProject,
-            });
-            flashNotice('Project opened from Projects library');
+            void handleOpenValidatedSnapshot(snapshot, 'Project opened from Projects library');
           }}
           onNewProject={() => {
             const next = createProjectFromPreset('blank-studio');
             dispatch({ type: 'REPLACE_PROJECT', project: next });
+            savedRevisionRef.current = next.revision;
+            setSaveStatus('saved');
+            setMissingAssets([]);
             setSelectedId(null);
             flashNotice('New empty project started — import your 3D assets via Import 3D Model');
           }}
           onOpenSample={() => {
             const next = createMagicSplashPreset();
             dispatch({ type: 'REPLACE_PROJECT', project: next });
+            savedRevisionRef.current = next.revision;
+            setSaveStatus('saved');
+            setMissingAssets([]);
             setSelectedId(next.projectors[0]?.id ?? null);
             flashNotice('Magic Splash sample opened (editable, not a preset)');
           }}
         />
+
+        {saveAsOpen && (
+          <div
+            role="dialog"
+            aria-label="Save As"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+            onClick={(e) => e.target === e.currentTarget && setSaveAsOpen(false)}
+          >
+            <form
+              className="w-full max-w-sm rounded-xl border border-slate-700 bg-[#0b0e14] p-4 shadow-2xl"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const trimmed = saveAsName.trim();
+                if (!trimmed) return;
+                const newId = `vlx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+                try {
+                  const cur = store.getState();
+                  await saveSnapshotAs(newId, trimmed, cur);
+                  const copyProject: VeldLuxProject = { ...cur, id: newId, name: trimmed };
+                  dispatch({ type: 'REPLACE_PROJECT', project: copyProject });
+                  savedRevisionRef.current = copyProject.revision;
+                  setSaveStatus('saved');
+                  setLastSavedAt(Date.now());
+                  setSaveAsOpen(false);
+                  flashNotice(`Saved as new project "${trimmed}"`);
+                } catch (err) {
+                  flashNotice(`Save As gagal: ${err instanceof Error ? err.message : String(err)}`);
+                }
+              }}
+            >
+              <h3 className="text-sm font-semibold text-white">Save As — Salinan Proyek Baru</h3>
+              <p className="mt-1 text-[11px] text-slate-400">
+                Membuat ID proyek baru tanpa mengubah proyek asal.
+              </p>
+              <input
+                type="text"
+                value={saveAsName}
+                onChange={(e) => setSaveAsName(e.target.value)}
+                autoFocus
+                aria-label="New project copy name"
+                className="mt-3 w-full rounded border border-slate-600 bg-[#090d14] px-2.5 py-1.5 text-xs text-white"
+              />
+              <div className="mt-3 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSaveAsOpen(false)}
+                  className="rounded bg-slate-800 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-700"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="rounded bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500"
+                >
+                  Simpan Salinan
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         <InspectorPanel
           project={project}
