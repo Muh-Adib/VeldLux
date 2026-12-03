@@ -1,20 +1,21 @@
 {
   "schema": "veldlux-automation-state/1",
   "baseline_sha": "9930cdf",
-  "current_card": null,
-  "phase": "batch2-complete-awaiting-batch3",
-  "attempt_count": "5",
-  "last_passing_sha": "a17df4d",
-  "candidate_sha": "a17df4d",
+  "current_card": "cmx61s2ll007pp701rhw23pe8",
+  "phase": "batch3-f05-owner-revert-reconciled",
+  "attempt_count": "6",
+  "last_passing_sha": "4975d94",
+  "candidate_sha": "4975d94",
   "evidence_paths": [
+    "docs/automation/evidence/f05-revert-ack-2026-12-04.md",
     "docs/automation/evidence/batch2-f04-quota-trash-2026-12-03.md",
-    "docs/automation/evidence/batch2-remediation-2026-12-03.md",
-    "docs/automation/evidence/batch2-final-gate-2026-12-03.md",
-    "docs/architecture/CROSS-TAB-MEDIA-COORDINATION.md"
+    "docs/automation/evidence/batch2-final-gate-2026-12-03.md"
   ],
-  "blocked": [],
-  "next_action": "Awaiting remaining 2 independent reviewers (storage-integrity, concurrency); then finalize Batch 2 gate and proceed to Batch 3 (F-05, F-08)",
+  "blocked": [
+    "F-05 (cmx61s2ll007pp701rhw23pe8): owner manually reverted the workspaceMode feature; automation must not re-implement without explicit re-approval. Scope of F-05 to be re-scoped with owner before any slice restart."
+  ],
+  "next_action": "Confirm with owner whether F-05 is deferred or re-scoped; if deferred, proceed to F-08 (cmx61s4fl007vp701rwhlhyit) shared photometry / estimated-vs-measured separation on the reconciled baseline. Re-run full gate at batch boundary before review.",
   "model_route_verified": false,
   "writer_lock": null,
-  "notes": "MANUAL session (owner instructed no Troupe automation). Full gate = typecheck+test+build+Playwright E2E at exact SHA; targeted = unit subset. Permanent deletion/GC remains disabled pending owner retention decision."
+  "notes": "Remote STATE.json was stale vs pushed head (291e8f7 still contained F-05 code). Reconciled to owner's manual revert, applied in integration worktree, full gate green at b6d2fe8 (typecheck 0, 69 pass/0 fail, build 0). Pending board-sync entries for F-05 cf6bdab superseded and not re-enqueued."
 }
