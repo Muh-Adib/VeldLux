@@ -1,19 +1,20 @@
 {
   "schema": "veldlux-automation-state/1",
   "baseline_sha": "9930cdf",
-  "current_card": "cmx5xe3lz003np7011hbhfhqb",
-  "phase": "batch2-browser-qa",
-  "attempt_count": "3",
-  "last_passing_sha": null,
-  "candidate_sha": null,
+  "current_card": null,
+  "phase": "batch2-complete-awaiting-batch3",
+  "attempt_count": "4",
+  "last_passing_sha": "5801cfa",
+  "candidate_sha": "5801cfa",
   "evidence_paths": [
     "docs/automation/evidence/batch2-f04-quota-trash-2026-12-03.md",
-    "docs/architecture/CROSS-TAB-MEDIA-COORDINATION.md",
-    "docs/automation/evidence/batch2-remediation-2026-12-03.md"
+    "docs/automation/evidence/batch2-remediation-2026-12-03.md",
+    "docs/automation/evidence/batch2-final-gate-2026-12-03.md",
+    "docs/architecture/CROSS-TAB-MEDIA-COORDINATION.md"
   ],
   "blocked": [],
-  "next_action": "Await Playwright E2E results on candidate; then final quality gate (typecheck+test+build+e2e+review) on exact SHA",
+  "next_action": "Batch 2 full quality gate passed at 5801cfa (typecheck+test+build+E2E 8/8). Awaiting independent senior review; then Batch 3 (F-05 Design/Simulate, F-08 Photometry) manually.",
   "model_route_verified": false,
   "writer_lock": null,
-  "notes": "Manual session (not automation run) per owner instruction. Playwright 1.49.1 project-local with Chromium 131.0.6778.33. Senior-review P1/P2 remediation commit 5e36758; targeted unit tests 69 pass 0 fail at that SHA (targeted gate only — full gate pending E2E)."
+  "notes": "MANUAL session (owner instructed no Troupe automation). Full gate = typecheck+test+build+Playwright E2E at exact SHA; targeted = unit subset. Permanent deletion/GC remains disabled pending owner retention decision."
 }
