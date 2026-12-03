@@ -16,6 +16,13 @@ export type PlayDockStep =
 
 export type CameraMode = 'free-3d' | 'top-ortho' | 'section' | 'walkthrough';
 
+/**
+ * F-05 Workspace Mode — independent of CameraMode.
+ * `design` allows scene mutations; `simulate` (Ctrl+2) is read-only: gizmo
+ * hidden and UI mutators locked, while camera navigation stays functional.
+ */
+export type WorkspaceMode = 'design' | 'simulate';
+
 export type DisplayUnit = 'm' | 'mm';
 
 export type HeatmapMode = 'off' | 'lux' | 'nit' | 'mm-per-px' | 'contrast-ratio';
@@ -474,6 +481,8 @@ export interface VeldLuxProject {
   faceNormalOverlay?: boolean;
   humanReferenceVisible?: boolean;
   cameraMode: CameraMode;
+  /** F-05: design (mutable) vs simulate (read-only). Default 'design'. */
+  workspaceMode: WorkspaceMode;
   activeStep: PlayDockStep;
   venue: Venue;
   groups: ScreenGroup[];

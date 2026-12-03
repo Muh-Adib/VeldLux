@@ -28,6 +28,7 @@ import type {
   ProjectorHead,
   QcAuditReport,
   ScreenGroup,
+  WorkspaceMode,
   SoftEdgeCurve,
   StageFixture,
   VeldLuxProject,
@@ -63,6 +64,7 @@ export type ProjectCommand =
   | { type: 'SET_PROJECT_NAME'; name: string }
   | { type: 'SET_DISPLAY_UNIT'; unit: DisplayUnit }
   | { type: 'SET_CAMERA_MODE'; mode: CameraMode }
+  | { type: 'SET_WORKSPACE_MODE'; mode: WorkspaceMode }
   | { type: 'SET_PLAY_STEP'; step: PlayDockStep }
   | { type: 'SET_AMBIENT_LUX'; lux: number }
   | { type: 'SET_LAYOUT_BRIGHTNESS'; brightness: number }
@@ -388,6 +390,8 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       return { ...state, displayUnit: cmd.unit };
     case 'SET_CAMERA_MODE':
       return { ...state, cameraMode: cmd.mode };
+    case 'SET_WORKSPACE_MODE':
+      return { ...state, workspaceMode: cmd.mode === 'simulate' ? 'simulate' : 'design' };
     case 'SET_PLAY_STEP':
       return { ...state, activeStep: cmd.step };
     case 'SET_AMBIENT_LUX':
@@ -805,6 +809,7 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     heatmapMaxLux: Number(settings.heatmapMaxLux ?? 300),
     heatmapTargetLux: Number(settings.heatmapReferenceLux ?? 220),
     cameraMode: 'free-3d',
+    workspaceMode: 'design',
     activeStep: 'surfaces',
     venue,
     groups: detected.groups,
@@ -1198,6 +1203,7 @@ export function createMagicSplashPreset(): VeldLuxProject {
     ventilationAch: 6,
     humanReferenceVisible: true,
     cameraMode: 'free-3d',
+    workspaceMode: 'design',
     activeStep: 'surfaces',
     venue,
     groups: detected.groups,
@@ -1383,6 +1389,7 @@ export function createProjectFromPreset(presetId: PresetId): VeldLuxProject {
     heatmapMaxLux: 350,
     humanReferenceVisible: true,
     cameraMode: 'free-3d',
+    workspaceMode: 'design',
     activeStep: 'surfaces',
     venue,
     groups: detected.groups,
