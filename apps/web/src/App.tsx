@@ -284,10 +284,12 @@ export const App: React.FC = () => {
       } else if (e.ctrlKey && e.key === '1') {
         e.preventDefault();
         dispatch({ type: 'SET_CAMERA_MODE', mode: 'free-3d' });
+        dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'design' });
         flashNotice('Design Workspace (Ctrl+1)');
       } else if (e.ctrlKey && e.key === '2') {
         e.preventDefault();
         dispatch({ type: 'SET_CAMERA_MODE', mode: 'walkthrough' });
+        dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'simulate' });
         flashNotice('Simulate Workspace (Ctrl+2) — editing disabled');
       } else if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
         if (['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
@@ -296,8 +298,9 @@ export const App: React.FC = () => {
         dispatch({ type: 'SET_CAMERA_MODE', mode: modes[Number(e.key) - 1] });
       } else if (e.key === 'Escape') {
         if (measureMode) setMeasureMode(false);
-        if (store.getState().cameraMode === 'walkthrough') {
+        if (store.getState().cameraMode === 'walkthrough' || store.getState().workspaceMode === 'simulate') {
           dispatch({ type: 'SET_CAMERA_MODE', mode: 'free-3d' });
+          dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'design' });
         }
       }
     };

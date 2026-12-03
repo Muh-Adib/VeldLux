@@ -253,8 +253,12 @@ export const TopBar: React.FC<TopBarProps> = ({
         ))}
       </div>
 
-      {/* Modeling, Optics, Heatmap, QC & Export Tools */}
-      <div className="flex shrink-0 items-center gap-1">
+      {/* Modeling, Optics, Heatmap, QC & Export Tools — locked in F-05 simulate mode */}
+      <div
+        className="flex shrink-0 items-center gap-1"
+        aria-disabled={project.workspaceMode === 'simulate'}
+        data-testid="toolbar-mutators"
+      >
         <input
           ref={meshFileRef}
           type="file"
