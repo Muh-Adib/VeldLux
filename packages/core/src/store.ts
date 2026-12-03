@@ -382,7 +382,39 @@ function recomputeSurfacesInState(state: VeldLuxProject): VeldLuxProject {
   return { ...state, groups, projectors };
 }
 
+/**
+ * Commands that mutate the scene (projectors, groups, fixtures, venue, media).
+ * These are blocked while workspaceMode === 'simulate' (fail-closed):
+ * simulate is a playback/verification mode — design edits happen in 'design'.
+ */
+const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
+  'UPSERT_PROJECTORS',
+  'SNAP_PROJECTOR_TO_TRUSS',
+  'UPDATE_HEAD_WARP_AND_MASKS',
+  'DELETE_PROJECTOR',
+  'UPSERT_GROUPS',
+  'DELETE_GROUP',
+  'CREATE_GROUP_FROM_SELECTION',
+  'SET_GROUP_MEDIA',
+  'SET_GROUP_BLEND',
+  'APPLY_SURFACE_AND_BLEND',
+  'ENABLE_CALIBRATION_1TO1',
+  'DETECT_ALL_SURFACES',
+  'UPSERT_FIXTURES',
+  'DELETE_FIXTURE',
+  'TOGGLE_LAYER_VISIBILITY',
+  'ISOLATE_LAYER',
+  'SET_LAYER_ROLE',
+  'SET_VENUE',
+  'VERIFY_VENUE_SCALE',
+  'EXTRUDE_FLOOR_PLAN',
+]);
+
 function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProject {
+  // Fail-closed: scene-mutating commands are no-ops in simulate mode.
+  if (state.workspaceMode === 'simulate' && SIMULATE_BLOCKED_COMMANDS.has(cmd.type)) {
+    return state;
+  }
   switch (cmd.type) {
     case 'SET_PROJECT_NAME':
       return { ...state, name: cmd.name };
