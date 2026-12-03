@@ -35,7 +35,10 @@ interface MediaAssetRecord extends MediaAssetMeta {
 }
 
 export class MediaStorageError extends Error {
-  constructor(message: string, readonly kind: 'quota' | 'aborted' | 'unavailable') {
+  constructor(
+    message: string,
+    readonly kind: 'quota' | 'aborted' | 'unavailable' | 'blocked',
+  ) {
     super(message);
     this.name = 'MediaStorageError';
   }
@@ -64,13 +67,34 @@ function toMediaStorageError(err: unknown, context: string): MediaStorageError {
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
+    let blockedFired = false;
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE)) {
         db.createObjectStore(STORE, { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onblocked = () => {
+      blockedFired = true;
+      reject(
+        new MediaStorageError(
+          'Upgrade database media diblokir tab lain yang masih terbuka. Tutup tab lain lalu coba lagi.',
+          'blocked',
+        ),
+      );
+    };
+    req.onsuccess = () => {
+      if (blockedFired) {
+        req.result.close();
+        reject(new MediaStorageError('openDb: upgrade race resolved after blocked; retry', 'aborted'));
+        return;
+      }
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+      };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
   });
 }

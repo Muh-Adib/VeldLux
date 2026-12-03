@@ -7,20 +7,22 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import 'fake-indexeddb/auto';
 import {
-  deleteProject,
   listProjectVersions,
   listProjects,
   listSavedProjectSnapshots,
+  listTrashedProjects,
   loadProject,
   loadProjectVersion,
   ProjectStorageError,
   renameProject,
   restoreProjectVersion,
+  restoreTrashedProject,
   saveProject,
   saveProjectAs,
   saveProjectVersion,
   saveProjectWithVersion,
   saveSnapshotAs,
+  trashProject,
 } from '../src/lib/projectLibrary';
 import { validateProjectSnapshot } from '../src/lib/projectValidation';
 import { canDeleteMediaAsset, collectAllMediaReferences } from '@veldlux/core';
@@ -115,12 +117,15 @@ describe('version history (veldlux-projects v2)', () => {
     expect(await loadProjectVersion('missing:1:0')).toBeNull();
   });
 
-  test('deleteProject removes project and its versions', async () => {
+  test('trashProject keeps versions and record (replaces destructive deleteProject)', async () => {
     await saveProject('d1', 'P', SNAP('P'));
     await saveProjectVersion('d1', 'v1', SNAP('P'));
-    await deleteProject('d1');
-    expect(await listProjectVersions('d1')).toHaveLength(0);
-    expect(await loadProject('d1')).toBeNull();
+    await trashProject('d1');
+    // Non-destructive: versions and record survive the trash
+    expect(await listProjectVersions('d1')).toHaveLength(1);
+    expect(await loadProject('d1')).not.toBeNull();
+    // But the project is hidden from the active list
+    expect((await listProjects()).find((p) => p.id === 'd1')).toBeUndefined();
   });
 
   test('rejects invalid version snapshot', async () => {
@@ -156,8 +161,99 @@ describe('saveProjectAs (F-04 Save As)', () => {
     expect((rec?.snapshot as { name: string }).name).toBe('Salinan Baru');
   });
 
+  test('saveSnapshotAs is CREATE-ONLY: rejects destination ID collision without overwriting', async () => {
+    await saveProject('existing-target', 'Proyek Asli', SNAP('Proyek Asli'));
+    try {
+      await saveSnapshotAs('existing-target', 'Penimpa', SNAP('Penimpa'));
+      expect.unreachable();
+    } catch (e) {
+      expect((e as ProjectStorageError).kind).toBe('conflict');
+      expect((e as ProjectStorageError).message).toContain('sudah dipakai');
+    }
+    // The original record is untouched
+    const rec = await loadProject('existing-target');
+    expect(rec?.name).toBe('Proyek Asli');
+    expect((rec?.snapshot as { name: string }).name).toBe('Proyek Asli');
+    expect(await listProjectVersions('existing-target')).toHaveLength(0);
+  });
+
   test('fails cleanly on missing source', async () => {
     await expect(saveProjectAs('ghost', 'n', 'n')).rejects.toThrow(ProjectStorageError);
+  });
+});
+
+describe('trashProject is non-destructive (senior-review P1 #1)', () => {
+  test('trashed project keeps record + versions; restore brings it back; active list excludes it', async () => {
+    await saveProjectWithVersion('tr-1', 'Riwayat Penting', SNAP('Riwayat Penting'), 'v1');
+    const versionCountBefore = (await listProjectVersions('tr-1')).length;
+    expect(versionCountBefore).toBe(1);
+
+    await trashProject('tr-1');
+    // Excluded from active list
+    expect((await listProjects()).find((p) => p.id === 'tr-1')).toBeUndefined();
+    // Appears in trash list with trashedAt
+    const trashed = await listTrashedProjects();
+    expect(trashed.find((p) => p.id === 'tr-1')?.trashedAt).toBeGreaterThan(0);
+    // Record + snapshot still loadable (protection intact)
+    const rec = await loadProject('tr-1');
+    expect(rec?.name).toBe('Riwayat Penting');
+    // Versions NOT deleted
+    expect(await listProjectVersions('tr-1')).toHaveLength(versionCountBefore);
+    // Media references from trashed project versions remain protected
+    const savedSnaps = await listSavedProjectSnapshots();
+    expect(savedSnaps.some((s) => s.id === 'tr-1')).toBe(true);
+
+    await restoreTrashedProject('tr-1');
+    expect((await listProjects()).find((p) => p.id === 'tr-1')).toBeDefined();
+    expect(await listTrashedProjects()).toHaveLength(0);
+  });
+
+  test('loadProject fails CLOSED on corrupt snapshot but still tolerates fixable legacy name', async () => {
+    const { indexedDB } = globalThis as unknown as { indexedDB: IDBFactory };
+
+    // (a) LEGACY: structurally valid record missing name → fixable, loads with fallback
+    await saveProject('legacy-no-name', 'Legacy', { name: 'Legacy', groups: [] });
+    const dbA = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open('veldlux-projects');
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    const txA = dbA.transaction('projects', 'readwrite');
+    txA.objectStore('projects').put({
+      id: 'legacy-no-name',
+      name: 'Legacy',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      snapshot: { groups: [] }, // missing name → fixable
+    });
+    await new Promise((r) => (txA.oncomplete = r));
+    dbA.close();
+    const fixed = await loadProject('legacy-no-name');
+    expect((fixed?.snapshot as { name: string }).name).toContain('legacy');
+
+    // (b) CORRUPT: wrong-type venue → NOT fixable, throws typed 'corrupt'
+    const dbB = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open('veldlux-projects');
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    const txB = dbB.transaction('projects', 'readwrite');
+    txB.objectStore('projects').put({
+      id: 'corrupt-1',
+      name: 'Rusak',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      snapshot: { name: 'Rusak', groups: 'bukan-array', projectors: [] },
+    });
+    await new Promise((r) => (txB.oncomplete = r));
+    dbB.close();
+    try {
+      await loadProject('corrupt-1');
+      expect.unreachable();
+    } catch (e) {
+      expect((e as ProjectStorageError).kind).toBe('corrupt');
+      expect((e as ProjectStorageError).message).toContain('korup');
+    }
   });
 });
 
@@ -247,7 +343,7 @@ describe('v1 -> v2 migration, atomic save, restore & version ref protection', ()
 });
 
 describe('loadProject validation fallback', () => {
-  test('patches legacy record missing snapshot.name via fallbackProjectName', async () => {
+  test('patches legacy record missing snapshot.name via fallbackProjectName (fixable class)', async () => {
     await saveProject('legacy', 'Legacy', { name: 'Legacy', groups: [] });
     // Force a malformed inner name by direct IDB write.
     const { indexedDB } = globalThis as unknown as { indexedDB: IDBFactory };

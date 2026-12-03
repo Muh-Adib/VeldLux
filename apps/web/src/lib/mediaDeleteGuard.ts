@@ -118,153 +118,164 @@ export async function verifyAndDeleteMediaAsset(
   opts: VerifyAndDeleteMediaOptions,
 ): Promise<VerifyAndDeleteMediaResult> {
   const requireLock = opts.requireLock ?? true;
+  // P2 (senior review): preserve the ORIGINAL error from operations that run
+  // inside the coordination lock. A quota/abort inside the locked body must
+  // NOT be re-wrapped as a lock-acquisition error.
+  let lockOwned = false;
   try {
-    return await withCoordinationLock(
+    const result = await withCoordinationLock(
       'verifyAndDeleteMediaAsset',
       async () => {
-        const initial = opts.getProjectState();
-        const initialRevision = initial.currentProject.revision;
-        const initialProjectId = initial.currentProject.id;
-
-        const draftBefore = readLocalDraftStatus(opts.storage, opts.localDraftKey);
-        if (draftBefore.status === 'error') {
-          return {
-            deleted: false,
-            reason: `Tidak dapat memverifikasi draft lokal: ${draftBefore.message}. Penghapusan dibatalkan demi keamanan data.`,
-          };
-        }
-
-        const otherTabsBefore = opts.readOtherTabs
-          ? opts.readOtherTabs()
-          : defaultReadOtherTabs(opts.storage);
-        if (!otherTabsBefore.ok) {
-          return {
-            deleted: false,
-            reason: `Tidak dapat memverifikasi tab browser lain: ${otherTabsBefore.error}. Penghapusan dibatalkan demi keamanan data.`,
-          };
-        }
-
-        let savedProjects: Array<{ id: string; name: string; snapshot: unknown }> = [];
-        let versionSnapshots: Array<{
-          id: string;
-          projectId: string;
-          label?: string;
-          snapshot: unknown;
-        }> = [];
-        let verificationError: string | null = null;
-        try {
-          savedProjects = await opts.listSavedProjects();
-          if (opts.listProjectVersions) {
-            versionSnapshots = await opts.listProjectVersions();
-          }
-        } catch (err) {
-          verificationError = err instanceof Error ? err.message : String(err);
-        }
-
-        if (verificationError) {
-          const check = canDeleteMediaAsset(opts.assetId, [], verificationError);
-          return { deleted: false, reason: check.reason };
-        }
-
-        const latest = opts.getProjectState();
-        if (
-          latest.currentProject.revision !== initialRevision ||
-          latest.currentProject.id !== initialProjectId
-        ) {
-          return {
-            deleted: false,
-            reason:
-              'Proyek berubah saat verifikasi referensi (LiveSync atau edit aktif). Penghapusan dibatalkan, silakan coba lagi.',
-          };
-        }
-
-        const draftAfter = readLocalDraftStatus(opts.storage, opts.localDraftKey);
-        if (draftAfter.status === 'error') {
-          return {
-            deleted: false,
-            reason: `Tidak dapat memverifikasi draft lokal: ${draftAfter.message}. Penghapusan dibatalkan demi keamanan data.`,
-          };
-        }
-
-        const otherTabsAfter = opts.readOtherTabs
-          ? opts.readOtherTabs()
-          : defaultReadOtherTabs(opts.storage);
-        if (!otherTabsAfter.ok) {
-          return {
-            deleted: false,
-            reason: `Tidak dapat memverifikasi tab browser lain: ${otherTabsAfter.error}. Penghapusan dibatalkan demi keamanan data.`,
-          };
-        }
-
-        const allRefs = collectAllMediaReferences({
-          currentProject: latest.currentProject,
-          undoSnapshots: latest.undoSnapshots,
-          savedProjects,
-          versionSnapshots,
-          otherTabProjects: otherTabsAfter.tabs.map((t) => ({
-            tabId: t.tabId,
-            projectId: t.projectId,
-            projectName: t.projectName,
-            snapshot: t.snapshot,
-          })),
-          localDraft: draftAfter.status === 'ok' ? draftAfter.draft : null,
-        });
-
-        const check = canDeleteMediaAsset(opts.assetId, allRefs);
-        if (!check.allowed) {
-          return {
-            deleted: false,
-            reason: check.reason ?? 'Aset masih direferensikan dan tidak dapat dihapus.',
-          };
-        }
-
-        await opts.deleteAsset(opts.assetId);
-
-        const postDelete = opts.getProjectState();
-        if (
-          postDelete.currentProject.revision !== initialRevision ||
-          postDelete.currentProject.id !== initialProjectId
-        ) {
-          try {
-            const restored = opts.restoreAsset ? await opts.restoreAsset(opts.assetId) : false;
-            if (restored === false) {
-              return {
-                deleted: false,
-                rollbackFailed: true,
-                reason:
-                  'KRITIS: Proyek berubah saat penghapusan (LiveSync/edit aktif) dan rollback otomatis gagal memulihkan aset. Buka tab Sampah untuk memulihkan aset secara manual.',
-              };
-            }
-            return {
-              deleted: false,
-              reason:
-                'Proyek berubah saat penghapusan (LiveSync atau edit aktif). Penghapusan dibatalkan dan aset dipulihkan.',
-            };
-          } catch (rollbackErr) {
-            return {
-              deleted: false,
-              rollbackFailed: true,
-              reason: `KRITIS: Proyek berubah saat penghapusan dan rollback gagal (${rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)}). Buka tab Sampah untuk memulihkan aset secara manual.`,
-            };
-          }
-        }
-
-        opts.onInvalidated?.(toMediaLibraryRef(opts.assetId));
-        broadcastCrossTabEvent({ kind: 'media-changed', assetId: opts.assetId });
-        return { deleted: true };
+        lockOwned = true;
+        return runVerifyAndDelete(opts);
       },
       {
         requireLock,
         locks: opts.locks,
       },
     );
+    return result;
   } catch (err) {
+    if (lockOwned) {
+      // The failure came from INSIDE the locked body: rethrow the original error.
+      throw err;
+    }
     if (err instanceof CoordinationLockError) {
-      return {
-        deleted: false,
-        reason: err.message,
-      };
+      return { deleted: false, reason: err.message };
     }
     throw err;
   }
+}
+
+async function runVerifyAndDelete(opts: VerifyAndDeleteMediaOptions): Promise<VerifyAndDeleteMediaResult> {
+  const initial = opts.getProjectState();
+  const initialRevision = initial.currentProject.revision;
+  const initialProjectId = initial.currentProject.id;
+
+  const draftBefore = readLocalDraftStatus(opts.storage, opts.localDraftKey);
+  if (draftBefore.status === 'error') {
+    return {
+      deleted: false,
+      reason: `Tidak dapat memverifikasi draft lokal: ${draftBefore.message}. Penghapusan dibatalkan demi keamanan data.`,
+    };
+  }
+
+  const otherTabsBefore = opts.readOtherTabs
+    ? opts.readOtherTabs()
+    : defaultReadOtherTabs(opts.storage);
+  if (!otherTabsBefore.ok) {
+    return {
+      deleted: false,
+      reason: `Tidak dapat memverifikasi tab browser lain: ${otherTabsBefore.error}. Penghapusan dibatalkan demi keamanan data.`,
+    };
+  }
+
+  let savedProjects: Array<{ id: string; name: string; snapshot: unknown }> = [];
+  let versionSnapshots: Array<{
+    id: string;
+    projectId: string;
+    label?: string;
+    snapshot: unknown;
+  }> = [];
+  let verificationError: string | null = null;
+  try {
+    savedProjects = await opts.listSavedProjects();
+    if (opts.listProjectVersions) {
+      versionSnapshots = await opts.listProjectVersions();
+    }
+  } catch (err) {
+    verificationError = err instanceof Error ? err.message : String(err);
+  }
+
+  if (verificationError) {
+    const check = canDeleteMediaAsset(opts.assetId, [], verificationError);
+    return { deleted: false, reason: check.reason };
+  }
+
+  const latest = opts.getProjectState();
+  if (
+    latest.currentProject.revision !== initialRevision ||
+    latest.currentProject.id !== initialProjectId
+  ) {
+    return {
+      deleted: false,
+      reason:
+        'Proyek berubah saat verifikasi referensi (LiveSync atau edit aktif). Penghapusan dibatalkan, silakan coba lagi.',
+    };
+  }
+
+  const draftAfter = readLocalDraftStatus(opts.storage, opts.localDraftKey);
+  if (draftAfter.status === 'error') {
+    return {
+      deleted: false,
+      reason: `Tidak dapat memverifikasi draft lokal: ${draftAfter.message}. Penghapusan dibatalkan demi keamanan data.`,
+    };
+  }
+
+  const otherTabsAfter = opts.readOtherTabs
+    ? opts.readOtherTabs()
+    : defaultReadOtherTabs(opts.storage);
+  if (!otherTabsAfter.ok) {
+    return {
+      deleted: false,
+      reason: `Tidak dapat memverifikasi tab browser lain: ${otherTabsAfter.error}. Penghapusan dibatalkan demi keamanan data.`,
+    };
+  }
+
+  const allRefs = collectAllMediaReferences({
+    currentProject: latest.currentProject,
+    undoSnapshots: latest.undoSnapshots,
+    savedProjects,
+    versionSnapshots,
+    otherTabProjects: otherTabsAfter.tabs.map((t) => ({
+      tabId: t.tabId,
+      projectId: t.projectId,
+      projectName: t.projectName,
+      snapshot: t.snapshot,
+    })),
+    localDraft: draftAfter.status === 'ok' ? draftAfter.draft : null,
+  });
+
+  const check = canDeleteMediaAsset(opts.assetId, allRefs);
+  if (!check.allowed) {
+    return {
+      deleted: false,
+      reason: check.reason ?? 'Aset masih direferensikan dan tidak dapat dihapus.',
+    };
+  }
+
+  await opts.deleteAsset(opts.assetId);
+
+  const postDelete = opts.getProjectState();
+  if (
+    postDelete.currentProject.revision !== initialRevision ||
+    postDelete.currentProject.id !== initialProjectId
+  ) {
+    try {
+      const restored = opts.restoreAsset ? await opts.restoreAsset(opts.assetId) : false;
+      if (restored === false) {
+        return {
+          deleted: false,
+          rollbackFailed: true,
+          reason:
+            'KRITIS: Proyek berubah saat penghapusan (LiveSync/edit aktif) dan rollback otomatis gagal memulihkan aset. Buka tab Sampah untuk memulihkan aset secara manual.',
+        };
+      }
+      return {
+        deleted: false,
+        reason:
+          'Proyek berubah saat penghapusan (LiveSync atau edit aktif). Penghapusan dibatalkan dan aset dipulihkan.',
+      };
+    } catch (rollbackErr) {
+      return {
+        deleted: false,
+        rollbackFailed: true,
+        reason: `KRITIS: Proyek berubah saat penghapusan dan rollback gagal (${rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)}). Buka tab Sampah untuk memulihkan aset secara manual.`,
+      };
+    }
+  }
+
+  opts.onInvalidated?.(toMediaLibraryRef(opts.assetId));
+  broadcastCrossTabEvent({ kind: 'media-changed', assetId: opts.assetId });
+  return { deleted: true };
 }

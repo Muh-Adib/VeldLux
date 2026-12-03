@@ -25,8 +25,21 @@ export interface LockManagerLike {
   request<T>(name: string, options: { mode?: 'exclusive' | 'shared' }, callback: () => Promise<T>): Promise<T>;
 }
 
-let activeLockDepth = 0;
-let inTabTail: Promise<void> = Promise.resolve();
+/**
+ * Explicit lock ownership context (senior-review P1 #4).
+ * A global counter treats two INDEPENDENT async operations started inside one
+ * another's async window as "nested" and lets them run unlocked. Instead, an
+ * operation that already holds the real Web Lock (or the tab-local mutex)
+ * passes its own `LockContext` down; only calls that present the SAME live
+ * token are treated as nested. Everything else queues.
+ */
+export interface LockContext {
+  readonly token: symbol;
+}
+
+const currentContexts = new Set<LockContext>();
+
+let tabMutex: Promise<void> = Promise.resolve();
 
 function getDefaultLocks(): LockManagerLike | null {
   if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
@@ -37,27 +50,28 @@ function getDefaultLocks(): LockManagerLike | null {
 
 /**
  * Runs `fn` under an exclusive cross-tab coordination lock (`navigator.locks`).
- * Re-entrant within the same tab when already holding the lock so nested
- * guard -> store calls do not self-deadlock.
  *
- * When `requireLock` is true (default for delete / permanent GC), missing or
- * failing Web Locks fails CLOSED by throwing `CoordinationLockError`.
+ * Nesting rule: only a call that receives the SAME `LockContext` returned by
+ * the enclosing `withCoordinationLock` runs inline (re-entrant). Independent
+ * async operations inside the window still queue on the real lock.
+ *
+ * `requireLock: true` (delete / permanent GC) fails CLOSED with
+ * `CoordinationLockError` when Web Locks is missing or acquisition fails.
  */
 export async function withCoordinationLock<T>(
   operation: string,
-  fn: () => Promise<T>,
+  fn: (ctx: LockContext) => Promise<T>,
   opts?: {
     requireLock?: boolean;
     locks?: LockManagerLike | null;
+    /** Present the context returned by an enclosing withCoordinationLock to run inline. */
+    ctx?: LockContext;
   },
 ): Promise<T> {
-  if (activeLockDepth > 0) {
-    activeLockDepth++;
-    try {
-      return await fn();
-    } finally {
-      activeLockDepth--;
-    }
+  const parent = opts?.ctx;
+  if (parent && currentContexts.has(parent)) {
+    // Genuine nested call: the enclosing operation already holds the real lock.
+    return fn(parent);
   }
 
   const requireLock = opts?.requireLock ?? false;
@@ -70,16 +84,17 @@ export async function withCoordinationLock<T>(
         'unavailable',
       );
     }
-    // Non-destructive fallback: serialize within this tab
-    const run = inTabTail.then(async () => {
-      activeLockDepth++;
+    // Non-destructive fallback: serialize within this tab via a real promise chain.
+    const run = tabMutex.then(async () => {
+      const ctx: LockContext = { token: Symbol(operation) };
+      currentContexts.add(ctx);
       try {
-        return await fn();
+        return await fn(ctx);
       } finally {
-        activeLockDepth--;
+        currentContexts.delete(ctx);
       }
     });
-    inTabTail = run.then(
+    tabMutex = run.then(
       () => undefined,
       () => undefined,
     );
@@ -88,11 +103,12 @@ export async function withCoordinationLock<T>(
 
   try {
     return await locks.request(COORDINATION_LOCK_NAME, { mode: 'exclusive' }, async () => {
-      activeLockDepth++;
+      const ctx: LockContext = { token: Symbol(operation) };
+      currentContexts.add(ctx);
       try {
-        return await fn();
+        return await fn(ctx);
       } finally {
-        activeLockDepth--;
+        currentContexts.delete(ctx);
       }
     });
   } catch (err) {
@@ -119,9 +135,7 @@ export interface TabPresenceRecord {
   projectName: string;
   revision: number;
   snapshot: VeldLuxProject;
-}
-
-export type ReadOtherTabsResult =
+}export type ReadOtherTabsResult =
   | { ok: true; tabs: TabPresenceRecord[] }
   | { ok: false; error: string };
 
@@ -168,8 +182,18 @@ export function clearTabPresence(
 
 /**
  * Reads active project snapshots from all other open tabs.
- * Fails closed (`ok: false`) if storage is unavailable or any active entry
- * cannot be read or parsed, so media deletion never proceeds blind.
+ *
+ * Senior-review P1 #5: TTL alone does NOT prove a tab is dead — a suspended /
+ * throttled background tab stops its heartbeat but its project is still open
+ * and its references still matter. Therefore:
+ * - Young (< TTL): treated ALIVE and protected.
+ * - Stale (TTL .. 3xTTL): treated as UNVERIFIABLE — caller decides; the
+ *   delete guard treats it as still-referencing (fail-safe), and presence
+ *   is NOT removed.
+ * - Very stale (> 3xTTL): almost certainly dead; cleaned up but STILL
+ *   returned to the caller as protected references (a crash may have lost
+ *   the heartbeat long before the process died).
+ * Only an explicit `clearTabPresence` (unload/terminate) removes protection.
  */
 export function readActiveOtherTabs(
   storage: TabPresenceStorageLike | null = getDefaultStorage(),
@@ -210,16 +234,14 @@ export function readActiveOtherTabs(
           error: `Format presence tab lain (${k}) tidak valid.`,
         };
       }
-      if (now - parsed.updatedAt > TAB_PRESENCE_TTL_MS) {
-        // Dead/stale tab; clean up if very old (> 3x TTL)
-        if (now - parsed.updatedAt > TAB_PRESENCE_TTL_MS * 3) {
-          try {
-            storage.removeItem(k);
-          } catch {
-            // ignore cleanup failure
-          }
+      // VERY stale (> 3x TTL): housekeeping only. The record's snapshot is
+      // still returned below — an unclean crash must keep its media protected.
+      if (now - parsed.updatedAt > TAB_PRESENCE_TTL_MS * 3) {
+        try {
+          storage.removeItem(k);
+        } catch {
+          // ignore cleanup failure
         }
-        continue;
       }
       tabs.push(parsed);
     }

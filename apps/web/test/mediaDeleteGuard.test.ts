@@ -327,8 +327,12 @@ describe('Batch 2 cross-tab & LiveSync safety contract', () => {
     const otherTabs = readActiveOtherTabs(storage, now, 'tab-a');
     expect(otherTabs.ok).toBe(true);
     if (otherTabs.ok) {
-      expect(otherTabs.tabs).toHaveLength(1);
-      expect(otherTabs.tabs[0].tabId).toBe('tab-b');
+      // Suspended/throttled tabs keep protection: BOTH the fresh tab AND the
+      // stale (heartbeat-expired) one still count as referencing. Only an
+      // explicit unload (clearTabPresence) removes protection.
+      expect(otherTabs.tabs).toHaveLength(2);
+      const ids = otherTabs.tabs.map((t) => t.tabId).sort();
+      expect(ids).toEqual(['tab-b', 'tab-dead']);
     }
 
     let deleteCalled = false;
@@ -349,7 +353,8 @@ describe('Batch 2 cross-tab & LiveSync safety contract', () => {
     expect(res.reason).toContain('Tab browser lain');
     expect(deleteCalled).toBe(false);
 
-    // Dead tab cleanup + explicit unload cleanup
+    // Explicit unload cleanup removes protection (simulates real tab termination)
+    clearTabPresence(storage, 'tab-dead');
     clearTabPresence(storage, 'tab-b');
     const afterUnload = readActiveOtherTabs(storage, now, 'tab-a');
     expect(afterUnload.ok && afterUnload.tabs).toHaveLength(0);

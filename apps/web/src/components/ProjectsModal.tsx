@@ -11,12 +11,14 @@ import {
   X,
 } from 'lucide-react';
 import {
-  deleteProject,
   listProjectVersions,
   listProjects,
+  listTrashedProjects,
   loadProject,
   renameProject,
   restoreProjectVersion,
+  restoreTrashedProject,
+  trashProject,
   type ProjectRecordMeta,
   type ProjectVersionRecord,
 } from '../lib/projectLibrary';
@@ -465,10 +467,11 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                         </button>
                         <button
                           type="button"
-                          aria-label={`Delete project ${p.name}`}
+                          aria-label={`Move project ${p.name} to trash`}
+                          title="Pindahkan ke Sampah — riwayat versi tetap dilindungi (penghapusan permanen menunggu kebijakan retensi)"
                           className="rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
                           onClick={async () => {
-                            await deleteProject(p.id);
+                            await trashProject(p.id);
                             refresh();
                           }}
                         >

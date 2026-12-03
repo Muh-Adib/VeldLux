@@ -10,7 +10,11 @@
     "dev": "bun run --filter @veldlux/web dev",
     "build": "bun run --filter @veldlux/core build && bun run --filter @veldlux/mcp-server build && bun run --filter @veldlux/web build",
     "test": "bun test packages/core/test apps/web/test",
+    "test:e2e": "bun test apps/web/e2e",
     "typecheck": "bunx tsc -p packages/core/tsconfig.json --noEmit && bunx tsc -p packages/mcp-server/tsconfig.json --noEmit && bunx tsc -p apps/web/tsconfig.json --noEmit",
     "mcp": "bun run packages/mcp-server/src/server.ts"
+  },
+  "devDependencies": {
+    "playwright": "1.49.1"
   }
 }
