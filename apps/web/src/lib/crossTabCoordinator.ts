@@ -101,18 +101,46 @@ export async function withCoordinationLock<T>(
     return run;
   }
 
+  // P2 (storage-integrity review): errors thrown by the LOCKED BODY (quota,
+  // conflict, corrupt, abort — typed ProjectStorageError/MediaStorageError/
+  // projectValidation errors) must keep their class and `kind`. Only failures
+  // of the lock acquisition/release itself are rewrapped as
+  // CoordinationLockError. `bodySettled` distinguishes the two: the callback
+  // sets it in its own finally BEFORE control returns to the lock manager, so
+  // anything thrown after it (lock manager release/release failures) rewraps,
+  // while anything that never reached the callback's finally propagates as-is.
+  let bodySettled = false;
+  let bodyThrew = false;
+  let bodyError: unknown = null;
   try {
     return await locks.request(COORDINATION_LOCK_NAME, { mode: 'exclusive' }, async () => {
       const ctx: LockContext = { token: Symbol(operation) };
       currentContexts.add(ctx);
       try {
         return await fn(ctx);
+      } catch (bodyErr) {
+        // The body threw: capture the original error and flag it BEFORE the
+        // finally, so the outer catch preserves the typed error instead of
+        // rewrapping it as a lock failure. Re-throwing inside the lock
+        // callback makes the Web Locks request itself reject with our marker,
+        // which the outer catch translates back to the captured error.
+        bodyThrew = true;
+        bodyError = bodyErr;
+        throw new Error('__VLX_BODY_THROW__');
       } finally {
         currentContexts.delete(ctx);
+        bodySettled = true;
       }
     });
   } catch (err) {
     if (err instanceof CoordinationLockError) throw err;
+    if (bodyThrew) {
+      // The callback body threw — rethrow the captured original typed error
+      // (quota/conflict/corrupt/...), never the marker, never a rewrap.
+      throw bodyError;
+    }
+    // The callback completed (or never ran); the failure came from the lock
+    // acquisition/release itself — a genuine lock-boundary failure.
     throw new CoordinationLockError(
       `${operation}: gagal memperoleh lock koordinasi lintas tab (${err instanceof Error ? err.message : String(err)}).`,
       'failed',
@@ -190,9 +218,11 @@ export function clearTabPresence(
  * - Stale (TTL .. 3xTTL): treated as UNVERIFIABLE — caller decides; the
  *   delete guard treats it as still-referencing (fail-safe), and presence
  *   is NOT removed.
- * - Very stale (> 3xTTL): almost certainly dead; cleaned up but STILL
- *   returned to the caller as protected references (a crash may have lost
- *   the heartbeat long before the process died).
+ * - Very stale (> 3xTTL): almost certainly dead; STILL returned to the
+ *   caller as protected references (a crash may have lost the heartbeat
+ *   long before the process died). The read itself is side-effect free —
+ *   stale records are only removed by explicit clear/publish, never during
+ *   a protective read (the delete guard reads twice).
  * Only an explicit `clearTabPresence` (unload/terminate) removes protection.
  */
 export function readActiveOtherTabs(
@@ -234,15 +264,14 @@ export function readActiveOtherTabs(
           error: `Format presence tab lain (${k}) tidak valid.`,
         };
       }
-      // VERY stale (> 3x TTL): housekeeping only. The record's snapshot is
-      // still returned below — an unclean crash must keep its media protected.
-      if (now - parsed.updatedAt > TAB_PRESENCE_TTL_MS * 3) {
-        try {
-          storage.removeItem(k);
-        } catch {
-          // ignore cleanup failure
-        }
-      }
+      // VERY stale (> 3x TTL): almost certainly a dead/crashed tab, but it is
+      // STILL returned as a protected reference. P2 (storage-integrity review):
+      // this read path must be SIDE-EFFECT FREE — the delete guard reads
+      // presence twice, and deleting the record here made the second read lose
+      // a very-stale tab's media references (its asset could then be deleted
+      // even though that tab still had the project open). Housekeeping of
+      // truly dead records happens in explicit clearTabPresence /
+      // publishTabPresence overwrites, never during a protective read.
       tabs.push(parsed);
     }
     return { ok: true, tabs };

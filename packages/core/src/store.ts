@@ -1186,10 +1186,18 @@ export function createMagicSplashPreset(): VeldLuxProject {
 
   const detected = detectSurfacesAndSlices(groups, projectors, venue);
 
+  // P1 (storage-integrity review): preset factories previously returned a
+  // HARDCODED id, so two "New Project"/"Open Sample" sessions (or two tabs,
+  // or a re-opened sample) all shared one persistence key — the second Ctrl+S
+  // silently overwrote the first project's record and merged its version
+  // history. Every preset INSTANCE gets a fresh unique id; the stable slug is
+  // kept in `presetId` for identification.
+  const instanceId = `vlx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   return {
     version: '2.0',
     revision: 1,
-    id: 'veldlux-magic-splash-demo',
+    id: instanceId,
+    presetId: 'magic-splash',
     name: 'Magic Splash — The Jungle (VeldLux)',
     displayUnit: 'mm',
     ambientLux: 15,
@@ -1374,10 +1382,12 @@ export function createProjectFromPreset(presetId: PresetId): VeldLuxProject {
       ];
 
   const detected = detectSurfacesAndSlices(groups, projectors, venue);
+  const instanceId = `vlx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   return {
     version: '2.0',
     revision: 1,
-    id: isBlank ? 'veldlux-blank-studio' : 'veldlux-2d-gallery-demo',
+    id: instanceId,
+    presetId: isBlank ? 'blank-studio' : '2d-gallery-demo',
     name: isBlank ? 'New Blank Studio (18×12m)' : 'Extruded 2D Gallery Demo (18×12m)',
     displayUnit: 'm',
     ambientLux: 10,

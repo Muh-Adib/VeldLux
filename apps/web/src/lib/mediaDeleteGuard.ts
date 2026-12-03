@@ -144,7 +144,10 @@ export async function verifyAndDeleteMediaAsset(
     if (err instanceof CoordinationLockError) {
       return { deleted: false, reason: err.message };
     }
-    throw err;
+    // P2 (storage-integrity review): a typed error escaping the UNSETTLED body
+    // (e.g. quota from deleteAsset) now propagates verbatim instead of being
+    // rewrapped — surface it fail-closed with its original message too.
+    return { deleted: false, reason: err instanceof Error ? err.message : String(err) };
   }
 }
 

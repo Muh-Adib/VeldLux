@@ -490,6 +490,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                         value={renameValue}
                         onChange={(e) => setRenameValue(e.target.value)}
                         autoFocus
+                        maxLength={500}
                         aria-label="New project name"
                         className="min-w-0 flex-1 rounded border border-slate-600 bg-[#090d14] px-2 py-1 text-xs text-white"
                       />
