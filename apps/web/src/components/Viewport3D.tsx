@@ -910,11 +910,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
         <ProjectionGizmo
           project={project}
-          selectedId={
-            project.cameraMode === 'walkthrough' || project.workspaceMode === 'simulate'
-              ? null
-              : selectedId
-          }
+          selectedId={project.cameraMode === 'walkthrough' ? null : selectedId}
           onUpdateProjector={onUpdateProjector}
           onUpdateFixture={onUpdateFixture}
         />

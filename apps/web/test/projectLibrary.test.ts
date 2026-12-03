@@ -212,7 +212,7 @@ describe('trashProject is non-destructive (senior-review P1 #1)', () => {
     const { indexedDB } = globalThis as unknown as { indexedDB: IDBFactory };
 
     // (a) LEGACY: structurally valid record missing name → fixable, loads with fallback
-    await saveProject('legacy-no-name', 'Legacy', { name: 'Legacy', groups: [], projectors: [] });
+    await saveProject('legacy-no-name', 'Legacy', { name: 'Legacy', groups: [] });
     const dbA = await new Promise<IDBDatabase>((resolve, reject) => {
       const r = indexedDB.open('veldlux-projects');
       r.onsuccess = () => resolve(r.result);
@@ -224,7 +224,7 @@ describe('trashProject is non-destructive (senior-review P1 #1)', () => {
       name: 'Legacy',
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      snapshot: { groups: [], projectors: [] }, // missing name → fixable
+      snapshot: { groups: [] }, // missing name → fixable
     });
     await new Promise((r) => (txA.oncomplete = r));
     dbA.close();
@@ -344,7 +344,7 @@ describe('v1 -> v2 migration, atomic save, restore & version ref protection', ()
 
 describe('loadProject validation fallback', () => {
   test('patches legacy record missing snapshot.name via fallbackProjectName (fixable class)', async () => {
-    await saveProject('legacy', 'Legacy', { name: 'Legacy', groups: [], projectors: [] });
+    await saveProject('legacy', 'Legacy', { name: 'Legacy', groups: [] });
     // Force a malformed inner name by direct IDB write.
     const { indexedDB } = globalThis as unknown as { indexedDB: IDBFactory };
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -358,7 +358,7 @@ describe('loadProject validation fallback', () => {
       name: 'Legacy',
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      snapshot: { groups: [], projectors: [] },
+      snapshot: { groups: [] },
     });
     await new Promise((r) => (tx.oncomplete = r));
     db.close();

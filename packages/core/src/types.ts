@@ -462,8 +462,6 @@ export interface QcAuditReport {
 }
 
 export interface VeldLuxProject {
-  /** Stable slug identifying the source preset (optional; `id` is the unique instance key). */
-  presetId?: string;
   version: '2.0';
   revision?: number;
   id: string;

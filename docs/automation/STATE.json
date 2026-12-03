@@ -1,20 +1,20 @@
 {
   "schema": "veldlux-automation-state/1",
   "baseline_sha": "9930cdf",
-  "current_card": "cmx61s2ll007pp701rhw23pe8",
-  "phase": "batch3-f05-slice1-complete",
-  "attempt_count": "7",
-  "last_passing_sha": "cf6bdab",
-  "candidate_sha": "cf6bdab",
+  "current_card": null,
+  "phase": "batch2-complete-awaiting-batch3",
+  "attempt_count": "5",
+  "last_passing_sha": "a17df4d",
+  "candidate_sha": "a17df4d",
   "evidence_paths": [
-    "docs/automation/evidence/batch3-f05-slice1-2026-12-03.md",
     "docs/automation/evidence/batch2-f04-quota-trash-2026-12-03.md",
     "docs/automation/evidence/batch2-remediation-2026-12-03.md",
-    "docs/automation/evidence/batch2-final-gate-2026-12-03.md"
+    "docs/automation/evidence/batch2-final-gate-2026-12-03.md",
+    "docs/architecture/CROSS-TAB-MEDIA-COORDINATION.md"
   ],
   "blocked": [],
-  "next_action": "F-05 slice 1 (workspaceMode core state + Ctrl+1/2 wiring, Escape exit, gizmo hidden, toolbar locked) pushed at cf6bdab; slice 2 = block mutation commands in simulate + browser E2E; then F-08",
+  "next_action": "Awaiting remaining 2 independent reviewers (storage-integrity, concurrency); then finalize Batch 2 gate and proceed to Batch 3 (F-05, F-08)",
   "model_route_verified": false,
   "writer_lock": null,
-  "notes": "Narrow gate at cf6bdab: typecheck exit 0 + 87 unit tests pass. Batch-boundary full gate (build + Playwright E2E) deferred to end of Batch 3."
+  "notes": "MANUAL session (owner instructed no Troupe automation). Full gate = typecheck+test+build+Playwright E2E at exact SHA; targeted = unit subset. Permanent deletion/GC remains disabled pending owner retention decision."
 }

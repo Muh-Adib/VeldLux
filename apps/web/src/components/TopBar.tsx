@@ -61,7 +61,6 @@ interface TopBarProps {
   onExportTechRiderPdf: () => void;
   onExportFlxJson: () => void;
   onEnable1to1: () => void;
-  onWorkspaceMode: (mode: 'design' | 'simulate') => void;
 }
 
 const CAMERA_MODES: Array<{ id: CameraMode; label: string }> = [
@@ -104,7 +103,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   onExportTechRiderHtml,
   onExportFlxJson,
   onEnable1to1,
-  onWorkspaceMode,
 }) => {
   const jsonFileRef = useRef<HTMLInputElement>(null);
   const meshFileRef = useRef<HTMLInputElement>(null);
@@ -255,49 +253,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         ))}
       </div>
 
-      {/* F-05 Design/Simulate workspace toggle */}
-      <div
-        role="group"
-        aria-label="Workspace mode"
-        data-testid="workspace-toggle"
-        className="flex shrink-0 items-center gap-0.5 rounded-md border border-slate-800 bg-[#090d14] p-0.5"
-      >
-        <button
-          type="button"
-          onClick={() => onWorkspaceMode('design')}
-          aria-pressed={project.workspaceMode === 'design'}
-          data-testid="workspace-mode-design"
-          title="Design Workspace — editing enabled (Ctrl+1)"
-          className={`min-h-[24px] rounded px-2 py-1 font-medium transition ${
-            project.workspaceMode === 'design'
-              ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          Design
-        </button>
-        <button
-          type="button"
-          onClick={() => onWorkspaceMode('simulate')}
-          aria-pressed={project.workspaceMode === 'simulate'}
-          data-testid="workspace-mode-simulate"
-          title="Simulate Workspace — playback, editing disabled (Ctrl+2)"
-          className={`min-h-[24px] rounded px-2 py-1 font-medium transition ${
-            project.workspaceMode === 'simulate'
-              ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          Simulate
-        </button>
-      </div>
-
-      {/* Modeling, Optics, Heatmap, QC & Export Tools — locked in F-05 simulate mode */}
-      <div
-        className="flex shrink-0 items-center gap-1"
-        aria-disabled={project.workspaceMode === 'simulate'}
-        data-testid="toolbar-mutators"
-      >
+      {/* Modeling, Optics, Heatmap, QC & Export Tools */}
+      <div className="flex shrink-0 items-center gap-1">
         <input
           ref={meshFileRef}
           type="file"
