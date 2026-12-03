@@ -460,11 +460,13 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                         {item.label}
                       </option>
                     ))}
-                    {libraryAssets.map((a) => (
-                      <option key={a.id} value={toMediaLibraryRef(a.id)}>
-                        {a.kind === 'video' ? '🎬' : '🖼'} {a.name}
-                      </option>
-                    ))}
+                    {libraryAssets
+                      .filter((a) => a.kind !== 'model')
+                      .map((a) => (
+                        <option key={a.id} value={toMediaLibraryRef(a.id)}>
+                          {a.kind === 'video' ? '🎬' : '🖼'} {a.name}
+                        </option>
+                      ))}
                     {grp.mediaMode === 'custom-media' &&
                       grp.mediaUrl &&
                       !currentInBuiltIn &&

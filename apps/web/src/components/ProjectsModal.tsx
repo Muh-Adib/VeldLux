@@ -58,10 +58,15 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
   hasUnsavedChanges = false,
 }) => {
   const [projects, setProjects] = useState<ProjectRecordMeta[]>([]);
+  const [trashedProjects, setTrashedProjects] = useState<
+    Array<ProjectRecordMeta & { trashedAt: number }>
+  >([]);
+  const [view, setView] = useState<'active' | 'trash'>('active');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [confirmTrashId, setConfirmTrashId] = useState<string | null>(null);
 
   // Version history state
   const [historyFor, setHistoryFor] = useState<{ id: string; name: string } | null>(null);
@@ -76,21 +81,30 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
   const refresh = useCallback(() => {
     setBusy(true);
     setErrorMsg(null);
-    listProjects()
-      .then(setProjects)
-      .catch((err) => {
+    Promise.allSettled([listProjects(), listTrashedProjects()]).then(([activeRes, trashRes]) => {
+      if (activeRes.status === 'fulfilled') {
+        setProjects(activeRes.value);
+      } else {
         setProjects([]);
-        setErrorMsg(`Gagal memuat daftar proyek: ${err instanceof Error ? err.message : String(err)}`);
-      })
-      .finally(() => setBusy(false));
+        setErrorMsg(
+          `Gagal memuat daftar proyek: ${activeRes.reason instanceof Error ? activeRes.reason.message : String(activeRes.reason)}`,
+        );
+      }
+      if (trashRes.status === 'fulfilled') {
+        setTrashedProjects(trashRes.value);
+      }
+      setBusy(false);
+    });
   }, []);
 
   useEffect(() => {
     if (open) {
       setHistoryFor(null);
       setConfirmRestoreId(null);
+      setConfirmTrashId(null);
       setPendingAction(null);
       setErrorMsg(null);
+      setView('active');
       refresh();
       return subscribeCrossTabEvents((ev) => {
         if (ev.kind === 'project-changed' || ev.kind === 'version-changed') {
@@ -212,42 +226,70 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
             </button>
           ) : (
             <>
-              <button
-                type="button"
-                onClick={() =>
-                  runWithUnsavedGuard('buat New Project', () => {
-                    onNewProject();
-                    onClose();
-                  })
-                }
-                className="inline-flex items-center gap-1.5 rounded-md bg-cyan-600/90 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-500"
-              >
-                <Plus className="h-4 w-4" /> New Project
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onSaveAs();
-                }}
-                className="inline-flex items-center gap-1.5 rounded-md bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
-                title="Simpan salinan proyek aktif dengan ID dan nama baru (Ctrl+Shift+S)"
-              >
-                <CopyPlus className="h-3.5 w-3.5 text-cyan-400" /> Save As…
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  runWithUnsavedGuard('buka Sample: Magic Splash', () => {
-                    onOpenSample();
-                    onClose();
-                  })
-                }
-                className="inline-flex items-center gap-1.5 rounded-md bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
-                title="Open the bundled Magic Splash sample as an editable project"
-              >
-                <FolderOpen className="h-4 w-4" /> Open Sample: Magic Splash
-              </button>
+              <div className="flex rounded-md border border-slate-800 bg-[#090d14] p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setView('active')}
+                  className={`rounded px-2.5 py-1 font-medium ${
+                    view === 'active'
+                      ? 'bg-cyan-500/20 text-cyan-300'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Aktif ({projects.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView('trash')}
+                  className={`rounded px-2.5 py-1 font-medium ${
+                    view === 'trash'
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Sampah ({trashedProjects.length})
+                </button>
+              </div>
+              {view === 'active' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      runWithUnsavedGuard('buat New Project', () => {
+                        onNewProject();
+                        onClose();
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-md bg-cyan-600/90 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-500"
+                  >
+                    <Plus className="h-4 w-4" /> New Project
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onSaveAs();
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                    title="Simpan salinan proyek aktif dengan ID dan nama baru (Ctrl+Shift+S)"
+                  >
+                    <CopyPlus className="h-3.5 w-3.5 text-cyan-400" /> Save As…
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      runWithUnsavedGuard('buka Sample: Magic Splash', () => {
+                        onOpenSample();
+                        onClose();
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-md bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                    title="Open the bundled Magic Splash sample as an editable project"
+                  >
+                    <FolderOpen className="h-4 w-4" /> Open Sample: Magic Splash
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 aria-label="Refresh project list"
@@ -362,14 +404,60 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
             </>
           )}
 
-          {!busy && !historyFor && projects.length === 0 && (
+          {!busy && !historyFor && view === 'active' && projects.length === 0 && (
             <p className="py-8 text-center text-sm text-slate-500">
               Belum ada proyek tersimpan. Gunakan <strong>Save (Ctrl+S)</strong> di TopBar untuk
               menyimpan proyek saat ini, atau mulai <strong>New Project</strong>.
             </p>
           )}
 
-          {!busy && !historyFor && projects.length > 0 && (
+          {!busy && !historyFor && view === 'trash' && trashedProjects.length === 0 && (
+            <p className="py-8 text-center text-sm text-slate-500">
+              Sampah proyek kosong. Proyek yang dipindah ke Sampah tetap menyimpan riwayat versi dan
+              dapat dipulihkan di sini; penghapusan permanen menunggu kebijakan retensi.
+            </p>
+          )}
+
+          {!busy && !historyFor && view === 'trash' && trashedProjects.length > 0 && (
+            <ul className="space-y-2">
+              {trashedProjects.map((p) => (
+                <li
+                  key={p.id}
+                  className="flex items-center justify-between rounded-lg border border-amber-500/30 bg-[#171106] px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-medium text-white">{p.name}</p>
+                    <p className="text-[10px] text-slate-400">
+                      Di-Sampah {fmtDate(p.trashedAt)} · riwayat versi & referensi media tetap
+                      dilindungi
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Restore project ${p.name} from trash`}
+                    className="inline-flex items-center gap-1 rounded bg-emerald-600/90 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                    onClick={async () => {
+                      try {
+                        const ok = await restoreTrashedProject(p.id);
+                        if (!ok) {
+                          setErrorMsg(`Proyek "${p.name}" tidak ada di Sampah.`);
+                        }
+                      } catch (err) {
+                        setErrorMsg(
+                          `Gagal memulihkan "${p.name}": ${err instanceof Error ? err.message : String(err)}`,
+                        );
+                      }
+                      refresh();
+                    }}
+                  >
+                    <RotateCcw className="h-3 w-3" /> Pulihkan
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {!busy && !historyFor && view === 'active' && projects.length > 0 && (
             <ul className="space-y-2">
               {projects.map((p) => (
                 <li
@@ -465,18 +553,44 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          aria-label={`Move project ${p.name} to trash`}
-                          title="Pindahkan ke Sampah — riwayat versi tetap dilindungi (penghapusan permanen menunggu kebijakan retensi)"
-                          className="rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
-                          onClick={async () => {
-                            await trashProject(p.id);
-                            refresh();
-                          }}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {confirmTrashId === p.id ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await trashProject(p.id);
+                                } catch (err) {
+                                  setErrorMsg(
+                                    `Gagal memindahkan "${p.name}" ke Sampah: ${err instanceof Error ? err.message : String(err)}`,
+                                  );
+                                }
+                                setConfirmTrashId(null);
+                                refresh();
+                              }}
+                              className="rounded bg-rose-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-rose-500"
+                            >
+                              Ke Sampah
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmTrashId(null)}
+                              className="rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-300"
+                            >
+                              Batal
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label={`Move project ${p.name} to trash`}
+                            title="Pindahkan ke Sampah — riwayat versi tetap dilindungi, dapat dipulihkan dari tab Sampah (penghapusan permanen menunggu kebijakan retensi)"
+                            className="rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+                            onClick={() => setConfirmTrashId(p.id)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     </>
                   )}

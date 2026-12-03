@@ -117,6 +117,7 @@ test('trashed project disappears from active list (record + versions retained)',
   const activeRow = pageA.locator('li').filter({ has: pageA.getByText('AKTIF') }).first();
   await expect(activeRow).toBeVisible({ timeout: 5000 });
   await activeRow.getByRole('button', { name: /Move project .* to trash/i }).click();
+  await pageA.getByRole('button', { name: 'Ke Sampah' }).click();
   await pageA.waitForTimeout(500);
 
   // Row gone from active list

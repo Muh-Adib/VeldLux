@@ -318,7 +318,13 @@ export const App: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const handleImport3DModel = async (file: File): Promise<boolean> => {
+  /**
+   * Import a 3D model. When `relinkVenueId` is provided (relink banner flow),
+   * the parsed venue KEEPS the saved venue identity and preserved metadata
+   * (floorPlan, trusses/soffits, reflectance, scaleVerification) so relinking a
+   * missing asset never silently replaces the venue the user just opened.
+   */
+  const handleImport3DModel = async (file: File, relinkVenueId?: string): Promise<boolean> => {
     try {
       const buf = await file.arrayBuffer();
       let modelUrl: string | undefined;
@@ -328,9 +334,31 @@ export const App: React.FC = () => {
       } catch {
         // Fallback to RAM-only if media DB is unavailable
       }
-      const venue = await loadVenueFrom3DAsset(buf, file.name, { modelUrl });
-      dispatch({ type: 'SET_VENUE', venue });
-      flashNotice(`Loaded 3D Venue "${file.name}" (scale ${venue.scaleFactor}×)`);
+      const parsed = await loadVenueFrom3DAsset(buf, file.name, { modelUrl });
+      if (relinkVenueId) {
+        const cur = store.getState().venue;
+        if (cur.id === relinkVenueId) {
+          // Preserve saved identity + metadata; take only fresh geometry.
+          const mergedVenue: Venue = {
+            ...cur,
+            layers: parsed.layers,
+            bounds: parsed.bounds,
+            sourceKind: parsed.sourceKind,
+            modelUrl: modelUrl ?? cur.modelUrl,
+          };
+          dispatch({ type: 'SET_VENUE', venue: mergedVenue });
+          flashNotice(
+            `Venue "${cur.name}" berhasil direlink ke "${file.name}" — floorPlan, truss, dan pengaturan tetap dipertahankan`,
+          );
+          return true;
+        }
+        flashNotice(
+          `Venue aktif berubah saat relink (LiveSync/edit). Model tersimpan di Media Library; buka proyek lagi lalu Relink ulang.`,
+        );
+        return false;
+      }
+      dispatch({ type: 'SET_VENUE', venue: parsed });
+      flashNotice(`Loaded 3D Venue "${file.name}" (scale ${parsed.scaleFactor}×)`);
       return true;
     } catch (err) {
       flashNotice(`Failed to parse 3D model: ${String(err)}`);
@@ -615,10 +643,16 @@ export const App: React.FC = () => {
                           if (!f) return;
                           try {
                             if (m.kind === 'model') {
-                              const ok = await handleImport3DModel(f);
+                              const ok = await handleImport3DModel(f, m.targetId);
                               if (!ok) return;
                             } else if (m.kind === 'floorplan') {
                               const meta = await saveMediaAsset(f);
+                              if (meta.kind !== 'image') {
+                                flashNotice(
+                                  `File "${f.name}" bukan gambar (${meta.kind}). Floor plan membutuhkan file gambar.`,
+                                );
+                                return;
+                              }
                               const curVenue = store.getState().venue;
                               if (curVenue.floorPlan) {
                                 dispatch({
@@ -635,6 +669,12 @@ export const App: React.FC = () => {
                               }
                             } else if (m.kind === 'media' && m.targetKind === 'projector' && m.targetId) {
                               const meta = await saveMediaAsset(f);
+                              if (meta.kind === 'model') {
+                                flashNotice(
+                                  `File "${f.name}" adalah model 3D — tidak dapat digunakan sebagai media proyektor.`,
+                                );
+                                return;
+                              }
                               const head = store.getState().projectors.find((p) => p.id === m.targetId);
                               if (head) {
                                 dispatch({
