@@ -112,9 +112,13 @@ export async function saveProject(
   }
   const tx = db.transaction(STORE, 'readwrite');
   const store = tx.objectStore(STORE);
-  const existing = await new Promise<ProjectRecord | undefined>((resolve) => {
+  const existing = await new Promise<ProjectRecord | undefined>((resolve, reject) => {
     const r = store.get(id);
     r.onsuccess = () => resolve(r.result as ProjectRecord | undefined);
+    r.onerror = () => reject(r.error);
+  }).catch((err) => {
+    db.close();
+    throw toStorageError(err, 'projectStore.get');
   });
   const rec: ProjectRecord = {
     id,
@@ -214,9 +218,13 @@ export async function renameProject(id: string, name: string): Promise<void> {
   const db = await openDb();
   const tx = db.transaction(STORE, 'readwrite');
   const store = tx.objectStore(STORE);
-  const existing = await new Promise<ProjectRecord | undefined>((resolve) => {
+  const existing = await new Promise<ProjectRecord | undefined>((resolve, reject) => {
     const r = store.get(id);
     r.onsuccess = () => resolve(r.result as ProjectRecord | undefined);
+    r.onerror = () => reject(r.error);
+  }).catch((err) => {
+    db.close();
+    throw toStorageError(err, 'projectStore.get');
   });
   if (existing) {
     const inner = existing.snapshot as Record<string, unknown> | null;
@@ -268,6 +276,11 @@ export async function deleteProject(id: string): Promise<void> {
 
 let versionCounter = 0;
 
+function makeVersionId(projectId: string, now: number): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${projectId}:${now}:${versionCounter++}:${rand}`;
+}
+
 /**
  * Append a version snapshot for a project. Versions are immutable; each call
  * creates a new record. `label` is a human-readable version name.
@@ -287,15 +300,16 @@ export async function saveProjectVersion(
   }
   const db = await openDb();
   const tx = db.transaction(VERSIONS, 'readwrite');
+  const now = Date.now();
   const rec: ProjectVersionRecord = {
-    id: `${projectId}:${Date.now()}:${versionCounter++}`,
+    id: makeVersionId(projectId, now),
     projectId,
     label,
     summary,
-    savedAt: Date.now(),
+    savedAt: now,
     snapshot,
   };
-  tx.objectStore(VERSIONS).put(rec);
+  tx.objectStore(VERSIONS).add(rec);
   try {
     await txDone(tx);
   } catch (err) {
@@ -329,9 +343,13 @@ export async function saveProjectWithVersion(
   const tx = db.transaction([STORE, VERSIONS], 'readwrite');
   const store = tx.objectStore(STORE);
   const versions = tx.objectStore(VERSIONS);
-  const existing = await new Promise<ProjectRecord | undefined>((resolve) => {
+  const existing = await new Promise<ProjectRecord | undefined>((resolve, reject) => {
     const r = store.get(id);
     r.onsuccess = () => resolve(r.result as ProjectRecord | undefined);
+    r.onerror = () => reject(r.error);
+  }).catch((err) => {
+    db.close();
+    throw toStorageError(err, 'saveProjectWithVersion');
   });
   const now = Date.now();
   const rec: ProjectRecord = {
@@ -342,7 +360,7 @@ export async function saveProjectWithVersion(
     snapshot,
   };
   const version: ProjectVersionRecord = {
-    id: `${id}:${now}:${versionCounter++}`,
+    id: makeVersionId(id, now),
     projectId: id,
     label,
     summary,
@@ -350,7 +368,7 @@ export async function saveProjectWithVersion(
     snapshot,
   };
   store.put(rec);
-  versions.put(version);
+  versions.add(version);
   try {
     await txDone(tx);
   } catch (err) {
@@ -427,7 +445,7 @@ export async function restoreProjectVersion(
     snapshot: restoredSnap,
   };
   const newVersion: ProjectVersionRecord = {
-    id: `${projectId}:${now}:${versionCounter++}`,
+    id: makeVersionId(projectId, now),
     projectId,
     label: `Restore: ${targetVersion.label}`,
     summary: `Dipulihkan dari versi "${targetVersion.label}"`,
@@ -436,7 +454,7 @@ export async function restoreProjectVersion(
   };
 
   store.put(updatedProject);
-  versions.put(newVersion);
+  versions.add(newVersion);
   try {
     await txDone(tx);
   } catch (err) {

@@ -199,7 +199,7 @@ export const App: React.FC = () => {
         // localStorage quota is secondary to IndexedDB
       }
       savedRevisionRef.current = cur.revision;
-      setSaveStatus('saved');
+      setSaveStatus(store.getState().revision === cur.revision ? 'saved' : 'unsaved');
       setLastSavedAt(Date.now());
       flashNotice(`Saved "${cur.name}" (${label})`);
     } catch (err) {
@@ -227,7 +227,7 @@ export const App: React.FC = () => {
         rawSnapshot as VeldLuxProject,
       );
       dispatch({ type: 'REPLACE_PROJECT', project: rehydrated });
-      savedRevisionRef.current = rehydrated.revision;
+      savedRevisionRef.current = store.getState().revision;
       setSaveStatus('saved');
       setMissingAssets(missing);
       if (missing.length > 0) {
@@ -592,6 +592,36 @@ export const App: React.FC = () => {
                           try {
                             if (m.kind === 'model') {
                               await handleImport3DModel(f);
+                            } else if (m.kind === 'floorplan') {
+                              const meta = await saveMediaAsset(f);
+                              const curVenue = store.getState().venue;
+                              if (curVenue.floorPlan) {
+                                dispatch({
+                                  type: 'SET_VENUE',
+                                  venue: {
+                                    ...curVenue,
+                                    floorPlan: {
+                                      ...curVenue.floorPlan,
+                                      fileName: meta.name,
+                                      imageUrl: toMediaLibraryRef(meta.id),
+                                    },
+                                  },
+                                });
+                              }
+                            } else if (m.kind === 'media' && m.targetKind === 'projector' && m.targetId) {
+                              const meta = await saveMediaAsset(f);
+                              const head = store.getState().projectors.find((p) => p.id === m.targetId);
+                              if (head) {
+                                dispatch({
+                                  type: 'UPSERT_PROJECTORS',
+                                  projectors: [
+                                    {
+                                      ...head,
+                                      customMediaUrl: toMediaLibraryRef(meta.id),
+                                    },
+                                  ],
+                                });
+                              }
                             } else if (m.kind === 'media' && m.targetId) {
                               const meta = await saveMediaAsset(f);
                               if (meta.kind !== 'model') {
@@ -604,9 +634,6 @@ export const App: React.FC = () => {
                                   mediaKind: meta.kind,
                                 });
                               }
-                            } else {
-                              const meta = await saveMediaAsset(f);
-                              flashNotice(`Uploaded "${meta.name}" untuk relink`);
                             }
                             setMissingAssets((prev) =>
                               prev.filter(
@@ -718,6 +745,7 @@ export const App: React.FC = () => {
                 type: 'REPLACE_PROJECT',
                 project: { ...store.getState(), name: newName },
               });
+              savedRevisionRef.current = store.getState().revision;
             }
           }}
           onOpenProject={(snapshot) => {
@@ -726,7 +754,7 @@ export const App: React.FC = () => {
           onNewProject={() => {
             const next = createProjectFromPreset('blank-studio');
             dispatch({ type: 'REPLACE_PROJECT', project: next });
-            savedRevisionRef.current = next.revision;
+            savedRevisionRef.current = store.getState().revision;
             setSaveStatus('saved');
             setMissingAssets([]);
             setSelectedId(null);
@@ -735,7 +763,7 @@ export const App: React.FC = () => {
           onOpenSample={() => {
             const next = createMagicSplashPreset();
             dispatch({ type: 'REPLACE_PROJECT', project: next });
-            savedRevisionRef.current = next.revision;
+            savedRevisionRef.current = store.getState().revision;
             setSaveStatus('saved');
             setMissingAssets([]);
             setSelectedId(next.projectors[0]?.id ?? null);
@@ -762,7 +790,7 @@ export const App: React.FC = () => {
                   await saveSnapshotAs(newId, trimmed, cur);
                   const copyProject: VeldLuxProject = { ...cur, id: newId, name: trimmed };
                   dispatch({ type: 'REPLACE_PROJECT', project: copyProject });
-                  savedRevisionRef.current = copyProject.revision;
+                  savedRevisionRef.current = store.getState().revision;
                   setSaveStatus('saved');
                   setLastSavedAt(Date.now());
                   setSaveAsOpen(false);

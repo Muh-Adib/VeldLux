@@ -9,6 +9,7 @@ export interface MissingProjectAsset {
   assetId: string;
   location: string;
   kind: 'model' | 'floorplan' | 'media';
+  targetKind?: 'venue' | 'group' | 'projector';
   targetId?: string;
   expectedName?: string;
 }
@@ -106,6 +107,7 @@ export async function rehydrateProjectAssets(
               assetId,
               location: `Screen Group "${g.name}"`,
               kind: 'media',
+              targetKind: 'group',
               targetId: g.id,
               expectedName: g.mediaName,
             });
@@ -126,6 +128,7 @@ export async function rehydrateProjectAssets(
             assetId,
             location: `Projector "${p.name}"`,
             kind: 'media',
+            targetKind: 'projector',
             targetId: p.id,
           });
         }

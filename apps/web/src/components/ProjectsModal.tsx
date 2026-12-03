@@ -320,7 +320,11 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                           <>
                             <button
                               type="button"
-                              onClick={() => handleRestoreVersion(v.id)}
+                              onClick={() =>
+                                runWithUnsavedGuard(`restore versi "${v.label}"`, () => {
+                                  void handleRestoreVersion(v.id);
+                                })
+                              }
                               className="rounded bg-amber-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-amber-500"
                             >
                               Konfirmasi Restore
