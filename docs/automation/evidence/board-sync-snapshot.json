@@ -1,0 +1,34 @@
+{
+  "schema": "veldlux-board-sync/2",
+  "entries": [
+    {
+      "card_id": "cmx5xdluf002tp701ye76uo5t",
+      "candidate_sha": "3a5a5b8",
+      "evidence_path": "docs/automation/evidence/r1.md",
+      "checklist_result": "slice1 done",
+      "proposed_status": "On Progress",
+      "supersedes": null,
+      "queued_at": "2026-12-02T13:17:10.716769Z",
+      "synced": true,
+      "superseded": true
+    },
+    {
+      "card_id": "cmx5xdluf002tp701ye76uo5t",
+      "candidate_sha": "3a5a5b8",
+      "evidence_path": "docs/automation/evidence/r2.md",
+      "checklist_result": "review pass",
+      "proposed_status": "Review & QA",
+      "supersedes": "On Progress",
+      "queued_at": "2026-12-02T13:17:10.910401Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx61s2ll007pp701rhw23pe8",
+      "candidate_sha": "cf6bdab",
+      "evidence_path": "docs/automation/evidence/batch3-f05-slice1-2026-12-03.md",
+      "checklist_result": "F-05 slice 1: workspaceMode core state + UI wiring implemented, 87 tests pass",
+      "proposed_status": "REVIEW",
+      "enqueued_at": "2026-12-03T18:10:00Z"
+    }
+  ]
+}
