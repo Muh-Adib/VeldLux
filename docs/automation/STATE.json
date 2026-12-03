@@ -1,14 +1,16 @@
 {
   "schema": "veldlux-automation-state/1",
-  "baseline_sha": "3a5a5b8",
-  "current_card": null,
-  "phase": "idle",
-  "attempt_count": "0",
-  "last_passing_sha": null,
-  "candidate_sha": null,
-  "evidence_paths": [],
+  "baseline_sha": "9930cdf",
+  "current_card": "cmx5xe0vw003hp7016ij1le6w",
+  "phase": "batch2-in-progress",
+  "attempt_count": "1",
+  "last_passing_sha": "5352f6c",
+  "candidate_sha": "5352f6c",
+  "evidence_paths": [
+    "docs/automation/evidence/batch2-f04-quota-trash-2026-12-03.md"
+  ],
   "blocked": [],
-  "next_action": "awaiting activation gate",
+  "next_action": "Implement cross-tab lock & LiveSync media safety (cmx5xe0vw003hp7016ij1le6w), then real WebM browser QA (cmx5xe3lz003np7011hbhfhqb) and orphan GC (cmx5xdy4o003bp70142rlckpw)",
   "model_route_verified": false,
   "writer_lock": null
 }
