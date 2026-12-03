@@ -3,9 +3,9 @@
   "baseline_sha": "9930cdf",
   "current_card": null,
   "phase": "batch2-complete-awaiting-batch3",
-  "attempt_count": "5",
-  "last_passing_sha": "a17df4d",
-  "candidate_sha": "a17df4d",
+  "attempt_count": "6",
+  "last_passing_sha": "626d26c",
+  "candidate_sha": "626d26c",
   "evidence_paths": [
     "docs/automation/evidence/batch2-f04-quota-trash-2026-12-03.md",
     "docs/automation/evidence/batch2-remediation-2026-12-03.md",
@@ -13,8 +13,8 @@
     "docs/architecture/CROSS-TAB-MEDIA-COORDINATION.md"
   ],
   "blocked": [],
-  "next_action": "Awaiting remaining 2 independent reviewers (storage-integrity, concurrency); then finalize Batch 2 gate and proceed to Batch 3 (F-05, F-08)",
+  "next_action": "Batch 2 storage-integrity review closed (F7 stale; F1-F6 fixed+tested at 626d26c); concurrency reviewer still pending; then Batch 3 (F-05 in progress, F-08)",
   "model_route_verified": false,
   "writer_lock": null,
-  "notes": "MANUAL session (owner instructed no Troupe automation). Full gate = typecheck+test+build+Playwright E2E at exact SHA; targeted = unit subset. Permanent deletion/GC remains disabled pending owner retention decision."
+  "notes": "MANUAL session (owner instructed no Troupe automation). Full gate at 626d26c = typecheck+86 unit tests+build+8 Playwright E2E. F-05 wip commit 4e862f5 (workspaceMode core state) precedes the fix commit. Permanent deletion/GC remains disabled pending owner retention decision."
 }
