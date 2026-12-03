@@ -25,8 +25,9 @@ import {
   saveMediaAsset,
   type MediaAssetMeta,
 } from '../lib/mediaLibrary';
-import { listSavedProjectSnapshots } from '../lib/projectLibrary';
+import { listAllProjectVersionSnapshots, listSavedProjectSnapshots } from '../lib/projectLibrary';
 import { readLocalDraftStatus, verifyAndDeleteMediaAsset } from '../lib/mediaDeleteGuard';
+import { readActiveOtherTabs, subscribeCrossTabEvents } from '../lib/crossTabCoordinator';
 import { invalidateMediaTexture } from '../lib/videoTexture';
 
 /**
@@ -76,6 +77,9 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
   const [savedProjects, setSavedProjects] = useState<
     Array<{ id: string; name: string; snapshot: unknown }>
   >([]);
+  const [versionSnapshots, setVersionSnapshots] = useState<
+    Array<{ id: string; projectId: string; label?: string; snapshot: unknown }>
+  >([]);
   const [loadingAssets, setLoadingAssets] = useState(false);
   const [hasLoadedAssets, setHasLoadedAssets] = useState(false);
   const [libraryLoadError, setLibraryLoadError] = useState<string | null>(null);
@@ -96,7 +100,8 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
       listMediaAssets(),
       listTrashedMediaAssets(),
       listSavedProjectSnapshots(),
-    ]).then(([assetsRes, trashRes, savedRes]) => {
+      listAllProjectVersionSnapshots(),
+    ]).then(([assetsRes, trashRes, savedRes, versionsRes]) => {
       if (assetsRes.status === 'fulfilled') {
         setAssets(assetsRes.value);
         setHasLoadedAssets(true);
@@ -113,6 +118,9 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
       if (savedRes.status === 'fulfilled') {
         setSavedProjects(savedRes.value);
       }
+      if (versionsRes.status === 'fulfilled') {
+        setVersionSnapshots(versionsRes.value);
+      }
       setLoadingAssets(false);
     });
     navigator.storage?.estimate?.().then((e) => {
@@ -126,6 +134,12 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
       setAssigning(null);
       setConfirmTrashId(null);
       refresh();
+      return subscribeCrossTabEvents((ev) => {
+        if (ev.kind === 'media-changed' && ev.assetId) {
+          invalidateMediaTexture(toMediaLibraryRef(ev.assetId));
+        }
+        refresh();
+      });
     } else {
       setHasLoadedAssets(false);
     }
@@ -136,14 +150,24 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
       typeof window !== 'undefined' ? window.localStorage : null,
       localDraftKey,
     );
+    const otherTabs = readActiveOtherTabs();
     const refs = collectAllMediaReferences({
       currentProject,
       undoSnapshots,
       savedProjects,
+      versionSnapshots,
+      otherTabProjects: otherTabs.ok
+        ? otherTabs.tabs.map((t) => ({
+            tabId: t.tabId,
+            projectId: t.projectId,
+            projectName: t.projectName,
+            snapshot: t.snapshot,
+          }))
+        : [],
       localDraft: draftRes.status === 'ok' ? draftRes.draft : null,
     });
     return new Set(refs.map((r) => r.assetId));
-  }, [open, currentProject, undoSnapshots, savedProjects, localDraftKey]);
+  }, [open, currentProject, undoSnapshots, savedProjects, versionSnapshots, localDraftKey]);
 
   const missingGroups = useMemo(
     () => findMissingMediaGroups(currentProject, new Set(assets.map((a) => a.id))),
@@ -207,6 +231,7 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
             ? getLatestProjectState()
             : { currentProject, undoSnapshots },
         listSavedProjects: listSavedProjectSnapshots,
+        listProjectVersions: listAllProjectVersionSnapshots,
         deleteAsset: deleteMediaAsset,
         restoreAsset: restoreMediaAsset,
         onInvalidated: invalidateMediaTexture,

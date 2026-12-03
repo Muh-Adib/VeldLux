@@ -21,6 +21,7 @@ import {
   type ProjectVersionRecord,
 } from '../lib/projectLibrary';
 import { validateProjectSnapshot } from '../lib/projectValidation';
+import { subscribeCrossTabEvents } from '../lib/crossTabCoordinator';
 
 /**
  * ProjectsModal — project management dialog (FieldLux "File → Open…" parity).
@@ -89,6 +90,11 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
       setPendingAction(null);
       setErrorMsg(null);
       refresh();
+      return subscribeCrossTabEvents((ev) => {
+        if (ev.kind === 'project-changed' || ev.kind === 'version-changed') {
+          refresh();
+        }
+      });
     }
   }, [open, refresh]);
 

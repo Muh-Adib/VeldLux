@@ -45,6 +45,7 @@ import {
 } from './lib/projectRehydration';
 import { Viewport3D, type MeasurePoints } from './components/Viewport3D';
 import { connectLiveSync, type LiveSyncClient } from './lib/liveSync';
+import { clearTabPresence, publishTabPresence } from './lib/crossTabCoordinator';
 
 const LOCAL_DRAFT_KEY = 'veldlux_studio_v2_saved_snapshot';
 
@@ -147,6 +148,27 @@ export const App: React.FC = () => {
       cancelled = true;
       unsub();
       client.close();
+    };
+  }, [store]);
+
+  // Cross-tab presence registry: publish active project snapshot so other tabs
+  // never delete media still open or unsaved here; clean up on unload.
+  useEffect(() => {
+    publishTabPresence(project);
+  }, [project]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      publishTabPresence(store.getState());
+    }, 5000);
+    const onUnload = () => clearTabPresence();
+    window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('pagehide', onUnload);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('beforeunload', onUnload);
+      window.removeEventListener('pagehide', onUnload);
+      clearTabPresence();
     };
   }, [store]);
 
@@ -296,7 +318,7 @@ export const App: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const handleImport3DModel = async (file: File) => {
+  const handleImport3DModel = async (file: File): Promise<boolean> => {
     try {
       const buf = await file.arrayBuffer();
       let modelUrl: string | undefined;
@@ -309,8 +331,10 @@ export const App: React.FC = () => {
       const venue = await loadVenueFrom3DAsset(buf, file.name, { modelUrl });
       dispatch({ type: 'SET_VENUE', venue });
       flashNotice(`Loaded 3D Venue "${file.name}" (scale ${venue.scaleFactor}×)`);
+      return true;
     } catch (err) {
       flashNotice(`Failed to parse 3D model: ${String(err)}`);
+      return false;
     }
   };
 
@@ -591,7 +615,8 @@ export const App: React.FC = () => {
                           if (!f) return;
                           try {
                             if (m.kind === 'model') {
-                              await handleImport3DModel(f);
+                              const ok = await handleImport3DModel(f);
+                              if (!ok) return;
                             } else if (m.kind === 'floorplan') {
                               const meta = await saveMediaAsset(f);
                               const curVenue = store.getState().venue;

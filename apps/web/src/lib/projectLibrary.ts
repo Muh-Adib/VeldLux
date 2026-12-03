@@ -17,6 +17,7 @@
  */
 
 import { fallbackProjectName, validateProjectSnapshot } from './projectValidation';
+import { broadcastCrossTabEvent, withCoordinationLock } from './crossTabCoordinator';
 
 const DB_NAME = 'veldlux-projects';
 const DB_VERSION = 2;
@@ -97,46 +98,53 @@ export async function saveProject(
   name: string,
   snapshot: unknown,
 ): Promise<ProjectRecordMeta> {
-  const validation = validateProjectSnapshot(snapshot);
-  if (!validation.ok) {
-    throw new ProjectStorageError(
-      `saveProject rejected invalid snapshot: ${validation.reason}`,
-      'invalid',
-    );
-  }
-  let db: IDBDatabase;
-  try {
-    db = await openDb();
-  } catch (err) {
-    throw toStorageError(err, 'openDb');
-  }
-  const tx = db.transaction(STORE, 'readwrite');
-  const store = tx.objectStore(STORE);
-  const existing = await new Promise<ProjectRecord | undefined>((resolve, reject) => {
-    const r = store.get(id);
-    r.onsuccess = () => resolve(r.result as ProjectRecord | undefined);
-    r.onerror = () => reject(r.error);
-  }).catch((err) => {
-    db.close();
-    throw toStorageError(err, 'projectStore.get');
-  });
-  const rec: ProjectRecord = {
-    id,
-    name,
-    createdAt: existing?.createdAt ?? Date.now(),
-    updatedAt: Date.now(),
-    snapshot,
-  };
-  store.put(rec);
-  try {
-    await txDone(tx);
-  } catch (err) {
-    db.close();
-    throw toStorageError(err, 'saveProject');
-  }
-  db.close();
-  const { snapshot: _s, ...meta } = rec;
-  return meta;
+  return withCoordinationLock(
+    'saveProject',
+    async () => {
+      const validation = validateProjectSnapshot(snapshot);
+      if (!validation.ok) {
+        throw new ProjectStorageError(
+          `saveProject rejected invalid snapshot: ${validation.reason}`,
+          'invalid',
+        );
+      }
+      let db: IDBDatabase;
+      try {
+        db = await openDb();
+      } catch (err) {
+        throw toStorageError(err, 'openDb');
+      }
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      const existing = await new Promise<ProjectRecord | undefined>((resolve, reject) => {
+        const r = store.get(id);
+        r.onsuccess = () => resolve(r.result as ProjectRecord | undefined);
+        r.onerror = () => reject(r.error);
+      }).catch((err) => {
+        db.close();
+        throw toStorageError(err, 'projectStore.get');
+      });
+      const rec: ProjectRecord = {
+        id,
+        name,
+        createdAt: existing?.createdAt ?? Date.now(),
+        updatedAt: Date.now(),
+        snapshot,
+      };
+      store.put(rec);
+      try {
+        await txDone(tx);
+      } catch (err) {
+        db.close();
+        throw toStorageError(err, 'saveProject');
+      }
+      db.close();
+      broadcastCrossTabEvent({ kind: 'project-changed', projectId: id });
+      const { snapshot: _s, ...meta } = rec;
+      return meta;
+    },
+    { requireLock: false },
+  );
 }
 
 /** List all saved projects (metadata only, newest first). */
@@ -211,63 +219,77 @@ export async function loadProject(id: string): Promise<ProjectRecord | null> {
 
 /** Rename a saved project and sync the name inside its snapshot payload. */
 export async function renameProject(id: string, name: string): Promise<void> {
-  const trimmed = name.trim();
-  if (!trimmed) {
-    throw new ProjectStorageError('renameProject: name must not be blank', 'invalid');
-  }
-  const db = await openDb();
-  const tx = db.transaction(STORE, 'readwrite');
-  const store = tx.objectStore(STORE);
-  const existing = await new Promise<ProjectRecord | undefined>((resolve, reject) => {
-    const r = store.get(id);
-    r.onsuccess = () => resolve(r.result as ProjectRecord | undefined);
-    r.onerror = () => reject(r.error);
-  }).catch((err) => {
-    db.close();
-    throw toStorageError(err, 'projectStore.get');
-  });
-  if (existing) {
-    const inner = existing.snapshot as Record<string, unknown> | null;
-    store.put({
-      ...existing,
-      name: trimmed,
-      updatedAt: Date.now(),
-      // F-04 fix: keep snapshot.name in sync with the record name.
-      snapshot:
-        inner && typeof inner === 'object' ? { ...inner, name: trimmed } : inner,
-    });
-  }
-  try {
-    await txDone(tx);
-  } catch (err) {
-    db.close();
-    throw toStorageError(err, 'renameProject');
-  }
-  db.close();
+  return withCoordinationLock(
+    'renameProject',
+    async () => {
+      const trimmed = name.trim();
+      if (!trimmed) {
+        throw new ProjectStorageError('renameProject: name must not be blank', 'invalid');
+      }
+      const db = await openDb();
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      const existing = await new Promise<ProjectRecord | undefined>((resolve, reject) => {
+        const r = store.get(id);
+        r.onsuccess = () => resolve(r.result as ProjectRecord | undefined);
+        r.onerror = () => reject(r.error);
+      }).catch((err) => {
+        db.close();
+        throw toStorageError(err, 'projectStore.get');
+      });
+      if (existing) {
+        const inner = existing.snapshot as Record<string, unknown> | null;
+        store.put({
+          ...existing,
+          name: trimmed,
+          updatedAt: Date.now(),
+          // F-04 fix: keep snapshot.name in sync with the record name.
+          snapshot:
+            inner && typeof inner === 'object' ? { ...inner, name: trimmed } : inner,
+        });
+      }
+      try {
+        await txDone(tx);
+      } catch (err) {
+        db.close();
+        throw toStorageError(err, 'renameProject');
+      }
+      db.close();
+      broadcastCrossTabEvent({ kind: 'project-changed', projectId: id });
+    },
+    { requireLock: false },
+  );
 }
 
 /** Delete a saved project (project record only; versions are GC'd too). */
 export async function deleteProject(id: string): Promise<void> {
-  const db = await openDb();
-  const tx = db.transaction([STORE, VERSIONS], 'readwrite');
-  tx.objectStore(STORE).delete(id);
-  const versions = tx.objectStore(VERSIONS);
-  const idx = versions.index('projectId');
-  const req = idx.openCursor(IDBKeyRange.only(id));
-  req.onsuccess = () => {
-    const cursor = req.result;
-    if (cursor) {
-      cursor.delete();
-      cursor.continue();
-    }
-  };
-  try {
-    await txDone(tx);
-  } catch (err) {
-    db.close();
-    throw toStorageError(err, 'deleteProject');
-  }
-  db.close();
+  return withCoordinationLock(
+    'deleteProject',
+    async () => {
+      const db = await openDb();
+      const tx = db.transaction([STORE, VERSIONS], 'readwrite');
+      tx.objectStore(STORE).delete(id);
+      const versions = tx.objectStore(VERSIONS);
+      const idx = versions.index('projectId');
+      const req = idx.openCursor(IDBKeyRange.only(id));
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (cursor) {
+          cursor.delete();
+          cursor.continue();
+        }
+      };
+      try {
+        await txDone(tx);
+      } catch (err) {
+        db.close();
+        throw toStorageError(err, 'deleteProject');
+      }
+      db.close();
+      broadcastCrossTabEvent({ kind: 'project-changed', projectId: id });
+    },
+    { requireLock: false },
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -291,33 +313,40 @@ export async function saveProjectVersion(
   snapshot: unknown,
   summary?: string,
 ): Promise<ProjectVersionRecord> {
-  const validation = validateProjectSnapshot(snapshot);
-  if (!validation.ok) {
-    throw new ProjectStorageError(
-      `saveProjectVersion rejected invalid snapshot: ${validation.reason}`,
-      'invalid',
-    );
-  }
-  const db = await openDb();
-  const tx = db.transaction(VERSIONS, 'readwrite');
-  const now = Date.now();
-  const rec: ProjectVersionRecord = {
-    id: makeVersionId(projectId, now),
-    projectId,
-    label,
-    summary,
-    savedAt: now,
-    snapshot,
-  };
-  tx.objectStore(VERSIONS).add(rec);
-  try {
-    await txDone(tx);
-  } catch (err) {
-    db.close();
-    throw toStorageError(err, 'saveProjectVersion');
-  }
-  db.close();
-  return rec;
+  return withCoordinationLock(
+    'saveProjectVersion',
+    async () => {
+      const validation = validateProjectSnapshot(snapshot);
+      if (!validation.ok) {
+        throw new ProjectStorageError(
+          `saveProjectVersion rejected invalid snapshot: ${validation.reason}`,
+          'invalid',
+        );
+      }
+      const db = await openDb();
+      const tx = db.transaction(VERSIONS, 'readwrite');
+      const now = Date.now();
+      const rec: ProjectVersionRecord = {
+        id: makeVersionId(projectId, now),
+        projectId,
+        label,
+        summary,
+        savedAt: now,
+        snapshot,
+      };
+      tx.objectStore(VERSIONS).add(rec);
+      try {
+        await txDone(tx);
+      } catch (err) {
+        db.close();
+        throw toStorageError(err, 'saveProjectVersion');
+      }
+      db.close();
+      broadcastCrossTabEvent({ kind: 'version-changed', projectId });
+      return rec;
+    },
+    { requireLock: false },
+  );
 }
 
 /**
@@ -332,52 +361,60 @@ export async function saveProjectWithVersion(
   label: string,
   summary?: string,
 ): Promise<{ meta: ProjectRecordMeta; version: ProjectVersionRecord }> {
-  const validation = validateProjectSnapshot(snapshot);
-  if (!validation.ok) {
-    throw new ProjectStorageError(
-      `saveProjectWithVersion rejected invalid snapshot: ${validation.reason}`,
-      'invalid',
-    );
-  }
-  const db = await openDb();
-  const tx = db.transaction([STORE, VERSIONS], 'readwrite');
-  const store = tx.objectStore(STORE);
-  const versions = tx.objectStore(VERSIONS);
-  const existing = await new Promise<ProjectRecord | undefined>((resolve, reject) => {
-    const r = store.get(id);
-    r.onsuccess = () => resolve(r.result as ProjectRecord | undefined);
-    r.onerror = () => reject(r.error);
-  }).catch((err) => {
-    db.close();
-    throw toStorageError(err, 'saveProjectWithVersion');
-  });
-  const now = Date.now();
-  const rec: ProjectRecord = {
-    id,
-    name,
-    createdAt: existing?.createdAt ?? now,
-    updatedAt: now,
-    snapshot,
-  };
-  const version: ProjectVersionRecord = {
-    id: makeVersionId(id, now),
-    projectId: id,
-    label,
-    summary,
-    savedAt: now,
-    snapshot,
-  };
-  store.put(rec);
-  versions.add(version);
-  try {
-    await txDone(tx);
-  } catch (err) {
-    db.close();
-    throw toStorageError(err, 'saveProjectWithVersion');
-  }
-  db.close();
-  const { snapshot: _s, ...meta } = rec;
-  return { meta, version };
+  return withCoordinationLock(
+    'saveProjectWithVersion',
+    async () => {
+      const validation = validateProjectSnapshot(snapshot);
+      if (!validation.ok) {
+        throw new ProjectStorageError(
+          `saveProjectWithVersion rejected invalid snapshot: ${validation.reason}`,
+          'invalid',
+        );
+      }
+      const db = await openDb();
+      const tx = db.transaction([STORE, VERSIONS], 'readwrite');
+      const store = tx.objectStore(STORE);
+      const versions = tx.objectStore(VERSIONS);
+      const existing = await new Promise<ProjectRecord | undefined>((resolve, reject) => {
+        const r = store.get(id);
+        r.onsuccess = () => resolve(r.result as ProjectRecord | undefined);
+        r.onerror = () => reject(r.error);
+      }).catch((err) => {
+        db.close();
+        throw toStorageError(err, 'saveProjectWithVersion');
+      });
+      const now = Date.now();
+      const rec: ProjectRecord = {
+        id,
+        name,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        snapshot,
+      };
+      const version: ProjectVersionRecord = {
+        id: makeVersionId(id, now),
+        projectId: id,
+        label,
+        summary,
+        savedAt: now,
+        snapshot,
+      };
+      store.put(rec);
+      versions.add(version);
+      try {
+        await txDone(tx);
+      } catch (err) {
+        db.close();
+        throw toStorageError(err, 'saveProjectWithVersion');
+      }
+      db.close();
+      broadcastCrossTabEvent({ kind: 'project-changed', projectId: id });
+      broadcastCrossTabEvent({ kind: 'version-changed', projectId: id });
+      const { snapshot: _s, ...meta } = rec;
+      return { meta, version };
+    },
+    { requireLock: false },
+  );
 }
 
 /**
@@ -388,81 +425,89 @@ export async function restoreProjectVersion(
   projectId: string,
   versionId: string,
 ): Promise<{ project: ProjectRecord; restoredVersion: ProjectVersionRecord }> {
-  const db = await openDb();
-  const tx = db.transaction([STORE, VERSIONS], 'readwrite');
-  const store = tx.objectStore(STORE);
-  const versions = tx.objectStore(VERSIONS);
+  return withCoordinationLock(
+    'restoreProjectVersion',
+    async () => {
+      const db = await openDb();
+      const tx = db.transaction([STORE, VERSIONS], 'readwrite');
+      const store = tx.objectStore(STORE);
+      const versions = tx.objectStore(VERSIONS);
 
-  const [existingProject, targetVersion] = await Promise.all([
-    new Promise<ProjectRecord | undefined>((resolve, reject) => {
-      const r = store.get(projectId);
-      r.onsuccess = () => resolve(r.result as ProjectRecord | undefined);
-      r.onerror = () => reject(r.error);
-    }),
-    new Promise<ProjectVersionRecord | undefined>((resolve, reject) => {
-      const r = versions.get(versionId);
-      r.onsuccess = () => resolve(r.result as ProjectVersionRecord | undefined);
-      r.onerror = () => reject(r.error);
-    }),
-  ]);
+      const [existingProject, targetVersion] = await Promise.all([
+        new Promise<ProjectRecord | undefined>((resolve, reject) => {
+          const r = store.get(projectId);
+          r.onsuccess = () => resolve(r.result as ProjectRecord | undefined);
+          r.onerror = () => reject(r.error);
+        }),
+        new Promise<ProjectVersionRecord | undefined>((resolve, reject) => {
+          const r = versions.get(versionId);
+          r.onsuccess = () => resolve(r.result as ProjectVersionRecord | undefined);
+          r.onerror = () => reject(r.error);
+        }),
+      ]);
 
-  if (!targetVersion || targetVersion.projectId !== projectId) {
-    tx.abort();
-    db.close();
-    throw new ProjectStorageError(
-      `restoreProjectVersion: version ${versionId} not found for project ${projectId}`,
-      'invalid',
-    );
-  }
+      if (!targetVersion || targetVersion.projectId !== projectId) {
+        tx.abort();
+        db.close();
+        throw new ProjectStorageError(
+          `restoreProjectVersion: version ${versionId} not found for project ${projectId}`,
+          'invalid',
+        );
+      }
 
-  const validation = validateProjectSnapshot(targetVersion.snapshot);
-  if (!validation.ok) {
-    tx.abort();
-    db.close();
-    throw new ProjectStorageError(
-      `restoreProjectVersion rejected corrupt version snapshot: ${validation.reason}`,
-      'invalid',
-    );
-  }
+      const validation = validateProjectSnapshot(targetVersion.snapshot);
+      if (!validation.ok) {
+        tx.abort();
+        db.close();
+        throw new ProjectStorageError(
+          `restoreProjectVersion rejected corrupt version snapshot: ${validation.reason}`,
+          'invalid',
+        );
+      }
 
-  const now = Date.now();
-  const snapObj = targetVersion.snapshot as Record<string, unknown>;
-  const projectName =
-    existingProject?.name ??
-    (typeof snapObj.name === 'string' && snapObj.name.trim()
-      ? snapObj.name.trim()
-      : fallbackProjectName(snapObj, projectId));
-  const restoredSnap = {
-    ...snapObj,
-    id: projectId,
-    name: projectName,
-  };
-  const updatedProject: ProjectRecord = {
-    id: projectId,
-    name: projectName,
-    createdAt: existingProject?.createdAt ?? now,
-    updatedAt: now,
-    snapshot: restoredSnap,
-  };
-  const newVersion: ProjectVersionRecord = {
-    id: makeVersionId(projectId, now),
-    projectId,
-    label: `Restore: ${targetVersion.label}`,
-    summary: `Dipulihkan dari versi "${targetVersion.label}"`,
-    savedAt: now,
-    snapshot: restoredSnap,
-  };
+      const now = Date.now();
+      const snapObj = targetVersion.snapshot as Record<string, unknown>;
+      const projectName =
+        existingProject?.name ??
+        (typeof snapObj.name === 'string' && snapObj.name.trim()
+          ? snapObj.name.trim()
+          : fallbackProjectName(snapObj, projectId));
+      const restoredSnap = {
+        ...snapObj,
+        id: projectId,
+        name: projectName,
+      };
+      const updatedProject: ProjectRecord = {
+        id: projectId,
+        name: projectName,
+        createdAt: existingProject?.createdAt ?? now,
+        updatedAt: now,
+        snapshot: restoredSnap,
+      };
+      const newVersion: ProjectVersionRecord = {
+        id: makeVersionId(projectId, now),
+        projectId,
+        label: `Restore: ${targetVersion.label}`,
+        summary: `Dipulihkan dari versi "${targetVersion.label}"`,
+        savedAt: now,
+        snapshot: restoredSnap,
+      };
 
-  store.put(updatedProject);
-  versions.add(newVersion);
-  try {
-    await txDone(tx);
-  } catch (err) {
-    db.close();
-    throw toStorageError(err, 'restoreProjectVersion');
-  }
-  db.close();
-  return { project: updatedProject, restoredVersion: newVersion };
+      store.put(updatedProject);
+      versions.add(newVersion);
+      try {
+        await txDone(tx);
+      } catch (err) {
+        db.close();
+        throw toStorageError(err, 'restoreProjectVersion');
+      }
+      db.close();
+      broadcastCrossTabEvent({ kind: 'project-changed', projectId });
+      broadcastCrossTabEvent({ kind: 'version-changed', projectId });
+      return { project: updatedProject, restoredVersion: newVersion };
+    },
+    { requireLock: false },
+  );
 }
 
 /** List versions of a project, newest first (snapshot stripped). */
@@ -490,6 +535,29 @@ export async function listProjectVersions(
   return recs
     .sort((a, b) => b.savedAt - a.savedAt)
     .map(({ snapshot: _s, ...meta }) => meta);
+}
+
+/** Load all version snapshots across all projects (for media reference safety checks). */
+export async function listAllProjectVersionSnapshots(): Promise<
+  Array<{ id: string; projectId: string; label: string; snapshot: unknown }>
+> {
+  const db = await openDb();
+  const tx = db.transaction(VERSIONS, 'readonly');
+  const req = tx.objectStore(VERSIONS).getAll();
+  const recs = await new Promise<ProjectVersionRecord[]>((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result as ProjectVersionRecord[]);
+    req.onerror = () => reject(req.error);
+  }).catch((err) => {
+    db.close();
+    throw toStorageError(err, 'listAllProjectVersionSnapshots');
+  });
+  db.close();
+  return recs.map((r) => ({
+    id: r.id,
+    projectId: r.projectId,
+    label: r.label,
+    snapshot: r.snapshot,
+  }));
 }
 
 /** Load a specific version's snapshot by version id. */

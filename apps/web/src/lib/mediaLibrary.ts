@@ -14,6 +14,8 @@
  *       mimeType, sizeBytes, addedAt, blob: Blob }
  */
 
+import { broadcastCrossTabEvent, withCoordinationLock } from './crossTabCoordinator';
+
 const DB_NAME = 'veldlux-media';
 const DB_VERSION = 1;
 const STORE = 'assets';
@@ -101,30 +103,37 @@ function detectKind(mimeType: string, name: string): 'video' | 'image' | 'model'
 
 /** Store a user-uploaded file. Returns the asset metadata (without blob). */
 export async function saveMediaAsset(file: File): Promise<MediaAssetMeta> {
-  await requestPersistentStorage();
-  const rec: MediaAssetRecord = {
-    id: `asset-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    name: file.name,
-    kind: detectKind(file.type, file.name),
-    mimeType: file.type || 'application/octet-stream',
-    sizeBytes: file.size,
-    addedAt: Date.now(),
-    blob: file,
-  };
-  const db = await openDb().catch((err) => {
-    throw toMediaStorageError(err, 'saveMediaAsset');
-  });
-  try {
-    const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put(rec);
-    await txDone(tx);
-  } catch (err) {
-    throw toMediaStorageError(err, `saveMediaAsset("${file.name}")`);
-  } finally {
-    db.close();
-  }
-  const { blob: _blob, ...meta } = rec;
-  return meta;
+  return withCoordinationLock(
+    'saveMediaAsset',
+    async () => {
+      await requestPersistentStorage();
+      const rec: MediaAssetRecord = {
+        id: `asset-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name: file.name,
+        kind: detectKind(file.type, file.name),
+        mimeType: file.type || 'application/octet-stream',
+        sizeBytes: file.size,
+        addedAt: Date.now(),
+        blob: file,
+      };
+      const db = await openDb().catch((err) => {
+        throw toMediaStorageError(err, 'saveMediaAsset');
+      });
+      try {
+        const tx = db.transaction(STORE, 'readwrite');
+        tx.objectStore(STORE).put(rec);
+        await txDone(tx);
+      } catch (err) {
+        throw toMediaStorageError(err, `saveMediaAsset("${file.name}")`);
+      } finally {
+        db.close();
+      }
+      broadcastCrossTabEvent({ kind: 'media-changed', assetId: rec.id });
+      const { blob: _blob, ...meta } = rec;
+      return meta;
+    },
+    { requireLock: false },
+  );
 }
 
 /** List all active (non-soft-deleted) assets (metadata only, no blobs). */
@@ -217,50 +226,66 @@ export async function loadMediaObjectUrl(assetId: string): Promise<string | null
  * Permanent physical deletion and garbage collection are scheduled for Batch 2 (F-04).
  */
 export async function deleteMediaAsset(assetId: string): Promise<void> {
-  const db = await openDb();
-  try {
-    const tx = db.transaction(STORE, 'readwrite');
-    const store = tx.objectStore(STORE);
-    const req = store.get(assetId);
-    const rec = await new Promise<MediaAssetRecord | undefined>((resolve, reject) => {
-      req.onsuccess = () => resolve(req.result as MediaAssetRecord | undefined);
-      req.onerror = () => reject(req.error);
-    });
-    if (rec && rec.deletedAt == null) {
-      store.put({ ...rec, deletedAt: Date.now() });
-    }
-    await txDone(tx);
-  } catch (err) {
-    throw toMediaStorageError(err, 'deleteMediaAsset');
-  } finally {
-    db.close();
-  }
+  return withCoordinationLock(
+    'deleteMediaAsset',
+    async () => {
+      const db = await openDb();
+      try {
+        const tx = db.transaction(STORE, 'readwrite');
+        const store = tx.objectStore(STORE);
+        const req = store.get(assetId);
+        const rec = await new Promise<MediaAssetRecord | undefined>((resolve, reject) => {
+          req.onsuccess = () => resolve(req.result as MediaAssetRecord | undefined);
+          req.onerror = () => reject(req.error);
+        });
+        if (rec && rec.deletedAt == null) {
+          store.put({ ...rec, deletedAt: Date.now() });
+        }
+        await txDone(tx);
+      } catch (err) {
+        throw toMediaStorageError(err, 'deleteMediaAsset');
+      } finally {
+        db.close();
+      }
+      broadcastCrossTabEvent({ kind: 'media-changed', assetId });
+    },
+    { requireLock: false },
+  );
 }
 
 /** Restore a soft-deleted asset so it is active again in Media Library. */
 export async function restoreMediaAsset(assetId: string): Promise<boolean> {
-  const db = await openDb().catch((err) => {
-    throw toMediaStorageError(err, 'restoreMediaAsset');
-  });
-  let restored = false;
-  try {
-    const tx = db.transaction(STORE, 'readwrite');
-    const store = tx.objectStore(STORE);
-    const req = store.get(assetId);
-    const rec = await new Promise<MediaAssetRecord | undefined>((resolve, reject) => {
-      req.onsuccess = () => resolve(req.result as MediaAssetRecord | undefined);
-      req.onerror = () => reject(req.error);
-    });
-    if (rec && rec.deletedAt != null) {
-      const { deletedAt: _deletedAt, ...activeRec } = rec;
-      store.put(activeRec);
-      restored = true;
-    }
-    await txDone(tx);
-  } catch (err) {
-    throw toMediaStorageError(err, 'restoreMediaAsset');
-  } finally {
-    db.close();
-  }
-  return restored;
+  return withCoordinationLock(
+    'restoreMediaAsset',
+    async () => {
+      const db = await openDb().catch((err) => {
+        throw toMediaStorageError(err, 'restoreMediaAsset');
+      });
+      let restored = false;
+      try {
+        const tx = db.transaction(STORE, 'readwrite');
+        const store = tx.objectStore(STORE);
+        const req = store.get(assetId);
+        const rec = await new Promise<MediaAssetRecord | undefined>((resolve, reject) => {
+          req.onsuccess = () => resolve(req.result as MediaAssetRecord | undefined);
+          req.onerror = () => reject(req.error);
+        });
+        if (rec && rec.deletedAt != null) {
+          const { deletedAt: _deletedAt, ...activeRec } = rec;
+          store.put(activeRec);
+          restored = true;
+        }
+        await txDone(tx);
+      } catch (err) {
+        throw toMediaStorageError(err, 'restoreMediaAsset');
+      } finally {
+        db.close();
+      }
+      if (restored) {
+        broadcastCrossTabEvent({ kind: 'media-changed', assetId });
+      }
+      return restored;
+    },
+    { requireLock: false },
+  );
 }

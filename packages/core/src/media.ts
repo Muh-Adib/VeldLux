@@ -311,8 +311,10 @@ export function auditVideoPlayback(
 export type MediaReferenceSource =
   | 'current-project'
   | 'saved-project'
+  | 'project-version'
   | 'local-draft'
-  | 'undo-history';
+  | 'undo-history'
+  | 'other-tab';
 
 export interface MediaAssetReference {
   assetId: string;
@@ -390,6 +392,13 @@ export function collectAllMediaReferences(opts: {
   currentProject?: VeldLuxProject | null;
   undoSnapshots?: VeldLuxProject[];
   savedProjects?: Array<{ id: string; name: string; snapshot: unknown }>;
+  versionSnapshots?: Array<{ id: string; projectId: string; label?: string; snapshot: unknown }>;
+  otherTabProjects?: Array<{
+    tabId: string;
+    projectId?: string;
+    projectName?: string;
+    snapshot: unknown;
+  }>;
   localDraft?: unknown | null;
 }): MediaAssetReference[] {
   const refs: MediaAssetReference[] = [];
@@ -407,6 +416,26 @@ export function collectAllMediaReferences(opts: {
         ...collectProjectMediaReferences(saved.snapshot, 'saved-project', {
           projectId: saved.id,
           projectName: saved.name,
+        }),
+      );
+    }
+  }
+  if (Array.isArray(opts.versionSnapshots)) {
+    for (const ver of opts.versionSnapshots) {
+      refs.push(
+        ...collectProjectMediaReferences(ver.snapshot, 'project-version', {
+          projectId: ver.projectId,
+          projectName: ver.label ? `Versi "${ver.label}"` : ver.id,
+        }),
+      );
+    }
+  }
+  if (Array.isArray(opts.otherTabProjects)) {
+    for (const tab of opts.otherTabProjects) {
+      refs.push(
+        ...collectProjectMediaReferences(tab.snapshot, 'other-tab', {
+          projectId: tab.projectId ?? tab.tabId,
+          projectName: tab.projectName ?? `Tab ${tab.tabId.slice(0, 6)}`,
         }),
       );
     }
@@ -451,9 +480,13 @@ export function canDeleteMediaAsset(
             ? 'Proyek aktif'
             : m.sourceKind === 'saved-project'
               ? `Proyek tersimpan "${m.projectName ?? m.projectId ?? 'Tanpa nama'}"`
-              : m.sourceKind === 'local-draft'
-                ? 'Draft lokal'
-                : 'Riwayat Undo/Redo';
+              : m.sourceKind === 'project-version'
+                ? `Riwayat versi (${m.projectName ?? m.projectId ?? 'snapshot'})`
+                : m.sourceKind === 'other-tab'
+                  ? `Tab browser lain ("${m.projectName ?? m.projectId ?? 'aktif'}")`
+                  : m.sourceKind === 'local-draft'
+                    ? 'Draft lokal'
+                    : 'Riwayat Undo/Redo';
         return `${scope} (${m.location})`;
       }),
     ),
