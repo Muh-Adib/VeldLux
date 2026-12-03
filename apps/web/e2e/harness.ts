@@ -18,6 +18,15 @@ const BASE = process.env.VLX_E2E_BASE ?? 'http://127.0.0.1:5175';
 
 export const expect = baseExpect;
 
+/** Ensure no modal dialog is left open from a previous serial test. */
+export async function closeAnyModal(page: Page): Promise<void> {
+  const closeBtn = page.getByRole('button', { name: /Close (projects dialog|media manager)/ });
+  while ((await closeBtn.count()) > 0 && (await closeBtn.first().isVisible())) {
+    await closeBtn.first().click();
+    await page.waitForTimeout(150);
+  }
+}
+
 export const test = base.extend<{
   sharedContext: BrowserContext;
   pageA: Page;

@@ -14,7 +14,11 @@
  *       mimeType, sizeBytes, addedAt, blob: Blob }
  */
 
-import { broadcastCrossTabEvent, withCoordinationLock } from './crossTabCoordinator';
+import {
+  broadcastCrossTabEvent,
+  withCoordinationLock,
+  type LockContext,
+} from './crossTabCoordinator';
 
 const DB_NAME = 'veldlux-media';
 const DB_VERSION = 1;
@@ -126,7 +130,7 @@ function detectKind(mimeType: string, name: string): 'video' | 'image' | 'model'
 }
 
 /** Store a user-uploaded file. Returns the asset metadata (without blob). */
-export async function saveMediaAsset(file: File): Promise<MediaAssetMeta> {
+export async function saveMediaAsset(file: File, ctx?: LockContext): Promise<MediaAssetMeta> {
   return withCoordinationLock(
     'saveMediaAsset',
     async () => {
@@ -156,7 +160,7 @@ export async function saveMediaAsset(file: File): Promise<MediaAssetMeta> {
       const { blob: _blob, ...meta } = rec;
       return meta;
     },
-    { requireLock: false },
+    { requireLock: false, ctx },
   );
 }
 
@@ -249,7 +253,7 @@ export async function loadMediaObjectUrl(assetId: string): Promise<string | null
  * Soft-delete an asset by id (sets `deletedAt`, keeping Blob recoverable).
  * Permanent physical deletion and garbage collection are scheduled for Batch 2 (F-04).
  */
-export async function deleteMediaAsset(assetId: string): Promise<void> {
+export async function deleteMediaAsset(assetId: string, ctx?: LockContext): Promise<void> {
   return withCoordinationLock(
     'deleteMediaAsset',
     async () => {
@@ -273,12 +277,12 @@ export async function deleteMediaAsset(assetId: string): Promise<void> {
       }
       broadcastCrossTabEvent({ kind: 'media-changed', assetId });
     },
-    { requireLock: false },
+    { requireLock: false, ctx },
   );
 }
 
 /** Restore a soft-deleted asset so it is active again in Media Library. */
-export async function restoreMediaAsset(assetId: string): Promise<boolean> {
+export async function restoreMediaAsset(assetId: string, ctx?: LockContext): Promise<boolean> {
   return withCoordinationLock(
     'restoreMediaAsset',
     async () => {
@@ -310,6 +314,6 @@ export async function restoreMediaAsset(assetId: string): Promise<boolean> {
       }
       return restored;
     },
-    { requireLock: false },
+    { requireLock: false, ctx },
   );
 }

@@ -215,6 +215,7 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
   };
 
   const handleDelete = async (asset: MediaAssetMeta) => {
+    console.log('[trash-debug] handleDelete invoked', asset.id, 'mutating=', mutatingRef.current);
     if (mutatingRef.current) return;
     mutatingRef.current = true;
     setDeletingId(asset.id);
@@ -236,6 +237,7 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
         restoreAsset: restoreMediaAsset,
         onInvalidated: invalidateMediaTexture,
       });
+      console.log('[trash-debug] guard result', JSON.stringify(res));
       if (!res.deleted) {
         setErrorMsg(res.reason ?? 'Aset masih direferensikan dan tidak dapat dipindah ke Sampah.');
         return;

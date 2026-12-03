@@ -51,9 +51,9 @@ function getDefaultLocks(): LockManagerLike | null {
 /**
  * Runs `fn` under an exclusive cross-tab coordination lock (`navigator.locks`).
  *
- * Nesting rule: only a call that receives the SAME `LockContext` returned by
- * the enclosing `withCoordinationLock` runs inline (re-entrant). Independent
- * async operations inside the window still queue on the real lock.
+ * Nesting rule: `ctx` (returned via fn's argument) MUST be threaded into nested
+ * store calls — a call that receives the SAME live `LockContext` runs inline
+ * (re-entrant); anything else waits on the real lock.
  *
  * `requireLock: true` (delete / permanent GC) fails CLOSED with
  * `CoordinationLockError` when Web Locks is missing or acquisition fails.
@@ -75,7 +75,7 @@ export async function withCoordinationLock<T>(
   }
 
   const requireLock = opts?.requireLock ?? false;
-  const locks = opts && 'locks' in opts ? opts.locks : getDefaultLocks();
+  const locks = opts && opts.locks !== undefined ? opts.locks : getDefaultLocks();
 
   if (!locks) {
     if (requireLock) {

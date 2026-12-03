@@ -9,6 +9,7 @@ import {
   CoordinationLockError,
   readActiveOtherTabs,
   withCoordinationLock,
+  type LockContext,
   type LockManagerLike,
   type ReadOtherTabsResult,
   type TabPresenceStorageLike,
@@ -67,8 +68,8 @@ export interface VerifyAndDeleteMediaOptions {
   readOtherTabs?: () => ReadOtherTabsResult;
   locks?: LockManagerLike | null;
   requireLock?: boolean;
-  deleteAsset: (assetId: string) => Promise<void>;
-  restoreAsset?: (assetId: string) => Promise<boolean | void>;
+  deleteAsset: (assetId: string, ctx?: LockContext) => Promise<void>;
+  restoreAsset?: (assetId: string, ctx?: LockContext) => Promise<boolean | void>;
   onInvalidated?: (logicalUrl: string) => void;
 }
 
@@ -125,9 +126,9 @@ export async function verifyAndDeleteMediaAsset(
   try {
     const result = await withCoordinationLock(
       'verifyAndDeleteMediaAsset',
-      async () => {
+      async (ctx) => {
         lockOwned = true;
-        return runVerifyAndDelete(opts);
+        return runVerifyAndDelete(opts, ctx);
       },
       {
         requireLock,
@@ -147,7 +148,10 @@ export async function verifyAndDeleteMediaAsset(
   }
 }
 
-async function runVerifyAndDelete(opts: VerifyAndDeleteMediaOptions): Promise<VerifyAndDeleteMediaResult> {
+async function runVerifyAndDelete(
+  opts: VerifyAndDeleteMediaOptions,
+  ctx: LockContext,
+): Promise<VerifyAndDeleteMediaResult> {
   const initial = opts.getProjectState();
   const initialRevision = initial.currentProject.revision;
   const initialProjectId = initial.currentProject.id;
@@ -244,7 +248,7 @@ async function runVerifyAndDelete(opts: VerifyAndDeleteMediaOptions): Promise<Ve
     };
   }
 
-  await opts.deleteAsset(opts.assetId);
+  await opts.deleteAsset(opts.assetId, ctx);
 
   const postDelete = opts.getProjectState();
   if (
@@ -252,7 +256,7 @@ async function runVerifyAndDelete(opts: VerifyAndDeleteMediaOptions): Promise<Ve
     postDelete.currentProject.id !== initialProjectId
   ) {
     try {
-      const restored = opts.restoreAsset ? await opts.restoreAsset(opts.assetId) : false;
+      const restored = opts.restoreAsset ? await opts.restoreAsset(opts.assetId, ctx) : false;
       if (restored === false) {
         return {
           deleted: false,
