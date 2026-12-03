@@ -296,4 +296,25 @@ describe('VeldLux 2.0 Core Deep Modules (1:1 Physical Fidelity)', () => {
     const riderHtml = hostStore.exportTechRiderHtml();
     expect(riderHtml).toContain('VeldLux Engineering Tech Rider');
   });
+
+  test('F-05 workspaceMode: default design, toggles, simulate only, flx import default', async () => {
+    const preset = createMagicSplashPreset();
+    expect(preset.workspaceMode).toBe('design');
+
+    const store = new ProjectStore(preset);
+    store.dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'simulate' });
+    expect(store.getState().workspaceMode).toBe('simulate');
+    store.dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'design' });
+    expect(store.getState().workspaceMode).toBe('design');
+    // Unknown / invalid values fail closed to design
+    store.dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'bogus' as never });
+    expect(store.getState().workspaceMode).toBe('design');
+
+    // F-05 wip core state: imported FLX opens in design mode
+    const flxPath = resolve(import.meta.dir, '../../../data/magic-splash/magic_splash_real_sim.flx.json');
+    const rawFlx = JSON.parse(await Bun.file(flxPath).text()) as Record<string, unknown>;
+    const imported = importFlxJson(rawFlx, preset.venue);
+    expect(imported.workspaceMode).toBe('design');
+  });
+
 });
