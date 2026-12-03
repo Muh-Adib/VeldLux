@@ -32,6 +32,33 @@ interface MediaAssetRecord extends MediaAssetMeta {
   blob: Blob;
 }
 
+export class MediaStorageError extends Error {
+  constructor(message: string, readonly kind: 'quota' | 'aborted' | 'unavailable') {
+    super(message);
+    this.name = 'MediaStorageError';
+  }
+}
+
+function toMediaStorageError(err: unknown, context: string): MediaStorageError {
+  const domErr = err as { name?: string } | null | undefined;
+  if (domErr?.name === 'QuotaExceededError') {
+    return new MediaStorageError(
+      `${context}: kuota penyimpanan browser penuh. Hapus proyek/versi yang tidak perlu atau ekspor proyek Anda (soft delete di Sampah belum mengurangi ruang).`,
+      'quota',
+    );
+  }
+  if (domErr?.name === 'AbortError') {
+    return new MediaStorageError(
+      `${context}: transaksi penyimpanan dibatalkan. Data lama tetap aman; silakan coba lagi.`,
+      'aborted',
+    );
+  }
+  return new MediaStorageError(
+    `${context}: gagal mengakses penyimpanan browser (${err instanceof Error ? err.message : String(err)}).`,
+    'unavailable',
+  );
+}
+
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
@@ -84,11 +111,15 @@ export async function saveMediaAsset(file: File): Promise<MediaAssetMeta> {
     addedAt: Date.now(),
     blob: file,
   };
-  const db = await openDb();
+  const db = await openDb().catch((err) => {
+    throw toMediaStorageError(err, 'saveMediaAsset');
+  });
   try {
     const tx = db.transaction(STORE, 'readwrite');
     tx.objectStore(STORE).put(rec);
     await txDone(tx);
+  } catch (err) {
+    throw toMediaStorageError(err, `saveMediaAsset("${file.name}")`);
   } finally {
     db.close();
   }
@@ -98,7 +129,9 @@ export async function saveMediaAsset(file: File): Promise<MediaAssetMeta> {
 
 /** List all active (non-soft-deleted) assets (metadata only, no blobs). */
 export async function listMediaAssets(): Promise<MediaAssetMeta[]> {
-  const db = await openDb();
+  const db = await openDb().catch((err) => {
+    throw toMediaStorageError(err, 'listMediaAssets');
+  });
   try {
     const tx = db.transaction(STORE, 'readonly');
     const req = tx.objectStore(STORE).getAll();
@@ -107,6 +140,31 @@ export async function listMediaAssets(): Promise<MediaAssetMeta[]> {
       req.onerror = () => reject(req.error);
     });
     return recs.filter((r) => r.deletedAt == null).map(({ blob: _blob, ...meta }) => meta);
+  } catch (err) {
+    throw toMediaStorageError(err, 'listMediaAssets');
+  } finally {
+    db.close();
+  }
+}
+
+/** List all soft-deleted assets in Trash (metadata only, newest deleted first). */
+export async function listTrashedMediaAssets(): Promise<MediaAssetMeta[]> {
+  const db = await openDb().catch((err) => {
+    throw toMediaStorageError(err, 'listTrashedMediaAssets');
+  });
+  try {
+    const tx = db.transaction(STORE, 'readonly');
+    const req = tx.objectStore(STORE).getAll();
+    const recs: MediaAssetRecord[] = await new Promise((resolve, reject) => {
+      req.onsuccess = () => resolve(req.result as MediaAssetRecord[]);
+      req.onerror = () => reject(req.error);
+    });
+    return recs
+      .filter((r) => r.deletedAt != null)
+      .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0))
+      .map(({ blob: _blob, ...meta }) => meta);
+  } catch (err) {
+    throw toMediaStorageError(err, 'listTrashedMediaAssets');
   } finally {
     db.close();
   }
@@ -172,6 +230,8 @@ export async function deleteMediaAsset(assetId: string): Promise<void> {
       store.put({ ...rec, deletedAt: Date.now() });
     }
     await txDone(tx);
+  } catch (err) {
+    throw toMediaStorageError(err, 'deleteMediaAsset');
   } finally {
     db.close();
   }
@@ -179,7 +239,9 @@ export async function deleteMediaAsset(assetId: string): Promise<void> {
 
 /** Restore a soft-deleted asset so it is active again in Media Library. */
 export async function restoreMediaAsset(assetId: string): Promise<boolean> {
-  const db = await openDb();
+  const db = await openDb().catch((err) => {
+    throw toMediaStorageError(err, 'restoreMediaAsset');
+  });
   let restored = false;
   try {
     const tx = db.transaction(STORE, 'readwrite');
@@ -195,6 +257,8 @@ export async function restoreMediaAsset(assetId: string): Promise<boolean> {
       restored = true;
     }
     await txDone(tx);
+  } catch (err) {
+    throw toMediaStorageError(err, 'restoreMediaAsset');
   } finally {
     db.close();
   }
