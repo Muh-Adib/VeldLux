@@ -523,6 +523,7 @@ export const App: React.FC = () => {
           )
         }
         onEnable1to1={() => dispatch({ type: 'ENABLE_CALIBRATION_1TO1' })}
+        onWorkspaceMode={(mode) => dispatch({ type: 'SET_WORKSPACE_MODE', mode })}
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
