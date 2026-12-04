@@ -16,10 +16,10 @@
     "docs/automation/evidence/f08-photometry-provenance-2026-12-04.md"
   ],
   "blocked": [
-    "F-05 (cmx61s2ll007pp701rhw23pe8): owner manually reverted workspaceMode feature; must not re-implement without explicit re-approval."
+    "Scheduled automation paused by owner A01; no reactivation without new approval. Local writer status must be checked before manual work."
   ],
-  "next_action": "P3 backlog recorded (gizmo sticky-hide UX, per-axis inputs, render-test infra, off-face mmPerPx, MCP pin test). Next dependency-ready: F-09 Stage Datum / F-11 handoff package / browser acceptance; reviewer verdicts PASS(F08S3)/CHANGES otherwise \u2014 CHANGES items P0-P2 addressed at a2b9753.",
+  "next_action": "Manual local delivery only. Read OWNER-DECISIONS-2026-12-05.md; verify no active writer, reconcile storage and F07/F08 evidence, proceed dependency-ready F05 redesign, F09/F10/F11, equipment P0, account/settings/UI/UX. Hard delete activation remains gated by storage safety. No deploy; merge only after all gates and independent review.",
   "model_route_verified": false,
   "writer_lock": null,
-  "notes": "Resumed session 2026-12-05. Mixed stale working tree (F-05 wip re-applied + revert of F-08/F-07 provenance) stashed as vlx-resume-reconcile-2026-12-05-mixed-working-tree \u2014 NOT reapplied. Merged origin 0eed1cd (F-07 slice2 lockedAxes UI). Full gate green post-merge: typecheck 0, 81 pass/0 fail, build 0. F-08 slices 1-3b verified on branch. No measured claims."
+  "notes": "Resumed session 2026-12-05. Mixed stale working tree (F-05 wip re-applied + revert of F-08/F-07 provenance) stashed as vlx-resume-reconcile-2026-12-05-mixed-working-tree — NOT reapplied. Merged origin 0eed1cd (F-07 slice2 lockedAxes UI). Full gate green post-merge: typecheck 0, 81 pass/0 fail, build 0. F-08 slices 1-3b verified on branch. No measured claims. Owner A02–A08 approved with conditions; A01 rejected. Historical candidate/test SHA preserved; documentation updates are not new test evidence."
 }
