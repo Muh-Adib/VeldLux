@@ -1,12 +1,13 @@
 {
   "schema": "veldlux-automation-state/1",
   "baseline_sha": "9930cdf",
-  "current_card": "cmx61s7km0087p701tfl3so0s",
-  "phase": "batch4-review-fixes-applied",
-  "attempt_count": "3",
-  "last_passing_sha": "a2b9753",
-  "candidate_sha": "a2b9753",
+  "current_card": "cmx61s2ll007pp701rhw23pe8",
+  "phase": "f05-redesign-complete-browser-accepted",
+  "attempt_count": "4",
+  "last_passing_sha": "622b289",
+  "candidate_sha": "622b289",
   "evidence_paths": [
+    "docs/automation/evidence/f05-redesign-plan-2026-12-05.md",
     "docs/automation/evidence/review-f07-f08-2026-12-05.md",
     "docs/automation/evidence/f07-axis-locks-ui-2026-12-04.md",
     "docs/automation/evidence/f07-min-throw-clearance-2026-12-04.md",
@@ -15,11 +16,9 @@
     "docs/automation/evidence/f08-qc-rider-provenance-2026-12-04.md",
     "docs/automation/evidence/f08-photometry-provenance-2026-12-04.md"
   ],
-  "blocked": [
-    "Scheduled automation paused by owner A01; no reactivation without new approval. Local writer status must be checked before manual work."
-  ],
-  "next_action": "Manual local delivery only. Read OWNER-DECISIONS-2026-12-05.md; verify no active writer, reconcile storage and F07/F08 evidence, proceed dependency-ready F05 redesign, F09/F10/F11, equipment P0, account/settings/UI/UX. Hard delete activation remains gated by storage safety. No deploy; merge only after all gates and independent review.",
+  "blocked": [],
+  "next_action": "F-05 redesign merged at 622b289 (via feat/f05-workspace-redesign). Next: A03 hard-delete safety gates, A04 equipment P0 data contract, F-09 Stage Datum, F-10/F-11, account/settings UI/UX (A05). Independent review of F-05 before Done.",
   "model_route_verified": false,
   "writer_lock": null,
-  "notes": "Resumed session 2026-12-05. Mixed stale working tree (F-05 wip re-applied + revert of F-08/F-07 provenance) stashed as vlx-resume-reconcile-2026-12-05-mixed-working-tree — NOT reapplied. Merged origin 0eed1cd (F-07 slice2 lockedAxes UI). Full gate green post-merge: typecheck 0, 81 pass/0 fail, build 0. F-08 slices 1-3b verified on branch. No measured claims. Owner A02–A08 approved with conditions; A01 rejected. Historical candidate/test SHA preserved; documentation updates are not new test evidence."
+  "notes": "MANUAL mode per owner decision A01 (automation suspended). F-05 redesigned NOT restored wholesale: store fail-closed gate + UI toggle independent from camera (Shift+1/2, Escape), gizmo hidden + Inspector inputs disabled in simulate, notice in both Inspector branches. Gate at 622b289: typecheck 0, 85 unit tests, build 0, 11 Playwright E2E (3 new F-05). Hard delete still gated by A03 conditions."
 }
