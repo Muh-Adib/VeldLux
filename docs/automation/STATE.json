@@ -2,11 +2,12 @@
   "schema": "veldlux-automation-state/1",
   "baseline_sha": "9930cdf",
   "current_card": "cmx61s7km0087p701tfl3so0s",
-  "phase": "batch4-f07-min-throw-clearance",
-  "attempt_count": "1",
-  "last_passing_sha": "ddd14d2",
-  "candidate_sha": "ddd14d2",
+  "phase": "batch4-f07-axis-locks-ui",
+  "attempt_count": "2",
+  "last_passing_sha": "0eed1cd",
+  "candidate_sha": "0eed1cd",
   "evidence_paths": [
+    "docs/automation/evidence/f07-axis-locks-ui-2026-12-04.md",
     "docs/automation/evidence/f07-min-throw-clearance-2026-12-04.md",
     "docs/automation/evidence/f08-lens13pt-provenance-2026-12-04.md",
     "docs/automation/evidence/batch-boundary-gate-2026-12-04.md",
@@ -16,8 +17,8 @@
   "blocked": [
     "F-05 (cmx61s2ll007pp701rhw23pe8): owner manually reverted workspaceMode feature; must not re-implement without explicit re-approval."
   ],
-  "next_action": "Reviewer PASS/CHANGES on ddd14d2 (narrow gate green; full gate incl. build needed at next batch boundary). F-08 slices 1-3b already on branch awaiting review; F-07 slice1 (configurable minThrowClearanceM, core + tests) new at ddd14d2.",
+  "next_action": "Reviewer PASS/CHANGES on 0eed1cd (narrow gate green: typecheck 0, 81 pass/0 fail). F-07 slice2 per-axis lockedAxes UI (InspectorPanel checkboxes, store-enforced) new at 0eed1cd; F-08 slices 1-3b + F-07 slice1 already on branch awaiting review.",
   "model_route_verified": false,
   "writer_lock": null,
-  "notes": "Slice: F-07 min throw clearance no longer hardcoded 1.5m (per-head minThrowClearanceM, default fallback). Narrow gate green: typecheck 0, 78 pass / 0 fail. F-05 remains owner-blocked (manual revert honored). No /private/tmp/vlx-auto touched. No Sample Project Test/ touched."
+  "notes": "Slice: F-07 finding 4 \u2014 lockedAxes per-axis checkboxes in InspectorPanel dispatched via onUpdateProjector partial merge; enforcement already in UPSERT_PROJECTORS. Narrow gate green: typecheck 0, 81 pass / 0 fail (728 expect). F-05 remains owner-blocked. No /private/tmp/vlx-auto, no Sample Project Test/, no main."
 }
