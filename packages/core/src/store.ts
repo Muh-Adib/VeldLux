@@ -241,6 +241,8 @@ export class ProjectStore {
       floorCoveragePct: cov.coveragePct,
       wallCoveragePct: wallCov.coveragePct,
       avgContrastRatio: photo.avgContrastRatio,
+    provenance: 'estimated:simulation',
+    assumptions: photo.assumptions,
       floorGaps: cov.gaps.slice(0, 40),
       summary: passed
         ? `QC PASS: ${projectors.length} projectors, ${fixtures.length} fixtures, ${cov.coveragePct}% floor coverage, ${wallCov.coveragePct}% wall alignment, CR ${photo.avgContrastRatio}:1, 0 blocked heads.`
@@ -258,7 +260,8 @@ export class ProjectStore {
       `# VeldLux Tech Rider — ${p.name}`,
       ``,
       `- **Venue**: ${p.venue.name} (\`${p.venue.fileName}\`, scale \`${p.venue.scaleFactor}x\`, reflectance \`${Math.round((p.venue.reflectance ?? 0.6) * 100)}%\`, gain \`${(p.venue.screenGain ?? 1.0).toFixed(1)}\`)`,
-      `- **Ambient Light**: \`${p.ambientLux} lx\` | **Avg Contrast Ratio**: \`${qc.avgContrastRatio ?? 10}:1\``,
+      `- **Ambient Light**: \`${p.ambientLux} lx\` | **Avg Contrast Ratio**: \`${qc.avgContrastRatio ?? 10}:1\` (estimated:simulation — not measured on site)`,
+      `- **Photometry Provenance**: \`estimated:simulation\` — all lux/contrast values assume: ${qc.assumptions.join('; ')}`,
       `- **Projectors**: ${p.projectors.length} units | **Stage Fixtures**: ${p.fixtures.length} units`,
       `- **QC Status**: ${qc.passed ? 'PASS' : 'NEEDS ATTENTION'} (${qc.summary})`,
       ``,
@@ -352,9 +355,10 @@ export class ProjectStore {
     <div><strong>Projectors / Fixtures:</strong> ${p.projectors.length} PJ / ${p.fixtures.length} FX</div>
     <div><strong>QC Verdict:</strong> <span class="${qc.passed ? 'pass' : 'warn'}">${qc.passed ? 'PASS' : 'ATTENTION'} (${qc.floorCoveragePct}% floor)</span></div>
     <div><strong>Ambient Light:</strong> ${p.ambientLux} lx</div>
-    <div><strong>Avg Contrast Ratio:</strong> ${qc.avgContrastRatio ?? 10}:1</div>
+    <div><strong>Avg Contrast Ratio:</strong> ${qc.avgContrastRatio ?? 10}:1 (estimated)</div>
     <div><strong>Reflectance / Gain:</strong> ${Math.round((p.venue.reflectance ?? 0.6) * 100)}% / ${(p.venue.screenGain ?? 1.0).toFixed(1)}</div>
   </div>
+  <p><strong>Provenance:</strong> All photometric values in this report are <em>estimated:simulation</em> — not measured on site. Assumptions: ${qc.assumptions.join('; ')}.</p>
   <h2>Projector Rigging & Optical Schedule</h2>
   <table>
     <thead><tr><th>Projector</th><th>Mount</th><th>Pos (X, Y, Z) m</th><th>Pitch / Yaw</th><th>TR</th><th>V-Shift</th><th>Throw</th><th>Center Lux</th><th>Density</th></tr></thead>

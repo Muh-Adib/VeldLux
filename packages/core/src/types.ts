@@ -465,6 +465,10 @@ export interface QcAuditReport {
   floorCoveragePct: number;
   wallCoveragePct?: number;
   avgContrastRatio?: number;
+  /** Explicit provenance: QC photometric values are simulation estimates, never measured. */
+  provenance: 'estimated:simulation';
+  /** Venue/surface assumptions the QC photometric values depend on. */
+  assumptions: string[];
   floorGaps: CoverageGap[];
   summary: string;
 }
