@@ -1,21 +1,20 @@
 {
   "schema": "veldlux-automation-state/1",
   "baseline_sha": "9930cdf",
-  "current_card": "cmx61s2ll007pp701rhw23pe8",
-  "phase": "batch3-f05-owner-revert-reconciled",
-  "attempt_count": "6",
-  "last_passing_sha": "4975d94",
-  "candidate_sha": "4975d94",
+  "current_card": "cmx61s4fl007vp701rwhlhyit",
+  "phase": "batch3-f08-provenance-slice1",
+  "attempt_count": "1",
+  "last_passing_sha": "352d460",
+  "candidate_sha": "352d460",
   "evidence_paths": [
-    "docs/automation/evidence/f05-revert-ack-2026-12-04.md",
-    "docs/automation/evidence/batch2-f04-quota-trash-2026-12-03.md",
-    "docs/automation/evidence/batch2-final-gate-2026-12-03.md"
+    "docs/automation/evidence/f08-photometry-provenance-2026-12-04.md",
+    "docs/automation/evidence/f05-revert-ack-2026-12-04.md"
   ],
   "blocked": [
-    "F-05 (cmx61s2ll007pp701rhw23pe8): owner manually reverted the workspaceMode feature; automation must not re-implement without explicit re-approval. Scope of F-05 to be re-scoped with owner before any slice restart."
+    "F-05 (cmx61s2ll007pp701rhw23pe8): owner manually reverted workspaceMode feature; must not re-implement without explicit re-approval."
   ],
-  "next_action": "Confirm with owner whether F-05 is deferred or re-scoped; if deferred, proceed to F-08 (cmx61s4fl007vp701rwhlhyit) shared photometry / estimated-vs-measured separation on the reconciled baseline. Re-run full gate at batch boundary before review.",
+  "next_action": "Reviewer PASS/CHANGES on 352d460 (F-08 slice1 provenance). Next slice: surface provenance in QC rider/exports. F-05 remains deferred pending owner re-scope.",
   "model_route_verified": false,
   "writer_lock": null,
-  "notes": "Remote STATE.json was stale vs pushed head (291e8f7 still contained F-05 code). Reconciled to owner's manual revert, applied in integration worktree, full gate green at b6d2fe8 (typecheck 0, 69 pass/0 fail, build 0). Pending board-sync entries for F-05 cf6bdab superseded and not re-enqueued."
+  "notes": "F-08 slice1 on reconciled baseline 4975d94. Narrow gate green: typecheck 0, 70 pass/0 fail. Full gate to re-run at batch boundary. Lock released."
 }
