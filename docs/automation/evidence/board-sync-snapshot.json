@@ -1,6 +1,6 @@
 {
   "schema": "veldlux-board-sync-snapshot/1",
-  "snapshot_at": "2026-12-04T12:10:00Z",
+  "snapshot_at": "2026-12-04T13:20:00Z",
   "note": "sanitized queue snapshot; no secrets",
   "entries": [
     {
@@ -16,6 +16,14 @@
       "candidate_sha": "5a6c712",
       "proposed_status": "Review & QA",
       "evidence_path": "docs/automation/evidence/f08-lens13pt-provenance-2026-12-04.md",
+      "synced": false,
+      "supersedes": null
+    },
+    {
+      "card_id": "cmx61s7km0087p701tfl3so0s",
+      "candidate_sha": "ddd14d2",
+      "proposed_status": "In Progress",
+      "evidence_path": "docs/automation/evidence/f07-min-throw-clearance-2026-12-04.md",
       "synced": false,
       "supersedes": null
     }
