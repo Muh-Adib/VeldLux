@@ -2,20 +2,21 @@
   "schema": "veldlux-automation-state/1",
   "baseline_sha": "9930cdf",
   "current_card": "cmx61s4fl007vp701rwhlhyit",
-  "phase": "batch3-f08-provenance-slice2",
-  "attempt_count": "2",
-  "last_passing_sha": "0d89028",
-  "candidate_sha": "0d89028",
+  "phase": "batch3-f08-batch-boundary-gate",
+  "attempt_count": "3",
+  "last_passing_sha": "e0c163b",
+  "candidate_sha": "e0c163b",
   "evidence_paths": [
     "docs/automation/evidence/f08-qc-rider-provenance-2026-12-04.md",
     "docs/automation/evidence/f08-photometry-provenance-2026-12-04.md",
-    "docs/automation/evidence/f05-revert-ack-2026-12-04.md"
+    "docs/automation/evidence/f05-revert-ack-2026-12-04.md",
+    "docs/automation/evidence/batch-boundary-gate-2026-12-04.md"
   ],
   "blocked": [
     "F-05 (cmx61s2ll007pp701rhw23pe8): owner manually reverted workspaceMode feature; must not re-implement without explicit re-approval."
   ],
-  "next_action": "Reviewer PASS/CHANGES on 0d89028 (F-08 slice2: provenance + assumptions on QC report and Tech Rider MD/HTML). Batch boundary: full gate incl. build + targeted browser QA before F-08 Done.",
+  "next_action": "Reviewer PASS/CHANGES on e0c163b (full gate incl. build at batch boundary). F-08 slices 1-2 complete; await review before Done.",
   "model_route_verified": false,
   "writer_lock": null,
-  "notes": "Slice2 on top of slice1. Narrow gate green: typecheck 0, 72 pass/0 fail, core build 0. Note: /private/tmp/vlx-auto holds an owner checkout of automation/veldlux-mvp with uncommitted edits — do not touch. Lock released."
+  "notes": "Slice2 on top of slice1. Narrow gate green: typecheck 0, 72 pass/0 fail, core build 0. Note: /private/tmp/vlx-auto holds an owner checkout of automation/veldlux-mvp with uncommitted edits \u2014 do not touch. Lock released."
 }

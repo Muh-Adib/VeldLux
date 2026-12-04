@@ -1,16 +1,8 @@
 {
   "schema": "veldlux-board-sync-snapshot/1",
-  "snapshot_at": "2026-12-04T03:30:00Z",
+  "snapshot_at": "2026-12-04T06:20:00Z",
   "note": "sanitized queue snapshot; no secrets",
   "entries": [
-    {
-      "card_id": "cmx61s2ll007pp701rhw23pe8",
-      "candidate_sha": "cf6bdab",
-      "proposed_status": "REVIEW",
-      "evidence_path": "docs/automation/evidence/batch3-f05-slice1-2026-12-03.md",
-      "synced": null,
-      "supersedes": null
-    },
     {
       "card_id": "cmx61s2ll007pp701rhw23pe8",
       "candidate_sha": "4975d94",
@@ -21,25 +13,17 @@
     },
     {
       "card_id": "cmx61s4fl007vp701rwhlhyit",
-      "candidate_sha": "352d460",
-      "proposed_status": "On Progress",
-      "evidence_path": "docs/automation/evidence/f08-photometry-provenance-2026-12-04.md",
+      "candidate_sha": "0d89028",
+      "proposed_status": "Review & QA",
+      "evidence_path": "docs/automation/evidence/f08-qc-rider-provenance-2026-12-04.md",
       "synced": false,
       "supersedes": null
     },
     {
       "card_id": "cmx61s4fl007vp701rwhlhyit",
-      "candidate_sha": "352d460",
+      "candidate_sha": "e0c163b",
       "proposed_status": "Review & QA",
-      "evidence_path": "docs/automation/evidence/f08-photometry-provenance-2026-12-04.md",
-      "synced": false,
-      "supersedes": "On Progress"
-    },
-    {
-      "card_id": "cmx61s4fl007vp701rwhlhyit",
-      "candidate_sha": "0d89028",
-      "proposed_status": "Review & QA",
-      "evidence_path": "docs/automation/evidence/f08-qc-rider-provenance-2026-12-04.md",
+      "evidence_path": "docs/automation/evidence/batch-boundary-gate-2026-12-04.md",
       "synced": false,
       "supersedes": null
     }
