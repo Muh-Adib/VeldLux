@@ -1,5 +1,7 @@
 # VeldLux — Autonomous MVP delivery contract
 
+> **OWNER OVERRIDE — 5 Dec 2026:** Automation activation is rejected/paused. Manual local feature delivery only. Do not propose, enable or run the scheduled graph. A02–A08 approved with conditions in [Owner decisions](OWNER-DECISIONS-2026-12-05.md), which supersede conflicting instructions below. Historical automation contract retained for later review; no reactivation without new owner approval.
+
 Status: proposed operator runbook, not an active local automation. Baseline main 952e810; Batch 1 merged. Owner requests Claude agent through existing Magpie custom model gk-unli, no fallback to expensive models. FieldLux is the interaction baseline; VeldLux adds offline-first planning and engineering handoff. Never claim physical output, measured accuracy or rigging approval from simulation.
 
 ## 0. One-time preflight and owner approval
