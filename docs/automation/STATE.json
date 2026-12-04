@@ -2,11 +2,12 @@
   "schema": "veldlux-automation-state/1",
   "baseline_sha": "9930cdf",
   "current_card": "cmx61s7km0087p701tfl3so0s",
-  "phase": "batch4-f07-axis-locks-ui",
-  "attempt_count": "2",
-  "last_passing_sha": "0eed1cd",
-  "candidate_sha": "0eed1cd",
+  "phase": "batch4-review-fixes-applied",
+  "attempt_count": "3",
+  "last_passing_sha": "a2b9753",
+  "candidate_sha": "a2b9753",
   "evidence_paths": [
+    "docs/automation/evidence/review-f07-f08-2026-12-05.md",
     "docs/automation/evidence/f07-axis-locks-ui-2026-12-04.md",
     "docs/automation/evidence/f07-min-throw-clearance-2026-12-04.md",
     "docs/automation/evidence/f08-lens13pt-provenance-2026-12-04.md",
@@ -17,8 +18,8 @@
   "blocked": [
     "F-05 (cmx61s2ll007pp701rhw23pe8): owner manually reverted workspaceMode feature; must not re-implement without explicit re-approval."
   ],
-  "next_action": "Reviewer PASS/CHANGES on 0eed1cd (full gate re-verified post-merge: typecheck 0, 81 pass/0 fail, build 0). Next: MCP contract tests, LensProfile decoupling, Stage Datum, browser acceptance for transform controls. F-05 stays owner-blocked.",
+  "next_action": "P3 backlog recorded (gizmo sticky-hide UX, per-axis inputs, render-test infra, off-face mmPerPx, MCP pin test). Next dependency-ready: F-09 Stage Datum / F-11 handoff package / browser acceptance; reviewer verdicts PASS(F08S3)/CHANGES otherwise \u2014 CHANGES items P0-P2 addressed at a2b9753.",
   "model_route_verified": false,
   "writer_lock": null,
-  "notes": "Resumed session 2026-12-05. Mixed stale working tree (F-05 wip re-applied + revert of F-08/F-07 provenance) stashed as vlx-resume-reconcile-2026-12-05-mixed-working-tree — NOT reapplied. Merged origin 0eed1cd (F-07 slice2 lockedAxes UI). Full gate green post-merge: typecheck 0, 81 pass/0 fail, build 0. F-08 slices 1-3b verified on branch. No measured claims."
+  "notes": "Resumed session 2026-12-05. Mixed stale working tree (F-05 wip re-applied + revert of F-08/F-07 provenance) stashed as vlx-resume-reconcile-2026-12-05-mixed-working-tree \u2014 NOT reapplied. Merged origin 0eed1cd (F-07 slice2 lockedAxes UI). Full gate green post-merge: typecheck 0, 81 pass/0 fail, build 0. F-08 slices 1-3b verified on branch. No measured claims."
 }
