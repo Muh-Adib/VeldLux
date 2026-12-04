@@ -265,6 +265,17 @@ export interface ThrowTelemetry {
   centerLux: number;
   centerNit: number;
   contrastRatio?: number;
+  /**
+   * F-08 estimated-vs-measured separation. Photometric values in this telemetry
+   * are SIMULATED ESTIMATES only — never field measurements or a safety certification.
+   */
+  provenance?: {
+    /** Data origin for lux/nit/CR values. 'measured' is only set from explicit field data (currently unused). */
+    source: 'estimated' | 'measured';
+    /** Beer–Lambert fog attenuation factor applied (1.0 = no fog). */
+    fogAttenuation: number;
+    note?: string;
+  };
   pixelDensityMmPerPx: number;
   surfaceTiltDeg: number;
   offFaceCorners?: number;
