@@ -1,6 +1,6 @@
 {
   "schema": "veldlux-board-sync-snapshot/1",
-  "snapshot_at": "2026-12-04T06:20:00Z",
+  "snapshot_at": "2026-12-04T12:10:00Z",
   "note": "sanitized queue snapshot; no secrets",
   "entries": [
     {
@@ -13,17 +13,9 @@
     },
     {
       "card_id": "cmx61s4fl007vp701rwhlhyit",
-      "candidate_sha": "0d89028",
+      "candidate_sha": "5a6c712",
       "proposed_status": "Review & QA",
-      "evidence_path": "docs/automation/evidence/f08-qc-rider-provenance-2026-12-04.md",
-      "synced": false,
-      "supersedes": null
-    },
-    {
-      "card_id": "cmx61s4fl007vp701rwhlhyit",
-      "candidate_sha": "e0c163b",
-      "proposed_status": "Review & QA",
-      "evidence_path": "docs/automation/evidence/batch-boundary-gate-2026-12-04.md",
+      "evidence_path": "docs/automation/evidence/f08-lens13pt-provenance-2026-12-04.md",
       "synced": false,
       "supersedes": null
     }
