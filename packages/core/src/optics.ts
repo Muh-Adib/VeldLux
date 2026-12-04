@@ -375,8 +375,9 @@ export function sampleLensView13Pt(
     offFaceCount,
     provenance: 'estimated:simulation',
     assumptions: [
-      `reflectance=${venue.reflectance}`,
+      `reflectance=${venue.reflectance ?? 0.6}`,
       `screenGain=${gain}`,
+      `fogDensity=0 (not modeled in 13-point lens view)`,
       'all values are estimated by simulation, not measured on site',
     ],
     samples,

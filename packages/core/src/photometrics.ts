@@ -177,9 +177,10 @@ export function evaluatePointPhotometrics(
   const contrastRatio = (nit + ambNit) / blackNit;
 
   const cellAssumptions = [
-    `reflectance=${project.venue.reflectance}`,
-    `screenGain=${project.venue.screenGain ?? 1.0}`,
+    `reflectance=${refl}`,
+    `screenGain=${gain}`,
     `ambientLux=${project.ambientLux}`,
+    `fogDensity=${project.fogDensity ?? 0}`,
   ];
 
   return {
@@ -251,9 +252,10 @@ export function evaluateSurfacePhotometrics(
       : 1;
 
   const assumptions = [
-    `reflectance=${project.venue.reflectance}`,
+    `reflectance=${project.venue.reflectance ?? 0.6}`,
     `screenGain=${project.venue.screenGain ?? 1.0}`,
     `ambientLux=${project.ambientLux}`,
+    `fogDensity=${project.fogDensity ?? 0}`,
     'all values are estimated by simulation, not measured on site',
   ];
 

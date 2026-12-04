@@ -758,6 +758,11 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
         power: o.isPoweredOn !== false && o.power !== false,
         beamPreview: o.beamVisible !== false,
         locked: Boolean(o.isLocked),
+        minThrowClearanceM:
+          o.minThrowClearanceM === undefined
+            ? undefined
+            : Number(o.minThrowClearanceM),
+        lockedAxes: (o.lockedAxes as ProjectorHead['lockedAxes']) ?? undefined,
         position: { x: Number(p.x ?? 0), y: Number(p.y ?? 3.4), z: Number(p.z ?? 0) },
         mountMode: isNadir ? 'nadir' : 'wall',
         pitchDeg: isNadir ? -90 : pitchDeg,
@@ -902,6 +907,10 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
             },
           }
         : undefined,
+      // VeldLux extension (review P1 fix): per-head clearance + axis locks must
+      // survive a .flx round-trip. Unknown to FieldLux consumers, ignored there.
+      minThrowClearanceM: h.minThrowClearanceM,
+      lockedAxes: h.lockedAxes,
     };
   }
 

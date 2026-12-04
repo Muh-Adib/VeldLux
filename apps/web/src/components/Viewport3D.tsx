@@ -939,7 +939,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         <div className="pointer-events-none absolute bottom-3 left-3 rounded-md border border-amber-500/40 bg-[#090d14]/95 px-2.5 py-1.5 font-mono text-[11px] text-amber-200 shadow-xl">
           Surface {probeReport.mode.toUpperCase()} · Min {probeReport.minVal} · Avg{' '}
           {probeReport.avgVal} · Max {probeReport.maxVal} · U={Math.round(probeReport.uniformity * 100)}% · CR{' '}
-          {probeReport.avgContrastRatio}:1
+          {probeReport.avgContrastRatio}:1 · estimated:simulation
         </div>
       )}
     </div>

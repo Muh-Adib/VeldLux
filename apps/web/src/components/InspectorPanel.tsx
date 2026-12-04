@@ -388,6 +388,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
 
         {/* Real-Time Optical Telemetry */}
+        <p className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1 text-[10px] leading-snug text-amber-200">
+          Telemetry <span className="font-semibold">estimated:simulation</span> — not measured on site.
+        </p>
         <div className="grid grid-cols-2 gap-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
           <div>
             <div className="text-[10px] uppercase text-slate-400">Axial Throw</div>

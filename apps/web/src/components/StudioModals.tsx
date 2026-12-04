@@ -1050,6 +1050,12 @@ export const QcAuditModal: React.FC<{
           </div>
         </div>
 
+        {/* F-08: provenance notice — QC photometric values are simulation estimates */}
+        <p className="mt-2 rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-[10px] leading-snug text-amber-200">
+          All photometric values are <span className="font-semibold">estimated:simulation</span> — not
+          measured on site. Assumptions: {qc.assumptions.join('; ')}
+        </p>
+
         {qc.blockedHeads.length > 0 && (
           <div className="mt-3 space-y-1">
             <div className="font-semibold text-rose-300">Blocked Projectors ({qc.blockedHeads.length})</div>
