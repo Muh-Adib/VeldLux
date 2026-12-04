@@ -157,7 +157,18 @@ export function measureHead(
 ): ThrowTelemetry {
   const basis = computeProjectorBasis(head);
   const shiftedRay = projectorRasterRay(head, 0.5, 0.5);
-  const clearanceCheck = checkClearance(head.position, basis.forward, venue, 1.5);
+  const minThrowClearance =
+    typeof head.minThrowClearanceM === 'number' &&
+    Number.isFinite(head.minThrowClearanceM) &&
+    head.minThrowClearanceM >= 0
+      ? head.minThrowClearanceM
+      : 1.5;
+  const clearanceCheck = checkClearance(
+    head.position,
+    basis.forward,
+    venue,
+    minThrowClearance,
+  );
   const specCheck = validateHeadAgainstSpec(
     head.specId,
     head.throwRatio,

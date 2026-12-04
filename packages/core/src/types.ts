@@ -242,6 +242,8 @@ export interface ProjectorHead {
   rollDeg: number;
   isPortrait?: boolean;
   throwRatio: number;
+  /** Configurable minimum throw clearance in meters; default 1.5 m (F-07 slice 1) */
+  minThrowClearanceM?: number;
   vShiftPct: number;
   hShiftPct: number;
   lumens: number;
