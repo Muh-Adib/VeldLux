@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { evaluateSurfacePhotometrics } from '../src/photometrics';
+import { sampleLensView13Pt } from '../src/optics';
 import { ProjectStore, createMagicSplashPreset } from '../src/store';
 
 describe('F-08 photometry provenance', () => {
@@ -33,5 +34,17 @@ describe('F-08 photometry provenance', () => {
     const html = store.exportTechRiderHtml();
     expect(html).toContain('estimated:simulation');
     expect(html).toContain('not measured on site');
+  });
+
+  test('13-point lens view distribution carries provenance + assumptions', () => {
+    const proj = createMagicSplashPreset();
+    const head = proj.projectors[0];
+    expect(head).toBeTruthy();
+    const dist = sampleLensView13Pt(head!, proj.venue);
+    expect(dist.provenance).toBe('estimated:simulation');
+    expect(dist.assumptions).toContain('reflectance=' + proj.venue.reflectance);
+    expect(dist.assumptions).toContain('screenGain=' + (proj.venue.screenGain ?? 1.0));
+    expect(dist.assumptions).toContain('all values are estimated by simulation, not measured on site');
+    expect(dist.samples.length).toBe(13);
   });
 });

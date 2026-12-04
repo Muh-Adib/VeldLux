@@ -297,6 +297,10 @@ export interface LensDistribution13Pt {
   maxLux: number;
   uniformity: number;
   offFaceCount: number;
+  /** Explicit provenance: all 13-point values are simulation estimates, never measured. */
+  provenance: 'estimated:simulation';
+  /** Venue/surface assumptions these 13-point numbers depend on. */
+  assumptions: string[];
   samples: LensSamplePoint[];
 }
 

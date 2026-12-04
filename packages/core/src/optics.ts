@@ -362,6 +362,12 @@ export function sampleLensView13Pt(
     maxLux,
     uniformity,
     offFaceCount,
+    provenance: 'estimated:simulation',
+    assumptions: [
+      `reflectance=${venue.reflectance}`,
+      `screenGain=${gain}`,
+      'all values are estimated by simulation, not measured on site',
+    ],
     samples,
   };
 }
