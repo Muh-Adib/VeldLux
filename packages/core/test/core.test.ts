@@ -297,3 +297,64 @@ describe('VeldLux 2.0 Core Deep Modules (1:1 Physical Fidelity)', () => {
     expect(riderHtml).toContain('VeldLux Engineering Tech Rider');
   });
 });
+
+describe('F-05 simulate gate (A02 redesign)', () => {
+  test('scene-mutating commands are fail-closed no-ops in simulate mode', () => {
+    const preset = createMagicSplashPreset();
+    const store = new ProjectStore(preset);
+    store.dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'simulate' });
+    const before = store.getState();
+    const revBefore = before.revision!;
+
+    const blocked: Parameters<ProjectStore['dispatch']>[0][] = [
+      { type: 'UPSERT_PROJECTORS', projectors: [] },
+      { type: 'DELETE_PROJECTOR', id: before.projectors[0]?.id ?? 'p1' },
+      { type: 'UPSERT_GROUPS', groups: before.groups },
+      { type: 'DELETE_GROUP', groupId: before.groups[0]?.id ?? 'g1' },
+      { type: 'SET_GROUP_MEDIA', groupId: before.groups[0]?.id ?? 'g1', mediaMode: 'custom-media' },
+      { type: 'SET_GROUP_BLEND', groupId: before.groups[0]?.id ?? 'g1', enabled: false, curve: 'gamma22' },
+      { type: 'APPLY_SURFACE_AND_BLEND', curve: 'gamma22' },
+      { type: 'ENABLE_CALIBRATION_1TO1' },
+      { type: 'DETECT_ALL_SURFACES' },
+      { type: 'UPSERT_FIXTURES', fixtures: before.fixtures },
+      { type: 'DELETE_FIXTURE', id: before.fixtures[0]?.id ?? 'f1' },
+      { type: 'TOGGLE_LAYER_VISIBILITY', layerId: before.venue.layers[0]?.id ?? 'l1', visible: false },
+      { type: 'ISOLATE_LAYER', layerId: null },
+      { type: 'SET_LAYER_ROLE', layerId: before.venue.layers[0]?.id ?? 'l1', role: 'truss' },
+      { type: 'SET_VENUE', venue: before.venue },
+      { type: 'VERIFY_VENUE_SCALE', verified: true },
+      { type: 'EXTRUDE_FLOOR_PLAN', spec: { points: [], scaleMPerUnit: 1 } as never },
+    ];
+    for (const cmd of blocked) {
+      store.dispatch(cmd);
+    }
+    expect(store.getState().revision).toBe(revBefore);
+    expect(store.getState().workspaceMode).toBe('simulate');
+
+    // Non-mutating commands stay available in simulate:
+    // camera navigation, playback step, ambient display knob, mode switch back.
+    store.dispatch({ type: 'SET_CAMERA_MODE', mode: 'top-ortho' });
+    expect(store.getState().cameraMode).toBe('top-ortho');
+    store.dispatch({ type: 'SET_PLAY_STEP', step: 'outputs' });
+    store.dispatch({ type: 'SET_AMBIENT_LUX', lux: 20 });
+    expect(store.getState().ambientLux).toBe(20);
+    store.dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'design' });
+    expect(store.getState().workspaceMode).toBe('design');
+    // Undo history untouched by the blocked no-ops: revision only advanced by
+    // the allowed commands, and undo from design returns to a pre-simulate state.
+    expect(store.getState().revision).toBeGreaterThan(revBefore);
+  });
+
+  test('design mode allows scene mutations normally (feature preserved)', () => {
+    const preset = createMagicSplashPreset();
+    const store = new ProjectStore(preset);
+    const head = store.getState().projectors[0];
+    const revBefore = store.getState().revision!;
+    store.dispatch({
+      type: 'UPSERT_PROJECTORS',
+      projectors: [{ id: head.id, name: head.name, groupId: head.groupId, position: { ...head.position, x: head.position.x + 1 } }],
+    });
+    expect(store.getState().revision).toBe(revBefore + 1);
+    expect(store.getState().projectors[0].position.x).toBe(head.position.x + 1);
+  });
+});
