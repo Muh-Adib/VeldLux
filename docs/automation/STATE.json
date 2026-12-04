@@ -4,8 +4,8 @@
   "current_card": "cmx61s2ll007pp701rhw23pe8",
   "phase": "f05-redesign-complete-browser-accepted",
   "attempt_count": "4",
-  "last_passing_sha": "a081495",
-  "candidate_sha": "a081495",
+  "last_passing_sha": "b397917",
+  "candidate_sha": "b397917",
   "evidence_paths": [
     "docs/automation/evidence/f05-redesign-plan-2026-12-05.md",
     "docs/automation/evidence/review-f07-f08-2026-12-05.md",
