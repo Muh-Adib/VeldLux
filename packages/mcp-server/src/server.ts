@@ -495,7 +495,7 @@ server.tool(
 
 server.tool(
   'lens_view_13pt',
-  'Inspect the 13-point ANSI + Extreme-Corner optical distribution (`Center`, `Avg`, `Uniformity`, `off-face`) from a ProjectorHead perspective.',
+  'Inspect the 13-point ANSI + Extreme-Corner optical distribution (`Center`, `Avg`, `Uniformity`, `off-face`) from a ProjectorHead perspective. All values are estimated:simulation, not measured on site.',
   { projectorId: z.string() },
   async ({ projectorId }) => {
     const s = store.getState();
