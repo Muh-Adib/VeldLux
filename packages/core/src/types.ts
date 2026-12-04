@@ -430,6 +430,10 @@ export interface PhotometricCell {
   nit: number;
   mmPerPx: number;
   contrastRatio: number;
+  /** Explicit provenance: these are simulation estimates, never measured values. */
+  provenance: 'estimated:simulation';
+  /** Surface assumptions this cell's numbers depend on (reflectance, gain, ambient). */
+  assumptions: string[];
 }
 
 export interface PhotometricGridReport {
@@ -441,6 +445,10 @@ export interface PhotometricGridReport {
   uniformity: number;
   ambientLux: number;
   avgContrastRatio: number;
+  /** Explicit provenance: all values are simulation estimates, never measured. */
+  provenance: 'estimated:simulation';
+  /** Venue/surface assumptions the whole report depends on. */
+  assumptions: string[];
   cells: PhotometricCell[];
 }
 

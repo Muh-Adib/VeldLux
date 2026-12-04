@@ -176,6 +176,12 @@ export function evaluatePointPhotometrics(
   const blackNit = Math.max(0.02, ambNit + nit / Math.max(500, weightedNativeCr));
   const contrastRatio = (nit + ambNit) / blackNit;
 
+  const cellAssumptions = [
+    `reflectance=${project.venue.reflectance}`,
+    `screenGain=${project.venue.screenGain ?? 1.0}`,
+    `ambientLux=${project.ambientLux}`,
+  ];
+
   return {
     x: Math.round(point.x * 100) / 100,
     y: Math.round(point.y * 100) / 100,
@@ -184,6 +190,8 @@ export function evaluatePointPhotometrics(
     nit: Math.round(nit * 10) / 10,
     mmPerPx: Number.isFinite(bestMmPerPx) ? Math.round(bestMmPerPx * 100) / 100 : 0,
     contrastRatio: Math.round(contrastRatio * 10) / 10,
+    provenance: 'estimated:simulation',
+    assumptions: cellAssumptions,
   };
 }
 
@@ -242,6 +250,13 @@ export function evaluateSurfacePhotometrics(
         ) / 10
       : 1;
 
+  const assumptions = [
+    `reflectance=${project.venue.reflectance}`,
+    `screenGain=${project.venue.screenGain ?? 1.0}`,
+    `ambientLux=${project.ambientLux}`,
+    'all values are estimated by simulation, not measured on site',
+  ];
+
   return {
     mode,
     sampleCount: cells.length,
@@ -251,6 +266,8 @@ export function evaluateSurfacePhotometrics(
     uniformity,
     ambientLux: project.ambientLux,
     avgContrastRatio: avgCr,
+    provenance: 'estimated:simulation',
+    assumptions,
     cells,
   };
 }
