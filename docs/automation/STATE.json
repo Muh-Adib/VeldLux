@@ -2,11 +2,12 @@
   "schema": "veldlux-automation-state/1",
   "baseline_sha": "9930cdf",
   "current_card": "cmx61s7km0087p701tfl3so0s",
-  "phase": "batch4-f07-slice2-in-progress",
+  "phase": "batch4-f07-axis-locks-ui",
   "attempt_count": "2",
-  "last_passing_sha": "ddd14d2",
-  "candidate_sha": "ddd14d2",
+  "last_passing_sha": "0eed1cd",
+  "candidate_sha": "0eed1cd",
   "evidence_paths": [
+    "docs/automation/evidence/f07-axis-locks-ui-2026-12-04.md",
     "docs/automation/evidence/f07-min-throw-clearance-2026-12-04.md",
     "docs/automation/evidence/f08-lens13pt-provenance-2026-12-04.md",
     "docs/automation/evidence/batch-boundary-gate-2026-12-04.md",
@@ -16,8 +17,8 @@
   "blocked": [
     "F-05 (cmx61s2ll007pp701rhw23pe8): owner manually reverted workspaceMode feature; must not re-implement without explicit re-approval."
   ],
-  "next_action": "F-07 slice 2 (per-axis lockedAxes Inspector UI, commit 0eed1cd previously reverted in working tree) to be re-validated + re-applied; reviewer PASS/CHANGES on ddd14d2 pending; F-05 stays owner-blocked",
+  "next_action": "Reviewer PASS/CHANGES on 0eed1cd (full gate re-verified post-merge: typecheck 0, 81 pass/0 fail, build 0). Next: MCP contract tests, LensProfile decoupling, Stage Datum, browser acceptance for transform controls. F-05 stays owner-blocked.",
   "model_route_verified": false,
   "writer_lock": null,
-  "notes": "Resumed session 2026-12-05. Mixed working tree found (stale F-05 wip + revert of F-08/F-07 provenance code) \u2014 stashed as vlx-resume-reconcile-2026-12-05-mixed-working-tree, full gate green on clean 38e89cd: typecheck 0, 78 pass/0 fail, build 0. F-08 slices 1-3b + F-07 slice1 verified on branch. No measured claims."
+  "notes": "Resumed session 2026-12-05. Mixed stale working tree (F-05 wip re-applied + revert of F-08/F-07 provenance) stashed as vlx-resume-reconcile-2026-12-05-mixed-working-tree — NOT reapplied. Merged origin 0eed1cd (F-07 slice2 lockedAxes UI). Full gate green post-merge: typecheck 0, 81 pass/0 fail, build 0. F-08 slices 1-3b verified on branch. No measured claims."
 }

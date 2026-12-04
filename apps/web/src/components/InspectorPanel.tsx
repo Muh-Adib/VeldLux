@@ -329,6 +329,41 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </button>
         </div>
 
+        {/* Per-axis locks (F-07 slice 2): mirrors store UPSERT_PROJECTORS enforcement */}
+        <div className="space-y-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold uppercase tracking-wider text-slate-300">Axis Locks</span>
+            <span className="text-[10px] text-slate-500">locked axes ignore position/rotation edits</span>
+          </div>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+            {(
+              [
+                ['px', 'Pos X'],
+                ['py', 'Pos Y'],
+                ['pz', 'Pos Z'],
+                ['rx', 'Pitch'],
+                ['ry', 'Yaw'],
+                ['rz', 'Roll'],
+              ] as const
+            ).map(([axis, label]) => (
+              <label key={axis} className="flex items-center gap-1.5 text-[10px] text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={Boolean(pj.lockedAxes?.[axis])}
+                  onChange={(e) =>
+                    onUpdateProjector({
+                      ...pj,
+                      lockedAxes: { ...(pj.lockedAxes ?? {}), [axis]: e.target.checked },
+                    })
+                  }
+                  className="accent-cyan-400"
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </div>
+
         {/* Clearance & Spec Banner */}
         <div
           className={`flex items-start gap-2 rounded-md p-2 ${
