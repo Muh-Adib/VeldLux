@@ -76,6 +76,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         aria-label="Venue and Environment Inspector"
         className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs text-slate-300 space-y-3"
       >
+        {project.workspaceMode === 'simulate' && (
+          <p
+            data-testid="inspector-simulate-notice"
+            className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-[11px] leading-snug text-amber-200"
+          >
+            <span className="font-semibold">Simulate mode</span> — design edits are locked.
+            Switch back to Design to edit (Shift+1 or the TopBar toggle).
+          </p>
+        )}
         <div className="border-b border-slate-800 pb-2">
           <div className="font-semibold uppercase tracking-wider text-white">
             Venue & Lighting Studio
@@ -256,6 +265,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         aria-label="Projector inspector"
         className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs space-y-3"
       >
+        {project.workspaceMode === 'simulate' && (
+          <p
+            data-testid="inspector-simulate-notice"
+            className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-[11px] leading-snug text-amber-200"
+          >
+            <span className="font-semibold">Simulate mode</span> — design edits are locked.
+            Switch back to Design to edit (Shift+1 or the TopBar toggle).
+          </p>
+        )}
         <div className="flex items-center justify-between border-b border-slate-800 pb-2">
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold text-white">{pj.name}</div>
@@ -386,16 +404,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             )}
           </div>
         </div>
-
-        {project.workspaceMode === 'simulate' && (
-          <p
-            data-testid="inspector-simulate-notice"
-            className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-[11px] leading-snug text-amber-200"
-          >
-            <span className="font-semibold">Simulate mode</span> — design edits are locked.
-            Switch back to Design to edit (Shift+1 or the TopBar toggle).
-          </p>
-        )}
 
         {/* Real-Time Optical Telemetry */}
         <p className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1 text-[10px] leading-snug text-amber-200">

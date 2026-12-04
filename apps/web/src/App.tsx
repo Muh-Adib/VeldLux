@@ -291,12 +291,12 @@ export const App: React.FC = () => {
         e.preventDefault();
         dispatch({ type: 'SET_CAMERA_MODE', mode: 'walkthrough' });
         flashNotice('Camera: Walkthrough (Ctrl+2)');
-      } else if (e.shiftKey && !e.ctrlKey && e.key === '!') {
+      } else if (e.shiftKey && !e.ctrlKey && (e.key === '!' || e.code === 'Digit1')) {
         // F-05 (A02): Shift+1 = Design workspace (editing enabled).
         e.preventDefault();
         dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'design' });
         flashNotice('Design Workspace — editing enabled (Shift+1)');
-      } else if (e.shiftKey && !e.ctrlKey && e.key === '@') {
+      } else if (e.shiftKey && !e.ctrlKey && (e.key === '@' || e.code === 'Digit2')) {
         // F-05 (A02): Shift+2 = Simulate workspace (design edits locked).
         e.preventDefault();
         dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'simulate' });
