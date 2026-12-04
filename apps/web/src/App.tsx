@@ -282,23 +282,38 @@ export const App: React.FC = () => {
         e.preventDefault();
         setDockExpanded((v) => !v);
       } else if (e.ctrlKey && e.key === '1') {
+        // F-05 (A02): workspace mode is INDEPENDENT of camera. Ctrl+1 switches
+        // only the camera to free-3d (legacy shortcut, preserved).
         e.preventDefault();
         dispatch({ type: 'SET_CAMERA_MODE', mode: 'free-3d' });
-        flashNotice('Design Workspace (Ctrl+1)');
+        flashNotice('Camera: Free 3D (Ctrl+1)');
       } else if (e.ctrlKey && e.key === '2') {
         e.preventDefault();
         dispatch({ type: 'SET_CAMERA_MODE', mode: 'walkthrough' });
-        flashNotice('Simulate Workspace (Ctrl+2) — editing disabled');
+        flashNotice('Camera: Walkthrough (Ctrl+2)');
+      } else if (e.shiftKey && !e.ctrlKey && (e.key === '!' || e.code === 'Digit1')) {
+        // F-05 (A02): Shift+1 = Design workspace (editing enabled).
+        e.preventDefault();
+        dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'design' });
+        flashNotice('Design Workspace — editing enabled (Shift+1)');
+      } else if (e.shiftKey && !e.ctrlKey && (e.key === '@' || e.code === 'Digit2')) {
+        // F-05 (A02): Shift+2 = Simulate workspace (design edits locked).
+        e.preventDefault();
+        dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'simulate' });
+        flashNotice('Simulate Workspace — design edits locked (Shift+2)');
+      } else if (e.key === 'Escape') {
+        if (measureMode) setMeasureMode(false);
+        if (store.getState().workspaceMode === 'simulate') {
+          dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'design' });
+        }
+        if (store.getState().cameraMode === 'walkthrough') {
+          dispatch({ type: 'SET_CAMERA_MODE', mode: 'free-3d' });
+        }
       } else if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
         if (['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
         const modes: CameraMode[] = ['free-3d', 'top-ortho', 'section', 'walkthrough'];
         e.preventDefault();
         dispatch({ type: 'SET_CAMERA_MODE', mode: modes[Number(e.key) - 1] });
-      } else if (e.key === 'Escape') {
-        if (measureMode) setMeasureMode(false);
-        if (store.getState().cameraMode === 'walkthrough') {
-          dispatch({ type: 'SET_CAMERA_MODE', mode: 'free-3d' });
-        }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -520,6 +535,7 @@ export const App: React.FC = () => {
           )
         }
         onEnable1to1={() => dispatch({ type: 'ENABLE_CALIBRATION_1TO1' })}
+        onWorkspaceMode={(mode) => dispatch({ type: 'SET_WORKSPACE_MODE', mode })}
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">

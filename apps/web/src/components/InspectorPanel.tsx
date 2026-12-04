@@ -76,6 +76,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         aria-label="Venue and Environment Inspector"
         className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs text-slate-300 space-y-3"
       >
+        {project.workspaceMode === 'simulate' && (
+          <p
+            data-testid="inspector-simulate-notice"
+            className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-[11px] leading-snug text-amber-200"
+          >
+            <span className="font-semibold">Simulate mode</span> — design edits are locked.
+            Switch back to Design to edit (Shift+1 or the TopBar toggle).
+          </p>
+        )}
         <div className="border-b border-slate-800 pb-2">
           <div className="font-semibold uppercase tracking-wider text-white">
             Venue & Lighting Studio
@@ -256,6 +265,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         aria-label="Projector inspector"
         className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs space-y-3"
       >
+        {project.workspaceMode === 'simulate' && (
+          <p
+            data-testid="inspector-simulate-notice"
+            className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-[11px] leading-snug text-amber-200"
+          >
+            <span className="font-semibold">Simulate mode</span> — design edits are locked.
+            Switch back to Design to edit (Shift+1 or the TopBar toggle).
+          </p>
+        )}
         <div className="flex items-center justify-between border-b border-slate-800 pb-2">
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold text-white">{pj.name}</div>
@@ -668,7 +686,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <span className="text-[10px] font-bold uppercase text-slate-400">{axis}</span>
                 <input
                   type="number"
-                  disabled={pj.locked}
+                  disabled={pj.locked || project.workspaceMode === 'simulate'}
                   step={project.displayUnit === 'mm' ? 50 : 0.05}
                   value={fmt(pj.position[axis])}
                   onChange={(e) =>
@@ -688,7 +706,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <span className="text-[10px] text-slate-400">Pitch (°)</span>
               <input
                 type="number"
-                disabled={pj.mountMode === 'nadir' || pj.locked}
+                disabled={pj.mountMode === 'nadir' || pj.locked || project.workspaceMode === 'simulate'}
                 value={pj.mountMode === 'nadir' ? -90 : pj.pitchDeg}
                 onChange={(e) => onUpdateProjector({ ...pj, pitchDeg: Number(e.target.value) })}
                 className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
@@ -700,7 +718,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </span>
               <input
                 type="number"
-                disabled={pj.locked}
+                disabled={pj.locked || project.workspaceMode === 'simulate'}
                 value={pj.yawDeg}
                 onChange={(e) => onUpdateProjector({ ...pj, yawDeg: Number(e.target.value) })}
                 className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
@@ -710,7 +728,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <span className="text-[10px] text-slate-400">Roll (°)</span>
               <input
                 type="number"
-                disabled={pj.mountMode === 'nadir' || pj.locked}
+                disabled={pj.mountMode === 'nadir' || pj.locked || project.workspaceMode === 'simulate'}
                 value={pj.rollDeg}
                 onChange={(e) => onUpdateProjector({ ...pj, rollDeg: Number(e.target.value) })}
                 className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
