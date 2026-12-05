@@ -93,7 +93,7 @@ describe('A04 BOM CSV export', () => {
     expect(csv).toContain('1 unit(s) powered OFF (excluded from power draw)');
     // an explicit comma/quote in notes must be quoted, not break the row
     const withComma = computeEquipmentInventory(
-      [hydrateStageFixture({ position: { x: 0, y: 4, z: 0 }, target: { x: 0, y: 0, z: 5 }, name: 'synthetic-x', kind: 'led-par' })],
+      [hydrateStageFixture({ id: 'x1', position: { x: 0, y: 4, z: 0 }, target: { x: 0, y: 0, z: 5 }, name: 'synthetic-x', kind: 'led-par' })],
       [],
     );
     // simulate a note with a comma via a projector line instead: notes come from catalog lens (comma-free), so assert escape helper indirectly through meta-free path

@@ -8,12 +8,13 @@
  * never be mistaken for measured field results.
  */
 import React from 'react';
-import { computeEquipmentInventory, type EquipmentInventoryLine } from '@veldlux/core';
+import { computeEquipmentInventory, inventoryToCsv, type EquipmentInventoryLine } from '@veldlux/core';
 
 export const EQUIP_TESTIDS = {
   root: 'equipment-inventory',
   line: (key: string) => `equip-line-${key}`,
   disclaimer: 'equipment-inventory-disclaimer',
+  exportCsv: 'equipment-inventory-export-csv',
 } as const;
 
 const PROVENANCE_STYLES: Record<string, string> = {
@@ -28,11 +29,29 @@ function fmtPower(w: number): string {
 export const EquipmentInventoryPanel: React.FC<{
   fixtures: unknown[];
   projectors: unknown[];
-}> = ({ fixtures, projectors }) => {
+  /** Revision label stamped into the CSV meta rows for traceability. */
+  revision?: string;
+}> = ({ fixtures, projectors, revision = 'r1' }) => {
   const inv = computeEquipmentInventory(
     fixtures as never,
     projectors as never,
   );
+
+  const handleExportCsv = () => {
+    // Presentation-only: serializes the already-aggregated pure-core contract.
+    const csv = inventoryToCsv(inv, {
+      projectName: 'VeldLux Project',
+      snapshotDate: new Date().toISOString().slice(0, 10),
+      revision,
+    });
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `equipment-bom-${revision}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div
@@ -87,6 +106,15 @@ export const EquipmentInventoryPanel: React.FC<{
       {inv.lines.length === 0 && (
         <p className="text-slate-500">No equipment placed yet.</p>
       )}
+
+      <button
+        type="button"
+        data-testid={EQUIP_TESTIDS.exportCsv}
+        onClick={handleExportCsv}
+        className="w-full rounded border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 text-[10px] font-medium text-cyan-200 hover:bg-cyan-500/20"
+      >
+        Export BOM CSV
+      </button>
 
       <p
         data-testid={EQUIP_TESTIDS.disclaimer}
