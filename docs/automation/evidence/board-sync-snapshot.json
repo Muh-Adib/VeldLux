@@ -4,16 +4,16 @@
  "entries": [
   {
    "card_id": "cmx5xdtzd0035p701g2d21zb8",
-   "candidate_sha": "dd4384d",
-   "evidence_path": "docs/automation/evidence/a03-dryrun-staged-confirmation-2026-12-05.md",
-   "checklist_result": "A03 slice 3: dry-run report + staged confirmation state machine + fresh reference checks (60s window), fail-closed; gates remain disabled; 112 tests pass, typecheck 0",
-   "proposed_status": "REVIEW"
-  },
-  {
-   "card_id": "cmx5xdtzd0035p701g2d21zb8",
    "candidate_sha": "0aebd1b",
    "evidence_path": "docs/automation/evidence/a03-staged-ui-wiring-2026-12-05.md",
    "checklist_result": "A03 slice 5: staged confirmation dry-run preview wired into ProjectsModal Sampah view; two-step UI, preview-only, deletionExecutable always false, gates disabled; 124 tests pass, typecheck 0",
+   "proposed_status": "REVIEW"
+  },
+  {
+   "card_id": "cmx5xe0vw003hp7016ij1le6w",
+   "candidate_sha": "4d5e264",
+   "evidence_path": "docs/automation/evidence/a04-equipment-inventory-2026-12-05.md",
+   "checklist_result": "A04 slice 1: equipment inventory data contract (pure core) — projector grouping w/ catalog datasheet power+lumens, fixture defaults, stackCount, powered-OFF excluded from draw, DMX universes, provenance labels + never-measured disclaimer; 132 tests pass, typecheck 0",
    "proposed_status": "REVIEW"
   }
  ]
