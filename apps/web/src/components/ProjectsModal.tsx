@@ -25,6 +25,8 @@ import {
 import { validateProjectSnapshot } from '../lib/projectValidation';
 import { subscribeCrossTabEvents } from '../lib/crossTabCoordinator';
 import { trashRetentionState } from '../lib/trashRetention';
+import { runStagedPreviewFlow, type StagedFlowVerdict } from '../lib/hardDeleteStagedUI';
+import type { HardDeleteDryRunReport } from '../lib/hardDeleteDryRun';
 
 /**
  * ProjectsModal — project management dialog (FieldLux "File → Open…" parity).
@@ -69,6 +71,13 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
   const [renameValue, setRenameValue] = useState('');
   const [confirmTrashId, setConfirmTrashId] = useState<string | null>(null);
 
+  // A03 slice 5 — staged permanent-deletion PREVIEW (never deletes):
+  // dry-run impact report surfaced in the Sampah view for explicit
+  // two-step confirmation; the verdict is always deletionExecutable:false.
+  const [deletePreviewFor, setDeletePreviewFor] = useState<string | null>(null);
+  const [deletePreviewLoading, setDeletePreviewLoading] = useState(false);
+  const [deletePreviewVerdict, setDeletePreviewVerdict] = useState<StagedFlowVerdict | null>(null);
+
   // Version history state
   const [historyFor, setHistoryFor] = useState<{ id: string; name: string } | null>(null);
   const [versions, setVersions] = useState<Array<Omit<ProjectVersionRecord, 'snapshot'>>>([]);
@@ -103,6 +112,8 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
       setHistoryFor(null);
       setConfirmRestoreId(null);
       setConfirmTrashId(null);
+      setDeletePreviewFor(null);
+      setDeletePreviewVerdict(null);
       setPendingAction(null);
       setErrorMsg(null);
       setView('active');
@@ -122,6 +133,46 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
       setPendingAction({ label, run: action });
     } else {
       action();
+    }
+  };
+
+  // A03 slice 5 — preview-only staged flow. Step 1: load the dry-run impact
+  // report (confirmed=false → preview-only stop). Step 2 (second click):
+  // confirmed=true → staged confirmation + fresh reference check; the result
+  // NEVER executes deletion (deletionExecutable is always false).
+  const openDeletePreview = async (id: string) => {
+    setDeletePreviewFor(id);
+    setDeletePreviewLoading(true);
+    setDeletePreviewVerdict(null);
+    try {
+      const verdict = await runStagedPreviewFlow(id, false);
+      setDeletePreviewVerdict(verdict);
+    } catch (err) {
+      setDeletePreviewVerdict({
+        ok: false,
+        deletionExecutable: false,
+        reason: `A03: pratinjau gagal: ${err instanceof Error ? err.message : String(err)}`,
+        report: null,
+      });
+    } finally {
+      setDeletePreviewLoading(false);
+    }
+  };
+
+  const confirmDeletePreview = async (id: string) => {
+    setDeletePreviewLoading(true);
+    try {
+      const verdict = await runStagedPreviewFlow(id, true);
+      setDeletePreviewVerdict(verdict);
+    } catch (err) {
+      setDeletePreviewVerdict({
+        ok: false,
+        deletionExecutable: false,
+        reason: `A03: konfirmasi gagal (fail-closed): ${err instanceof Error ? err.message : String(err)}`,
+        report: null,
+      });
+    } finally {
+      setDeletePreviewLoading(false);
     }
   };
 
@@ -461,9 +512,96 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                   >
                     <RotateCcw className="h-3 w-3" /> Pulihkan
                   </button>
+                  <button
+                    type="button"
+                    aria-label={`Preview permanent-deletion impact for ${p.name} (dry-run only, does not delete)`}
+                    className="inline-flex items-center gap-1 rounded border border-rose-500/50 px-2.5 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-950/40"
+                    onClick={() => {
+                      if (deletePreviewFor === p.id) {
+                        setDeletePreviewFor(null);
+                        setDeletePreviewVerdict(null);
+                      } else {
+                        void openDeletePreview(p.id);
+                      }
+                    }}
+                  >
+                    <Trash2 className="h-3 w-3" /> Pratinjau Hapus
+                  </button>
                 </li>
               ))}
             </ul>
+          )}
+
+          {/* A03 slice 5 — staged confirmation preview panel (PREVIEW-ONLY).
+              Renders the dry-run impact report and the staged verdict; even a
+              fully confirmed, fresh-checked pass never deletes anything. */}
+          {view === 'trash' && deletePreviewFor && (
+            <div
+              className="rounded-lg border border-rose-500/40 bg-rose-950/20 px-3 py-3"
+              data-testid="a03-delete-preview"
+            >
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-rose-200">
+                  Pratinjau penghapusan permanen (dry-run, tidak menghapus apa pun)
+                </p>
+                <button
+                  type="button"
+                  aria-label="Tutup pratinjau penghapusan"
+                  className="text-[11px] text-slate-400 hover:text-white"
+                  onClick={() => {
+                    setDeletePreviewFor(null);
+                    setDeletePreviewVerdict(null);
+                  }}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {deletePreviewLoading && (
+                <p className="mt-2 text-[11px] text-slate-300">Memuat dry-run…</p>
+              )}
+              {!deletePreviewLoading && deletePreviewVerdict && (
+                <div className="mt-2 space-y-2">
+                  {!deletePreviewVerdict.ok ? (
+                    <p className="text-[11px] font-medium text-amber-300">
+                      {deletePreviewVerdict.reason}
+                    </p>
+                  ) : null}
+                  {deletePreviewVerdict.report ? (
+                    <ul className="space-y-1 text-[11px] text-slate-300">
+                      <li>Proyek: {deletePreviewVerdict.report.projectName}</li>
+                      <li>Soft-trashed: {deletePreviewVerdict.report.trashed ? 'ya' : 'tidak'}</li>
+                      <li>Snapshot versi yang akan hilang: {deletePreviewVerdict.report.versionCount}</li>
+                      <li>Referensi media yang akan yatim: {deletePreviewVerdict.report.mediaRefCount}</li>
+                      <li>Gerbang purge terbuka: {deletePreviewVerdict.report.purgeGatesOpen ? 'ya' : 'tidak (A03 fail-closed)'}</li>
+                      {deletePreviewVerdict.report.missingGates.length > 0 && (
+                        <li>Gerbang belum terpenuhi: {deletePreviewVerdict.report.missingGates.join(', ')}</li>
+                      )}
+                      <li>{deletePreviewVerdict.report.impactSummary}</li>
+                    </ul>
+                  ) : null}
+                  {deletePreviewVerdict.ok && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        className="rounded bg-rose-700/90 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-600"
+                        disabled={deletePreviewLoading}
+                        onClick={() => void confirmDeletePreview(deletePreviewFor)}
+                      >
+                        Konfirmasi (langkah 2 — fresh check)
+                      </button>
+                      <span className="text-[10px] text-slate-400">
+                        Konfirmasi hanya menjalankan fresh-check; penghapusan tetap nonaktif.
+                      </span>
+                    </div>
+                  )}
+                  {deletePreviewVerdict.ok && (
+                    <p className="text-[11px] font-medium text-emerald-300">
+                      {deletePreviewVerdict.summary}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
           {!busy && !historyFor && view === 'active' && projects.length > 0 && (
