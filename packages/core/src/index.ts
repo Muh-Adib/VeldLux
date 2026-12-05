@@ -14,6 +14,7 @@ export * from './bomQc';
 export * from './zipStore';
 export * from './xlsxWriter';
 export * from './bomXlsx';
+export * from './handoffZip';
 export * from './media';
 export * from './assets';
 export * from './sync';
