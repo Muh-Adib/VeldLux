@@ -1,14 +1,14 @@
 {
-  "syncedAt": "2026-12-05",
-  "branch": "automation/veldlux-mvp",
-  "entries": [
-    {
-      "card_id": "cmx61s7km0087p701tfl3so0s",
-      "candidate_sha": "69ad553",
-      "evidence_path": "docs/automation/evidence/a04-bom-csv-export-2026-12-05.md",
-      "checklist_result": "slice3-bom-csv-export-complete",
-      "proposed_status": "comment",
-      "note": "A04 slice 3: pure-core inventoryToCsv BOM CSV export + UI export button; narrow gate pass (typecheck 0, 136 tests)"
-    }
-  ]
+    "syncedAt": "2026-12-05",
+    "branch": "automation/veldlux-mvp",
+    "entries": [
+        {
+            "card_id": "cmx61s7km0087p701tfl3so0s",
+            "candidate_sha": "10f33d8",
+            "evidence_path": "docs/automation/evidence/a04-bom-qc-crosscheck-2026-12-05.md",
+            "checklist_result": "slice4-bom-qc-lens-clearance-crosscheck-complete",
+            "proposed_status": "comment",
+            "note": "A04 slice 4: pure-core computeBomQc lens clearance & setup feasibility cross-check (catalog throw-range validation, verbatim clearance telemetry, Unknown vocabulary); narrow gate pass (typecheck 0, 142 tests)"
+        }
+    ]
 }
