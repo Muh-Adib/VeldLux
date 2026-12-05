@@ -1,12 +1,14 @@
 {
   "schema": "veldlux-automation-state/1",
   "baseline_sha": "9930cdf",
-  "current_card": "a04-equipment-p0 slice 1 (inventory data contract)",
-  "phase": "a04-equipment-inventory-slice1",
-  "attempt_count": "1",
-  "last_passing_sha": "4d5e264",
-  "candidate_sha": "4d5e264",
+  "current_card": "a04-equipment-p0 slice 2 (read-only inventory UI)",
+  "phase": "a04-equipment-inventory-slice2",
+  "attempt_count": "2",
+  "last_passing_sha": "c0716ed",
+  "candidate_sha": "c0716ed",
   "evidence_paths": [
+    "docs/automation/evidence/a04-equipment-inventory-2026-12-05.md",
+    "docs/automation/evidence/a04-equipment-inventory-ui-2026-12-05.md",
     "docs/automation/evidence/a03-dryrun-staged-confirmation-2026-12-05.md",
     "docs/automation/evidence/a03-retention-countdown-2026-12-05.md",
     "docs/automation/evidence/a03-hard-delete-gates-2026-12-05.md",
@@ -18,12 +20,11 @@
     "docs/automation/evidence/batch-boundary-gate-2026-12-04.md",
     "docs/automation/evidence/f08-qc-rider-provenance-2026-12-04.md",
     "docs/automation/evidence/f08-photometry-provenance-2026-12-04.md",
-    "docs/automation/evidence/a03-staged-ui-wiring-2026-12-05.md",
-    "docs/automation/evidence/a04-equipment-inventory-2026-12-05.md"
+    "docs/automation/evidence/a03-staged-ui-wiring-2026-12-05.md"
   ],
   "blocked": [],
-  "next_action": "A04 slice 1 pushed at 4d5e264 (typecheck 0, 132 tests): computeEquipmentInventory pure-core aggregation \u2014 catalog-backed projector power/lumens, fixture defaults, stackCount, powered-OFF handling, DMX universes, provenance estimated:catalog|defaults + never-measured disclaimer, no invented data. Next: A04 slice 2 read-only UI inventory surface, later BOM export reuse for F-11.",
+  "next_action": "A04 slice 2 pushed at c0716ed (full gate: typecheck 0, 132 tests pass, build 0): read-only EquipmentInventoryPanel rendering the slice-1 pure-core contract (provenance chips estimated:catalog|defaults, DMX universes, totals, always-visible disclaimer) wired into InspectorPanel venue branch. Next: A04 slice 3 BOM export (CSV/XLSX) reusing inventory contract for F-11, then remaining A04 output items.",
   "model_route_verified": false,
   "writer_lock": null,
-  "notes": "Auto-delete OFF and all HARD_DELETE_PRECONDITIONS stay disabled; even a fully confirmed fresh-check pass never executes deletion (purge executor not built). Synthetic fixtures only, no real data."
+  "notes": "Auto-delete OFF and all HARD_DELETE_PRECONDITIONS stay disabled; purge executor not built. Synthetic fixtures only, no real data. UI presentation-only, aggregation in packages/core."
 }
