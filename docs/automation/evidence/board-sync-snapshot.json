@@ -1,13 +1,13 @@
 {
   "schema": "veldlux-board-sync-snapshot/1",
-  "generated_at": "2026-12-05T19:20:00Z",
+  "generated_at": "2026-12-05T20:05:00Z",
   "source": "docs/automation/STATE.json + durable board-sync queue",
   "queue_entries_unsynced": [
     {
       "card_id": "cmx5xdluf002tp701ye76uo5t",
-      "candidate_sha": "4bc7d12",
-      "evidence_path": "docs/automation/evidence/a04-bom-xlsx-export-2026-12-05.md",
-      "checklist_result": "A04 slice 5: dependency-free BOM XLSX export (STORE zip + SpreadsheetML) in pure core, 154 tests pass, deterministic bytes, provenance/disclaimer embedded",
+      "candidate_sha": "9a124cc",
+      "evidence_path": "docs/automation/evidence/a04-handoff-zip-2026-12-05.md",
+      "checklist_result": "A04 slice 6: dependency-free offline ZIP handoff package (MANIFEST.md + project.json + BOM.csv + BOM.xlsx) in pure core, deterministic bytes, 74 tests pass",
       "proposed_status": "REVIEW"
     }
   ],

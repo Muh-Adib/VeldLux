@@ -1,12 +1,13 @@
 {
   "schema": "veldlux-automation-state/1",
   "baseline_sha": "9930cdf",
-  "current_card": "a04-equipment-p0 slice 5 (BOM XLSX export, dependency-free)",
-  "phase": "a04-bom-xlsx-slice5",
+  "current_card": "a04-equipment-p0 slice 6 (offline ZIP handoff package, dependency-free)",
+  "phase": "a04-handoff-zip-slice6",
   "attempt_count": "1",
-  "last_passing_sha": "4bc7d12",
-  "candidate_sha": "4bc7d12",
+  "last_passing_sha": "9a124cc",
+  "candidate_sha": "9a124cc",
   "evidence_paths": [
+    "docs/automation/evidence/a04-handoff-zip-2026-12-05.md",
     "docs/automation/evidence/a04-bom-xlsx-export-2026-12-05.md",
     "docs/automation/evidence/a04-bom-qc-crosscheck-2026-12-05.md",
     "docs/automation/evidence/a04-bom-csv-export-2026-12-05.md",
@@ -26,7 +27,7 @@
     "docs/automation/evidence/a03-staged-ui-wiring-2026-12-05.md"
   ],
   "blocked": [],
-  "next_action": "A04 slice 5 pushed at 4bc7d12 (narrow gate: typecheck 0, 154 tests pass, +12 new): dependency-free (A07) BOM XLSX export in pure core — STORE zip writer (zipStore.ts, local CRC-32, deterministic bytes), minimal SpreadsheetML writer (xlsxWriter.ts, inline strings), inventoryToXlsx mirroring slice-3 CSV row order with embedded disclaimer/totals, unknown->Unknown / N/A conventions, unpowered fixtures counted but excluded from power draw. Next: A04 slice 6 (ZIP handoff package with manifest per F-11) or A04 output UI wiring; XLSX app-open verification at batch boundary.",
+  "next_action": "A04 slice 6 pushed at 9a124cc (narrow gate: typecheck 0, 74 tests pass, +3 new): dependency-free (A07) offline ZIP handoff package in pure core \u2014 deterministic STORE zip via zipStore bundling MANIFEST.md (generated from inventory contract; Unknown/N/A vocabulary; estimated-not-measured disclaimer), project.json (FieldLux v1.1 export with deterministic savedAt), BOM.csv and BOM.xlsx in fixed entry order. Byte-identical archives for identical snapshots verified. Next: A04 slice 7 (A4 rider + A3 scaled plan CSV/SVG handoff documents) or wire handoff ZIP into output UI; reopen ZIP offline verification at batch boundary.",
   "model_route_verified": false,
   "writer_lock": null,
   "notes": "Auto-delete OFF and all HARD_DELETE_PRECONDITIONS stay disabled; purge executor not built. Synthetic fixtures only, no real data. UI presentation-only, aggregation in packages/core. No new external dependencies added (pure Bun/TS)."
