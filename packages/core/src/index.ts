@@ -8,6 +8,7 @@ export * from './blending';
 export * from './photometrics';
 export * from './projectionShader';
 export * from './lighting';
+export * from './equipment';
 export * from './media';
 export * from './assets';
 export * from './sync';
