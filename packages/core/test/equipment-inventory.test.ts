@@ -16,11 +16,9 @@ import type { ProjectorHead, StageFixture } from '../src';
 
 const syntheticFixture = (over: Partial<StageFixture> & Pick<StageFixture, 'id' | 'kind'>): StageFixture =>
   hydrateStageFixture({
-    id: over.id,
-    name: `synthetic-${over.id}`,
-    kind: over.kind,
     position: { x: 0, y: 4, z: 0 },
     target: { x: 0, y: 0, z: 5 },
+    name: `synthetic-${over.id}`,
     ...over,
   });
 
