@@ -10,6 +10,7 @@ export * from './projectionShader';
 export * from './lighting';
 export * from './equipment';
 export * from './bomExport';
+export * from './bomQc';
 export * from './media';
 export * from './assets';
 export * from './sync';
