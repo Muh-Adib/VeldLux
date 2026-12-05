@@ -1,1 +1,20 @@
-{"schema":"veldlux-board-sync/1","generated_at":"2026-12-05T03:20:00Z","entries":[{"card_id":"cmx5xdtzd0035p701g2d21zb8","candidate_sha":"dd4384d","evidence_path":"docs/automation/evidence/a03-dryrun-staged-confirmation-2026-12-05.md","checklist_result":"A03 slice 3: dry-run report + staged confirmation state machine + fresh reference checks (60s window), fail-closed; gates remain disabled; 112 tests pass, typecheck 0","proposed_status":"REVIEW"}]}
+{
+ "schema": "veldlux-board-sync/1",
+ "generated_at": "2026-12-05T00:00:00Z",
+ "entries": [
+  {
+   "card_id": "cmx5xdtzd0035p701g2d21zb8",
+   "candidate_sha": "dd4384d",
+   "evidence_path": "docs/automation/evidence/a03-dryrun-staged-confirmation-2026-12-05.md",
+   "checklist_result": "A03 slice 3: dry-run report + staged confirmation state machine + fresh reference checks (60s window), fail-closed; gates remain disabled; 112 tests pass, typecheck 0",
+   "proposed_status": "REVIEW"
+  },
+  {
+   "card_id": "cmx5xdtzd0035p701g2d21zb8",
+   "candidate_sha": "0aebd1b",
+   "evidence_path": "docs/automation/evidence/a03-staged-ui-wiring-2026-12-05.md",
+   "checklist_result": "A03 slice 5: staged confirmation dry-run preview wired into ProjectsModal Sampah view; two-step UI, preview-only, deletionExecutable always false, gates disabled; 124 tests pass, typecheck 0",
+   "proposed_status": "REVIEW"
+  }
+ ]
+}
