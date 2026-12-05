@@ -24,6 +24,7 @@ import {
 } from '../lib/projectLibrary';
 import { validateProjectSnapshot } from '../lib/projectValidation';
 import { subscribeCrossTabEvents } from '../lib/crossTabCoordinator';
+import { trashRetentionState } from '../lib/trashRetention';
 
 /**
  * ProjectsModal — project management dialog (FieldLux "File → Open…" parity).
@@ -430,6 +431,14 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                     <p className="text-[10px] text-slate-400">
                       Di-Sampah {fmtDate(p.trashedAt)} · riwayat versi & referensi media tetap
                       dilindungi
+                    </p>
+                    <p className="mt-0.5 text-[10px] font-medium text-amber-300">
+                      {(() => {
+                        const r = trashRetentionState(p.trashedAt);
+                        return r.windowElapsed
+                          ? 'Retensi 30 hari terlewati — penghapusan permanen tetap nonaktif (gerbang A03).'
+                          : `Hitung mundur retensi: ${r.daysRemaining} hari tersisa (penghapusan otomatis dimatikan).`;
+                      })()}
                     </p>
                   </div>
                   <button
