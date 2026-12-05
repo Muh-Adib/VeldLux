@@ -1,14 +1,15 @@
 {
-    "syncedAt": "2026-12-05",
-    "branch": "automation/veldlux-mvp",
-    "entries": [
-        {
-            "card_id": "cmx61s7km0087p701tfl3so0s",
-            "candidate_sha": "10f33d8",
-            "evidence_path": "docs/automation/evidence/a04-bom-qc-crosscheck-2026-12-05.md",
-            "checklist_result": "slice4-bom-qc-lens-clearance-crosscheck-complete",
-            "proposed_status": "comment",
-            "note": "A04 slice 4: pure-core computeBomQc lens clearance & setup feasibility cross-check (catalog throw-range validation, verbatim clearance telemetry, Unknown vocabulary); narrow gate pass (typecheck 0, 142 tests)"
-        }
-    ]
+  "schema": "veldlux-board-sync-snapshot/1",
+  "generated_at": "2026-12-05T19:20:00Z",
+  "source": "docs/automation/STATE.json + durable board-sync queue",
+  "queue_entries_unsynced": [
+    {
+      "card_id": "cmx5xdluf002tp701ye76uo5t",
+      "candidate_sha": "4bc7d12",
+      "evidence_path": "docs/automation/evidence/a04-bom-xlsx-export-2026-12-05.md",
+      "checklist_result": "A04 slice 5: dependency-free BOM XLSX export (STORE zip + SpreadsheetML) in pure core, 154 tests pass, deterministic bytes, provenance/disclaimer embedded",
+      "proposed_status": "REVIEW"
+    }
+  ],
+  "notes": "Sanitized snapshot; no secrets, no real client data. Board MCP not called directly per automation contract; updates flow via durable board-sync queue."
 }
