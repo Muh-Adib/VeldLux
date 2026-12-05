@@ -10,6 +10,7 @@ import {
   Trash2,
   Unlock,
 } from 'lucide-react';
+import { EquipmentInventoryPanel } from './EquipmentInventoryPanel';
 import {
   measureHead,
   PROJECTOR_CATALOG,
@@ -116,6 +117,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </span>
           </div>
         </div>
+
+        {/* A04 Equipment Inventory (read-only aggregation, estimated:* provenance) */}
+        <EquipmentInventoryPanel
+          fixtures={project.fixtures}
+          projectors={project.projectors}
+        />
 
         {/* Ambient Light & Contrast Settings */}
         <div className="rounded-md border border-slate-800 bg-[#090d14] p-2.5 space-y-2">
