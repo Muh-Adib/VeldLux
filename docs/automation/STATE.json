@@ -1,12 +1,13 @@
 {
   "schema": "veldlux-automation-state/1",
   "baseline_sha": "9930cdf",
-  "current_card": "a04-equipment-p0 slice 2 (read-only inventory UI)",
-  "phase": "a04-equipment-inventory-slice2",
-  "attempt_count": "2",
-  "last_passing_sha": "c0716ed",
-  "candidate_sha": "c0716ed",
+  "current_card": "a04-equipment-p0 slice 3 (BOM CSV export)",
+  "phase": "a04-bom-csv-export-slice3",
+  "attempt_count": "1",
+  "last_passing_sha": "69ad553",
+  "candidate_sha": "69ad553",
   "evidence_paths": [
+    "docs/automation/evidence/a04-bom-csv-export-2026-12-05.md",
     "docs/automation/evidence/a04-equipment-inventory-2026-12-05.md",
     "docs/automation/evidence/a04-equipment-inventory-ui-2026-12-05.md",
     "docs/automation/evidence/a03-dryrun-staged-confirmation-2026-12-05.md",
@@ -23,7 +24,7 @@
     "docs/automation/evidence/a03-staged-ui-wiring-2026-12-05.md"
   ],
   "blocked": [],
-  "next_action": "A04 slice 2 pushed at c0716ed (full gate: typecheck 0, 132 tests pass, build 0): read-only EquipmentInventoryPanel rendering the slice-1 pure-core contract (provenance chips estimated:catalog|defaults, DMX universes, totals, always-visible disclaimer) wired into InspectorPanel venue branch. Next: A04 slice 3 BOM export (CSV/XLSX) reusing inventory contract for F-11, then remaining A04 output items.",
+  "next_action": "A04 slice 3 pushed at 69ad553 (narrow gate: typecheck 0, 136 tests pass): pure-core inventoryToCsv deterministic BOM CSV over the slice-1 inventory contract (Unknown/N/A vocabulary, embedded disclaimer, totals, meta/revision rows) + Export BOM CSV button in EquipmentInventoryPanel (presentation-only Blob download). Next: A04 slice 4 XLSX (dependency review per A07) or next output item; F-11 CSV criteria recheck at batch boundary.",
   "model_route_verified": false,
   "writer_lock": null,
   "notes": "Auto-delete OFF and all HARD_DELETE_PRECONDITIONS stay disabled; purge executor not built. Synthetic fixtures only, no real data. UI presentation-only, aggregation in packages/core."

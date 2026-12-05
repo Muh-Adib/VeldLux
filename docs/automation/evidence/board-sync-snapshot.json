@@ -4,11 +4,11 @@
   "entries": [
     {
       "card_id": "cmx61s7km0087p701tfl3so0s",
-      "candidate_sha": "c0716ed",
-      "evidence_path": "docs/automation/evidence/a04-equipment-inventory-ui-2026-12-05.md",
-      "checklist_result": "slice2-ui-inventory-surface-complete",
+      "candidate_sha": "69ad553",
+      "evidence_path": "docs/automation/evidence/a04-bom-csv-export-2026-12-05.md",
+      "checklist_result": "slice3-bom-csv-export-complete",
       "proposed_status": "comment",
-      "note": "A04 slice 2: read-only equipment inventory UI wired from pure-core contract; full gate pass (typecheck 0, 132 tests, build 0)"
+      "note": "A04 slice 3: pure-core inventoryToCsv BOM CSV export + UI export button; narrow gate pass (typecheck 0, 136 tests)"
     }
   ]
 }
