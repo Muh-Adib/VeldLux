@@ -1,13 +1,14 @@
 {
   "schema": "veldlux-automation-state/1",
   "baseline_sha": "c4e7727",
-  "current_card": "VeldLux 2.0 Full Local Recovery, Consolidation & P0 Completion on feat/veldlux-p0-consolidation (Draft PR #2)",
-  "phase": "p0-consolidation-gates-passed-awaiting-review-and-owner-merge",
+  "current_card": "VeldLux 2.0 Final Product Experience, 3D Import & Independent Projection Refinement on feat/veldlux-p0-consolidation (Draft PR #2)",
+  "phase": "studio-refinement-gates-passed-awaiting-independent-review-and-owner-merge",
   "attempt_count": "1",
-  "last_passing_sha": "23bcb8d",
-  "candidate_sha": "23bcb8d",
+  "last_passing_sha": "8431709",
+  "candidate_sha": "8431709",
   "pr_url": "https://github.com/Muh-Adib/VeldLux/pull/2",
   "evidence_paths": [
+    "docs/automation/evidence/studio-refinement-acceptance-2026-12-06.md",
     "docs/automation/evidence/p0-consolidation-final-report-2026-12-06.md",
     "docs/automation/LOCAL-WORK-RECOVERY-LEDGER-2026-12-06.md",
     "docs/security/STAGING-ASSET-ACCESS-AUDIT-2026-12-06.md",
@@ -20,8 +21,8 @@
     "ERP UDP auto-scheduled Troupe loop remains SUSPENDED per owner decision A01",
     "Merge to main and Coolify staging redeploy are intentionally held for explicit owner approval"
   ],
-  "next_action": "Owner security decision on restricted internal staging assets (https://staging-veldlux.udp.co.id/magic-splash/WAHANA_1.fbx HTTP 200 public access), owner review/merge of Draft PR #2 (feat/veldlux-p0-consolidation -> main), and optional staging redeploy.",
+  "next_action": "Independent defect-first code review on verified SHA 8431709 (3014fc4..HEAD) and owner review/merge of Draft PR #2 (feat/veldlux-p0-consolidation -> main).",
   "model_route_verified": false,
   "writer_lock": null,
-  "notes": "Auto-delete stays OFF (A03). Verified on exact code SHA 23bcb8d after resolving all 5 P1 findings from independent review (6f26c80c): bun install --frozen-lockfile (0 changes), typecheck (0 errors), unit tests 223 pass / 0 fail (1827 assertions across 32 files), full Vite build pass, and Chromium Playwright E2E 18 pass / 0 fail on port 5176 (including Step 6 cue stack vertical layout, clean-profile offline ZIP reopen with snapshot validation & rehydration, floor-plan bounds reconstruction, Simulate full Inspector lock, Tech Rider HTML escaping, finite PDF/rider guards, A05 offline account/settings, and 1280x800/1440x900 UI/UX responsiveness)."
+  "notes": "Auto-delete stays OFF (A03). Verified on exact code SHA 8431709: bun install --frozen-lockfile (0 changes), typecheck (0 errors across core/mcp-server/web), unit tests 234 pass / 0 fail (1920 assertions across 34 files), full Vite build pass (10.94s), and Playwright Chromium E2E 22 pass / 0 fail on port 5176 (including Scenarios A-H: bright 3-mode viewport, OBJ import + .dwg warning, effortless independent projectors, optional user grouping with blend OFF default & backup restore, 6-step PlayDock, grouped TopBar Export menu, persisted collapsible panels, WebM independent playback, and 1280x800 / 1440x900 / 1920x1080 responsiveness)."
 }
