@@ -78,6 +78,16 @@ export function handoffManifest(
     `- DMX universes: ${inventory.dmxUniverses.length === 0 ? 'N/A' : inventory.dmxUniverses.join(', ')}`,
     `- provenance: ${inventory.provenance}`,
     '',
+    '## Asset Manifest',
+    '',
+    `- venue geometry: ${project.venue.fileName} (source: ${project.venue.modelUrl ?? 'embedded/procedural'})`,
+    ...project.groups
+      .filter((g) => g.mediaUrl || g.mediaName)
+      .map(
+        (g) =>
+          `- group ${g.name} (${g.mediaKind ?? 'image'}): ${g.mediaName ?? 'unnamed'} -> ${g.mediaUrl ?? 'N/A'}`,
+      ),
+    '',
     `## Disclaimer`,
     '',
     inventory.disclaimer,
@@ -141,4 +151,32 @@ export function buildHandoffZip(inputs: HandoffPackageInputs): Uint8Array {
   ];
 
   return buildZip(entries);
+}
+
+/**
+ * Reads an uncompressed (STORE method = 0) VeldLux handoff ZIP built by `buildHandoffZip`
+ * and parses the embedded `project.json` snapshot for offline reopen validation.
+ */
+export function extractHandoffProjectSnapshot(zipBytes: Uint8Array): Record<string, unknown> | null {
+  const u16 = (o: number) => zipBytes[o] | (zipBytes[o + 1] << 8);
+  const u32 = (o: number) =>
+    (zipBytes[o] | (zipBytes[o + 1] << 8) | (zipBytes[o + 2] << 16) | zipBytes[o + 3] * 0x1000000) >>> 0;
+
+  let offset = 0;
+  while (offset + 30 <= zipBytes.length) {
+    if (u32(offset) !== 0x04034b50) break;
+    const method = u16(offset + 8);
+    const compSize = u32(offset + 18);
+    const nameLen = u16(offset + 26);
+    const extraLen = u16(offset + 28);
+    const nameStart = offset + 30;
+    const dataStart = nameStart + nameLen + extraLen;
+    const name = new TextDecoder().decode(zipBytes.slice(nameStart, nameStart + nameLen));
+    if (name === HANDOFF_PROJECT_NAME && method === 0) {
+      const jsonText = new TextDecoder().decode(zipBytes.slice(dataStart, dataStart + compSize));
+      return JSON.parse(jsonText) as Record<string, unknown>;
+    }
+    offset = dataStart + compSize;
+  }
+  return null;
 }

@@ -841,6 +841,22 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
   };
 
   const detected = detectSurfacesAndSlices(groups, projectors, venue);
+  const ext =
+    raw.veldluxExtensions && typeof raw.veldluxExtensions === 'object'
+      ? (raw.veldluxExtensions as {
+          fixtures?: VeldLuxProject['fixtures'];
+          ledWalls?: VeldLuxProject['ledWalls'];
+          stageDatum?: VeldLuxProject['stageDatum'];
+          groupMedia?: Record<string, Pick<ScreenGroup, 'mediaMode' | 'mediaKind' | 'mediaUrl' | 'mediaName'>>;
+        })
+      : undefined;
+
+  const restoredGroups = ext?.groupMedia
+    ? detected.groups.map((g) => {
+        const gm = ext.groupMedia?.[g.id];
+        return gm ? { ...g, ...gm } : g;
+      })
+    : detected.groups;
 
   return {
     version: '2.0',
@@ -856,9 +872,11 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     workspaceMode: 'design',
     activeStep: 'surfaces',
     venue,
-    groups: detected.groups,
+    groups: restoredGroups,
     projectors: detected.projectors,
-    fixtures: [],
+    fixtures: Array.isArray(ext?.fixtures) ? ext.fixtures : [],
+    ledWalls: Array.isArray(ext?.ledWalls) ? ext.ledWalls : undefined,
+    stageDatum: ext?.stageDatum,
   };
 }
 
@@ -983,6 +1001,22 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
       heatmapReferenceLux: project.heatmapTargetLux ?? 220,
       physicalPreviewSurfaceReflectance: project.venue.reflectance,
       physicalPreviewScreenGain: project.venue.screenGain ?? 1.0,
+    },
+    veldluxExtensions: {
+      fixtures: project.fixtures,
+      ledWalls: project.ledWalls ?? [],
+      stageDatum: project.stageDatum,
+      groupMedia: Object.fromEntries(
+        project.groups.map((g) => [
+          g.id,
+          {
+            mediaMode: g.mediaMode,
+            mediaKind: g.mediaKind,
+            mediaUrl: g.mediaUrl,
+            mediaName: g.mediaName,
+          },
+        ]),
+      ),
     },
   };
 }
