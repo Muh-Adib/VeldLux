@@ -870,8 +870,9 @@ export const PlayDock: React.FC<PlayDockProps> = ({
          * STEP 6: SHOW & WALKTHROUGH (Timeline + Sector Cues + WASD Eye-Level)
          * ================================================================== */}
         {project.activeStep === 'show' && (
-          <div className="flex w-full items-center justify-between gap-4 rounded-md border border-slate-800 bg-[#090d14] px-3 py-2">
-            <div className="flex items-center gap-2.5">
+          <div className="w-full space-y-2">
+            <div className="flex w-full items-center justify-between gap-4 rounded-md border border-slate-800 bg-[#090d14] px-3 py-2">
+              <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setPlayingShow((p) => !p)}
@@ -931,13 +932,11 @@ export const PlayDock: React.FC<PlayDockProps> = ({
               </button>
             </div>
           </div>
-        )}
 
-        {/* F-10 Production Show Cue Stack (Step 6) */}
-        {project.activeStep === 'show' && (
+          {/* F-10 Production Show Cue Stack (Step 6) */}
           <div
             data-testid="show-cue-panel"
-            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-800 bg-[#090d14] px-3 py-1.5"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-800 bg-[#090d14] px-3 py-1.5"
           >
             <div className="flex items-center gap-2">
               <span className="font-semibold uppercase tracking-wider text-slate-300">
@@ -1040,6 +1039,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                 })
               )}
             </div>
+          </div>
           </div>
         )}
       </div>

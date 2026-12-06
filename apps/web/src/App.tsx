@@ -370,6 +370,7 @@ export const App: React.FC = () => {
         dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'simulate' });
         flashNotice('Simulate Workspace — design edits locked (Shift+2)');
       } else if (e.key === 'Escape') {
+        if (projectsOpen || settingsOpen) return;
         if (measureMode) setMeasureMode(false);
         if (store.getState().workspaceMode === 'simulate') {
           dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'design' });
@@ -386,7 +387,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleUndo, handleRedo, handleSaveProject, openSaveAsDialog, measureMode, dispatch, store, flashNotice, settings.shortcutsEnabled]);
+  }, [handleUndo, handleRedo, handleSaveProject, openSaveAsDialog, measureMode, projectsOpen, settingsOpen, dispatch, store, flashNotice, settings.shortcutsEnabled]);
 
 
   const qc = useMemo(() => store.runQcAudit(), [project, store]);
@@ -467,12 +468,15 @@ export const App: React.FC = () => {
         raw = JSON.parse(txt) as Record<string, unknown>;
       }
       if (raw.version === '2.0' && raw.venue && raw.projectors) {
-        dispatch({ type: 'REPLACE_PROJECT', project: raw as unknown as VeldLuxProject });
-        flashNotice(`Opened VeldLux 2.0 project "${file.name}"`);
+        await handleOpenValidatedSnapshot(raw, `Opened VeldLux 2.0 project "${file.name}"`);
       } else {
         const converted = importFlxJson(raw, project.venue);
-        dispatch({ type: 'REPLACE_PROJECT', project: converted });
-        flashNotice(`Imported project from "${file.name}" (${converted.projectors.length} projectors)`);
+        const rehydr = await rehydrateProjectAssets(converted);
+        dispatch({ type: 'REPLACE_PROJECT', project: rehydr.project });
+        savedRevisionRef.current = store.getState().revision;
+        setSaveStatus('saved');
+        setMissingAssets(rehydr.missingAssets);
+        flashNotice(`Imported project from "${file.name}" (${rehydr.project.projectors.length} projectors)`);
       }
     } catch (err) {
       flashNotice(`Import failed: ${String(err)}`);
@@ -1065,6 +1069,7 @@ export const App: React.FC = () => {
           onUpdateGroup={(grp) => dispatch({ type: 'UPSERT_GROUPS', groups: [grp] })}
           onSnapProjectorToTruss={(id) => dispatch({ type: 'SNAP_PROJECTOR_TO_TRUSS', id })}
           onDuplicateProjector={(head) => {
+            if (project.workspaceMode === 'simulate') return;
             const dupId = `${head.id}-copy-${Date.now().toString(36).slice(-3)}`;
             dispatch({
               type: 'UPSERT_PROJECTORS',
@@ -1081,11 +1086,13 @@ export const App: React.FC = () => {
           }}
           onOpenLensView={(head) => setLensViewHeadId(head.id)}
           onDeleteProjector={(id) => {
+            if (project.workspaceMode === 'simulate') return;
             dispatch({ type: 'DELETE_PROJECTOR', id });
             setSelectedId(null);
           }}
           onUpdateFixture={(fx) => dispatch({ type: 'UPSERT_FIXTURES', fixtures: [fx] })}
           onDeleteFixture={(id) => {
+            if (project.workspaceMode === 'simulate') return;
             dispatch({ type: 'DELETE_FIXTURE', id });
             setSelectedId(null);
           }}

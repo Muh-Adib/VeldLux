@@ -329,12 +329,19 @@ export class ProjectStore {
   }
 
   exportTechRiderHtml(): string {
+    const esc = (s: unknown): string =>
+      String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     const p = this.state;
     const qc = this.runQcAudit();
     const rows = p.projectors
       .map((h) => {
         const tel = measureHead(h, p.venue, p.ambientLux);
-        return `<tr><td>${h.name}</td><td>${h.mountMode}</td><td>${h.position.x.toFixed(2)}, ${h.position.y.toFixed(2)}, ${h.position.z.toFixed(2)}</td><td>${h.pitchDeg}° / ${h.yawDeg}°</td><td>${h.throwRatio.toFixed(2)}</td><td>${h.vShiftPct}%</td><td>${tel.axialThrowM.toFixed(2)} m</td><td>${tel.centerLux} lx</td><td>${tel.pixelDensityMmPerPx} mm/px</td></tr>`;
+        return `<tr><td>${esc(h.name)}</td><td>${esc(h.mountMode)}</td><td>${h.position.x.toFixed(2)}, ${h.position.y.toFixed(2)}, ${h.position.z.toFixed(2)}</td><td>${h.pitchDeg}° / ${h.yawDeg}°</td><td>${h.throwRatio.toFixed(2)}</td><td>${h.vShiftPct}%</td><td>${tel.axialThrowM.toFixed(2)} m</td><td>${tel.centerLux} lx</td><td>${tel.pixelDensityMmPerPx} mm/px</td></tr>`;
       })
       .join('\n');
 
@@ -342,7 +349,7 @@ export class ProjectStore {
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>VeldLux Tech Rider — ${p.name}</title>
+<title>VeldLux Tech Rider — ${esc(p.name)}</title>
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; max-width: 1080px; margin: 28px auto; padding: 0 20px; font-size: 12px; }
   h1 { font-size: 22px; margin-bottom: 4px; }
@@ -357,17 +364,17 @@ export class ProjectStore {
 </style>
 </head>
 <body>
-  <h1>VeldLux Engineering Tech Rider — ${p.name}</h1>
+  <h1>VeldLux Engineering Tech Rider — ${esc(p.name)}</h1>
   <p>Generated ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC · 1:1 Metric Specification</p>
   <div class="meta">
-    <div><strong>Venue:</strong> ${p.venue.name} (${p.venue.fileName})</div>
+    <div><strong>Venue:</strong> ${esc(p.venue.name)} (${esc(p.venue.fileName)})</div>
     <div><strong>Projectors / Fixtures:</strong> ${p.projectors.length} PJ / ${p.fixtures.length} FX</div>
     <div><strong>QC Verdict:</strong> <span class="${qc.passed ? 'pass' : 'warn'}">${qc.passed ? 'PASS' : 'ATTENTION'} (${qc.floorCoveragePct}% floor)</span></div>
     <div><strong>Ambient Light:</strong> ${p.ambientLux} lx</div>
     <div><strong>Avg Contrast Ratio:</strong> ${qc.avgContrastRatio ?? 10}:1 (estimated)</div>
     <div><strong>Reflectance / Gain:</strong> ${Math.round((p.venue.reflectance ?? 0.6) * 100)}% / ${(p.venue.screenGain ?? 1.0).toFixed(1)}</div>
   </div>
-  <p><strong>Provenance:</strong> All photometric values in this report are <em>estimated:simulation</em> — not measured on site. Assumptions: ${qc.assumptions.join('; ')}.</p>
+  <p><strong>Provenance:</strong> All photometric values in this report are <em>estimated:simulation</em> — not measured on site. Assumptions: ${esc(qc.assumptions.join('; '))}.</p>
   <h2>Projector Rigging & Optical Schedule</h2>
   <table>
     <thead><tr><th>Projector</th><th>Mount</th><th>Pos (X, Y, Z) m</th><th>Pitch / Yaw</th><th>TR</th><th>V-Shift</th><th>Throw</th><th>Center Lux</th><th>Density</th></tr></thead>
@@ -676,17 +683,29 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
         d.displayUnit === 'mm' || d.displayUnit === 'cm' || d.displayUnit === 'm'
           ? d.displayUnit
           : 'm';
+      const nextDatum: StageDatum = {
+        originM: {
+          x: Number.isFinite(d.originM?.x) ? d.originM.x : 0,
+          y: Number.isFinite(d.originM?.y) ? d.originM.y : 0,
+          z: Number.isFinite(d.originM?.z) ? d.originM.z : 0,
+        },
+        label: (d.label ?? '').trim() || 'Stage Datum',
+        displayUnit,
+      };
+      const prevD = state.stageDatum;
+      if (
+        prevD &&
+        prevD.label === nextDatum.label &&
+        prevD.displayUnit === nextDatum.displayUnit &&
+        prevD.originM.x === nextDatum.originM.x &&
+        prevD.originM.y === nextDatum.originM.y &&
+        prevD.originM.z === nextDatum.originM.z
+      ) {
+        return state;
+      }
       return {
         ...state,
-        stageDatum: {
-          originM: {
-            x: Number.isFinite(d.originM?.x) ? d.originM.x : 0,
-            y: Number.isFinite(d.originM?.y) ? d.originM.y : 0,
-            z: Number.isFinite(d.originM?.z) ? d.originM.z : 0,
-          },
-          label: (d.label ?? '').trim() || 'Stage Datum',
-          displayUnit,
-        },
+        stageDatum: nextDatum,
       };
     }
 
@@ -989,24 +1008,35 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
         })
       : undefined;
 
-  const normalizedScale = detectScaleFactor(fallbackVenue.bounds);
   const vMeta = ext?.venueMeta;
+  const venueNameStr = String(vMeta?.name ?? modelObj?.name ?? fallbackVenue.name);
+  const fp = vMeta?.floorPlan ?? fallbackVenue.floorPlan;
+  const hasReconstructableFloorPlan =
+    Boolean(fp) &&
+    ((vMeta?.sourceKind ?? fallbackVenue.sourceKind) === 'floor-plan' ||
+      (fp?.rooms?.length ?? 0) > 0 ||
+      (fp?.walls?.length ?? 0) > 0);
+  const structuralVenue =
+    hasReconstructableFloorPlan && fp
+      ? extrudeVenueFromFloorPlan(fp, { venueName: venueNameStr })
+      : fallbackVenue;
+  const normalizedScale = detectScaleFactor(structuralVenue.bounds);
   const venue: Venue = {
-    ...fallbackVenue,
-    id: vMeta?.id ?? fallbackVenue.id,
-    name: String(vMeta?.name ?? modelObj?.name ?? fallbackVenue.name),
-    fileName: String(vMeta?.fileName ?? modelObj?.fileName ?? fallbackVenue.fileName),
-    sourceKind: vMeta?.sourceKind ?? fallbackVenue.sourceKind,
-    modelUrl: vMeta?.modelUrl ?? fallbackVenue.modelUrl,
-    scaleVerified: vMeta?.scaleVerified ?? fallbackVenue.scaleVerified,
-    scaleReference: vMeta?.scaleReference ?? fallbackVenue.scaleReference,
-    floorPlan: vMeta?.floorPlan ?? fallbackVenue.floorPlan,
-    trusses: Array.isArray(vMeta?.trusses) ? vMeta.trusses : fallbackVenue.trusses,
-    soffits: Array.isArray(vMeta?.soffits) ? vMeta.soffits : fallbackVenue.soffits,
+    ...structuralVenue,
+    id: vMeta?.id ?? structuralVenue.id,
+    name: venueNameStr,
+    fileName: String(vMeta?.fileName ?? modelObj?.fileName ?? structuralVenue.fileName),
+    sourceKind: vMeta?.sourceKind ?? structuralVenue.sourceKind,
+    modelUrl: vMeta?.modelUrl ?? structuralVenue.modelUrl,
+    scaleVerified: vMeta?.scaleVerified ?? structuralVenue.scaleVerified,
+    scaleReference: vMeta?.scaleReference ?? structuralVenue.scaleReference,
+    floorPlan: fp,
+    trusses: Array.isArray(vMeta?.trusses) ? vMeta.trusses : structuralVenue.trusses,
+    soffits: Array.isArray(vMeta?.soffits) ? vMeta.soffits : structuralVenue.soffits,
     ...normalizedScale,
-    reflectance: Number(settings.physicalPreviewSurfaceReflectance ?? fallbackVenue.reflectance ?? 0.6),
-    screenGain: Number(settings.physicalPreviewScreenGain ?? fallbackVenue.screenGain ?? 1.0),
-    layers: classifyVenueLayers(fallbackVenue.layers),
+    reflectance: Number(settings.physicalPreviewSurfaceReflectance ?? structuralVenue.reflectance ?? 0.6),
+    screenGain: Number(settings.physicalPreviewScreenGain ?? structuralVenue.screenGain ?? 1.0),
+    layers: classifyVenueLayers(structuralVenue.layers),
     rawFlxMeta: {
       modelObject: modelObj,
       modelFileUrls: raw.modelFileUrls,

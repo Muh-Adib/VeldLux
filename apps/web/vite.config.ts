@@ -145,6 +145,11 @@ function serveMagicSplashAssets(): Plugin {
       return;
     }
     const target = resolve(dataRoot, rel);
+    if (!target.startsWith(dataRoot + '/') && target !== dataRoot) {
+      res.statusCode = 403;
+      res.end('Forbidden');
+      return;
+    }
     if (!existsSync(target) || !statSync(target).isFile()) {
       return next();
     }

@@ -35,7 +35,7 @@ const NA = 'N/A';
 const UNKNOWN = 'Unknown';
 
 const fmtM = (v: number | undefined | null): string =>
-  v === undefined || v === null ? UNKNOWN : `${v.toFixed(2)} m`;
+  typeof v !== 'number' || !Number.isFinite(v) ? UNKNOWN : `${v.toFixed(2)} m`;
 
 /**
  * Builds the A4 rider summary text. Deterministic for a given

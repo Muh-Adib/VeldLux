@@ -124,4 +124,51 @@ describe('Phase 5 F-10 Multi-Cue & F-11 Real Vector A4/A3 PDF', () => {
     expect(raw).toContain('/MediaBox [0 0 595.28 841.89]');
     expect(raw).toContain('/MediaBox [0 0 1190.55 841.89]');
   });
+
+  test('pdf xref byte offsets point accurately to every object & sanitize NaN/Infinity/HTML XSS', () => {
+    const base = createProjectFromPreset('blank-studio');
+    base.name = 'Test <script>alert(1)</script> (Show\nLine2)';
+    base.venue.bounds = {
+      min: { x: -Infinity, y: NaN, z: -8 },
+      max: { x: Infinity, y: 5, z: 8 },
+    };
+    const inv = computeEquipmentInventory(base.fixtures, base.projectors);
+
+    for (const pdfBytes of [
+      riderToPdf(base, inv, null, { ...META, projectName: base.name }),
+      planToPdf(base, { ...META, projectName: base.name }, { printScale: Number.NaN }),
+    ]) {
+      const pdfStr = new TextDecoder('latin1').decode(pdfBytes);
+      expect(pdfStr).not.toContain('NaN');
+      expect(pdfStr).not.toContain('Infinity');
+
+      const xrefIdx = pdfStr.lastIndexOf('\nxref\n');
+      expect(xrefIdx).toBeGreaterThan(0);
+      const entryLines = pdfStr
+        .slice(xrefIdx + 1)
+        .split('\n')
+        .filter((l) => /^\d{10} 00000 n $/.test(l));
+      expect(entryLines.length).toBeGreaterThanOrEqual(6);
+      entryLines.forEach((line, idx) => {
+        const offset = Number(line.slice(0, 10));
+        expect(pdfStr.slice(offset, offset + 12)).toMatch(new RegExp(`^${idx + 1} 0 obj\\n`));
+      });
+    }
+
+    const htmlStore = new ProjectStore(base);
+    const html = htmlStore.exportTechRiderHtml();
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+  });
+
+  test('importFlxJson re-extrudes venue bounds & layers from stored floorPlan against different fallbackVenue', () => {
+    const demo2d = createProjectFromPreset('demo-2d-floorplan');
+    const blank = createProjectFromPreset('blank-studio');
+    const exported = exportFlxJson(demo2d);
+    const restored = importFlxJson(exported, blank.venue);
+    expect(restored.venue.bounds.max.x - restored.venue.bounds.min.x).toBeCloseTo(
+      demo2d.venue.bounds.max.x - demo2d.venue.bounds.min.x,
+      2,
+    );
+  });
 });

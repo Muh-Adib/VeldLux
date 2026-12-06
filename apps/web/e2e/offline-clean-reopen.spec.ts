@@ -28,6 +28,11 @@ test('captures show cue, exports A4/A3 vector PDFs + ZIP, and reopens full proje
   // 2. Step 6 Show & Walk -> Capture Multi-Cue look (F-10)
   await pageA.getByRole('button', { name: /6\s*Show & Walk/i }).click();
   await expect(pageA.getByTestId('show-cue-panel')).toBeVisible();
+  const walkSliderBox = await pageA.getByRole('slider', { name: 'Walkthrough progress' }).boundingBox();
+  const cuePanelBox = await pageA.getByTestId('show-cue-panel').boundingBox();
+  expect(walkSliderBox).not.toBeNull();
+  expect(cuePanelBox).not.toBeNull();
+  expect(cuePanelBox!.y).toBeGreaterThanOrEqual(walkSliderBox!.y + walkSliderBox!.height - 2);
   await pageA.getByTestId('capture-cue-btn').click();
   await expect(pageA.locator('[data-testid^="cue-item-"]')).toHaveCount(1);
 

@@ -37,7 +37,15 @@ function toAscii(s: string): string {
 }
 
 function pdfEscape(s: string): string {
-  return toAscii(s).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  return toAscii(s)
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)');
+}
+
+function finiteOr(v: number | undefined, fallback: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 }
 
 function fmtPt(v: number): string {
@@ -219,7 +227,11 @@ export function planToPdf(
   // Also ensure consistency with SVG metadata calculation
   void planToSvg(project, meta, options);
 
-  const printScale = options.printScale ?? 100;
+  const rawPrintScale = options.printScale;
+  const printScale =
+    typeof rawPrintScale === 'number' && Number.isFinite(rawPrintScale) && rawPrintScale > 0
+      ? rawPrintScale
+      : 100;
   const margin = 15;
   const titleH = 24;
   const sheetW = 420;
@@ -237,7 +249,14 @@ export function planToPdf(
   const legendH = Math.max(30, drawH - (elevH + sectH + 2 * gapMm));
 
   const venue = project.venue;
-  const b = venue.bounds;
+  const rawB = venue.bounds;
+  const minX = finiteOr(rawB?.min?.x, -10);
+  const maxX = Math.max(minX + 0.1, finiteOr(rawB?.max?.x, 10));
+  const minY = finiteOr(rawB?.min?.y, 0);
+  const maxY = Math.max(minY + 0.1, finiteOr(rawB?.max?.y, 6));
+  const minZ = finiteOr(rawB?.min?.z, -10);
+  const maxZ = Math.max(minZ + 0.1, finiteOr(rawB?.max?.z, 10));
+  const b = { min: { x: minX, y: minY, z: minZ }, max: { x: maxX, y: maxY, z: maxZ } };
   const wx = Math.max(b.max.x - b.min.x, 1e-6);
   const wy = Math.max(b.max.y - b.min.y, 1e-6);
   const wz = Math.max(b.max.z - b.min.z, 1e-6);
