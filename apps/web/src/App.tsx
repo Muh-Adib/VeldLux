@@ -33,6 +33,17 @@ import {
 import { TopBar } from './components/TopBar';
 import { MediaManagerPanel } from './components/MediaManagerPanel';
 import { ProjectsModal } from './components/ProjectsModal';
+import { AccountSettingsModal } from './components/AccountSettingsModal';
+import {
+  applySettingsToDocument,
+  loadLocalProfiles,
+  loadLocalSettings,
+  saveLocalProfiles,
+  saveLocalSettings,
+  switchLocalProfile,
+  type LocalAccountProfile,
+  type VeldLuxSettings,
+} from './lib/localSettings';
 import {
   loadProject,
   saveProjectWithVersion,
@@ -57,18 +68,30 @@ import { clearTabPresence, publishTabPresence } from './lib/crossTabCoordinator'
 const LOCAL_DRAFT_KEY = 'veldlux_studio_v2_saved_snapshot';
 
 export const App: React.FC = () => {
+  const [settings, setSettings] = useState<VeldLuxSettings>(() => loadLocalSettings());
+  const [profiles, setProfiles] = useState<LocalAccountProfile[]>(() => loadLocalProfiles());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
   const storeRef = useRef<ProjectStore | null>(null);
   if (!storeRef.current) {
-    storeRef.current = new ProjectStore(createProjectFromPreset('blank-studio'));
+    const initial = createProjectFromPreset('blank-studio');
+    initial.displayUnit = settings.displayUnit;
+    initial.ambientLux = settings.projectDefaults.ambientLux;
+    initial.venue = {
+      ...initial.venue,
+      reflectance: settings.projectDefaults.reflectance,
+    };
+    initial.humanReferenceVisible = settings.viewportPrefs.humanReferenceVisible;
+    storeRef.current = new ProjectStore(initial);
   }
   const store = storeRef.current;
 
   const [project, setProject] = useState<VeldLuxProject>(() => store.getState());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mcpConnected, setMcpConnected] = useState(false);
-  const [showBeams, setShowBeams] = useState(false);
-  const [showTrusses, setShowTrusses] = useState(true);
-  const [showSoffits, setShowSoffits] = useState(true);
+  const [showBeams, setShowBeams] = useState(() => settings.viewportPrefs.showBeams);
+  const [showTrusses, setShowTrusses] = useState(() => settings.viewportPrefs.showTrusses);
+  const [showSoffits, setShowSoffits] = useState(() => settings.viewportPrefs.showSoffits);
   const [measureMode, setMeasureMode] = useState(false);
   const [measurePts, setMeasurePts] = useState<MeasurePoints>({ p1: null, p2: null });
   const [heatmapOpen, setHeatmapOpen] = useState(false);
@@ -268,9 +291,45 @@ export const App: React.FC = () => {
     [dispatch, flashNotice],
   );
 
+  // Apply theme / language / density to DOM cleanly
+  useEffect(() => {
+    applySettingsToDocument(settings);
+  }, [settings]);
+
+  const handleUpdateSettings = useCallback(
+    (next: VeldLuxSettings) => {
+      setSettings(next);
+      saveLocalSettings(next);
+      setShowTrusses(next.viewportPrefs.showTrusses);
+      setShowSoffits(next.viewportPrefs.showSoffits);
+      setShowBeams(next.viewportPrefs.showBeams);
+      if (store.getState().displayUnit !== next.displayUnit) {
+        dispatch({ type: 'SET_DISPLAY_UNIT', unit: next.displayUnit });
+      }
+      dispatch({
+        type: 'SET_ENVIRONMENT',
+        patch: { humanReferenceVisible: next.viewportPrefs.humanReferenceVisible },
+      });
+    },
+    [dispatch, store],
+  );
+
+  // Periodic Autosave when enabled in A05 Settings
+  useEffect(() => {
+    if (!settings.autosaveEnabled) return;
+    const intervalMs = Math.max(15_000, settings.autosaveIntervalSec * 1000);
+    const id = window.setInterval(() => {
+      if (store.getState().revision !== savedRevisionRef.current) {
+        void handleSaveProject();
+      }
+    }, intervalMs);
+    return () => window.clearInterval(id);
+  }, [settings.autosaveEnabled, settings.autosaveIntervalSec, store, handleSaveProject]);
+
   // Global Studio Keyboard Shortcuts (`Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+S`, `Ctrl+Shift+S`, `Shift+\``, `Esc`)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!settings.shortcutsEnabled && e.key !== 'Escape') return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
 
@@ -325,7 +384,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleUndo, handleRedo, handleSaveProject, openSaveAsDialog, measureMode, dispatch, store, flashNotice]);
+  }, [handleUndo, handleRedo, handleSaveProject, openSaveAsDialog, measureMode, dispatch, store, flashNotice, settings.shortcutsEnabled]);
 
 
   const qc = useMemo(() => store.runQcAudit(), [project, store]);
@@ -558,9 +617,11 @@ export const App: React.FC = () => {
           flashNotice(`Exported offline Handoff ZIP (${revision})`);
         }}
         onExportPlanSvg={() => {
-          const { planSvg, revision } = exportPlanSvg(project);
+          const { planSvg, revision } = exportPlanSvg(project, undefined, {
+            printScale: settings.exportDefaults.printScale,
+          });
           downloadBinary(`${project.id}-plan-a3-${revision}.svg`, planSvg, 'image/svg+xml;charset=utf-8');
-          flashNotice(`Exported A3 Scaled Plan SVG (${revision})`);
+          flashNotice(`Exported A3 Scaled Plan SVG (1:${settings.exportDefaults.printScale}, ${revision})`);
         }}
         onExportRiderTxt={() => {
           const { riderText, revision } = exportRiderText(project);
@@ -569,6 +630,8 @@ export const App: React.FC = () => {
         }}
         onEnable1to1={() => dispatch({ type: 'ENABLE_CALIBRATION_1TO1' })}
         onWorkspaceMode={(mode) => dispatch({ type: 'SET_WORKSPACE_MODE', mode })}
+        onOpenSettings={() => setSettingsOpen(true)}
+        activeProfileLabel={profiles.find((p) => p.active)?.displayName?.split(' ')[0] ?? 'Profile'}
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -799,6 +862,7 @@ export const App: React.FC = () => {
             measurePts={measurePts}
             onMeasurePoint={handleMeasurePoint}
             walkthroughProgress={walkthroughProgress}
+            renderQuality={settings.renderQuality}
             onUpdateProjector={(head) =>
               dispatch({
                 type: 'UPSERT_PROJECTORS',
@@ -847,6 +911,27 @@ export const App: React.FC = () => {
           }
         />
 
+        <AccountSettingsModal
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          settings={settings}
+          onUpdateSettings={handleUpdateSettings}
+          profiles={profiles}
+          onSwitchProfile={(id) => {
+            const next = switchLocalProfile(id);
+            setProfiles(next);
+            const active = next.find((p) => p.active);
+            flashNotice(`Active local profile: ${active?.displayName ?? id}`);
+          }}
+          onSaveProfiles={(next) => {
+            const saved = saveLocalProfiles(next);
+            setProfiles(saved);
+            flashNotice('Saved local operator profile');
+          }}
+          onOpenProjects={() => setProjectsOpen(true)}
+          onOpenMediaManager={() => setMediaManagerOpen(true)}
+        />
+
         <ProjectsModal
           open={projectsOpen}
           onClose={() => setProjectsOpen(false)}
@@ -867,12 +952,20 @@ export const App: React.FC = () => {
           }}
           onNewProject={() => {
             const next = createProjectFromPreset('blank-studio');
+            next.displayUnit = settings.displayUnit;
+            next.ambientLux = settings.projectDefaults.ambientLux;
+            next.venue = {
+              ...next.venue,
+              reflectance: settings.projectDefaults.reflectance,
+            };
+            next.workspaceMode = settings.workspaceDefault;
+            next.humanReferenceVisible = settings.viewportPrefs.humanReferenceVisible;
             dispatch({ type: 'REPLACE_PROJECT', project: next });
             savedRevisionRef.current = store.getState().revision;
             setSaveStatus('saved');
             setMissingAssets([]);
             setSelectedId(null);
-            flashNotice('New empty project started — import your 3D assets via Import 3D Model');
+            flashNotice('New empty project started with studio defaults');
           }}
           onOpenSample={() => {
             const next = createMagicSplashPreset();

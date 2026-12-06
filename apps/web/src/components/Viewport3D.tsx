@@ -49,6 +49,7 @@ interface Viewport3DProps {
   onUpdateFixture: (fixture: Partial<StageFixture> & { id: string }) => void;
   onMeasurePoint: (pt: Vec3) => void;
   walkthroughProgress: number;
+  renderQuality?: 'standard' | 'high';
 }
 
 const SHADOW_ATLAS_SIZE = 2048;
@@ -797,6 +798,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   walkthroughProgress,
   onUpdateProjector,
   onUpdateFixture,
+  renderQuality = 'high',
 }) => {
   const [contextEpoch, setContextEpoch] = useState(0);
 
@@ -827,7 +829,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   return (
     <div className={`relative h-full w-full bg-[#090d14] ${measureMode ? 'cursor-crosshair' : ''}`}>
       <Canvas
-        dpr={[1, 2]}
+        dpr={renderQuality === 'standard' ? [1, 1.25] : [1, 2]}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
         onPointerMissed={() => {
           if (!measureMode) onSelect(null);

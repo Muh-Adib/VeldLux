@@ -56,9 +56,10 @@ export function exportRiderText(
 export function exportPlanSvg(
   project: VeldLuxProject,
   nowIso: string = new Date().toISOString(),
+  options?: { printScale?: number },
 ): { revision: string; planSvg: string } {
   const meta = makeMeta(project, nowIso);
-  return { revision: meta.revision, planSvg: planToSvg(project, meta) };
+  return { revision: meta.revision, planSvg: planToSvg(project, meta, options) };
 }
 
 export function exportHandoffZipBytes(

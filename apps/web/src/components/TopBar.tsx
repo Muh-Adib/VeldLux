@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Ruler,
   Save,
+  Settings,
   ShieldAlert,
   Undo2,
 } from 'lucide-react';
@@ -66,6 +67,8 @@ interface TopBarProps {
   onExportRiderTxt: () => void;
   onEnable1to1: () => void;
   onWorkspaceMode: (mode: 'design' | 'simulate') => void;
+  onOpenSettings?: () => void;
+  activeProfileLabel?: string;
 }
 
 const CAMERA_MODES: Array<{ id: CameraMode; label: string }> = [
@@ -112,6 +115,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onExportRiderTxt,
   onEnable1to1,
   onWorkspaceMode,
+  onOpenSettings,
+  activeProfileLabel,
 }) => {
   const jsonFileRef = useRef<HTMLInputElement>(null);
   const meshFileRef = useRef<HTMLInputElement>(null);
@@ -506,6 +511,19 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Download className="h-3.5 w-3.5" />
           ZIP
         </button>
+
+        {onOpenSettings && (
+          <button
+            type="button"
+            data-testid="open-settings-btn"
+            onClick={onOpenSettings}
+            className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800/70 px-2 py-1 text-slate-200 hover:border-cyan-500/60"
+            title={`Account & Studio Settings (${activeProfileLabel ?? 'Local Profile'})`}
+          >
+            <Settings className="h-3.5 w-3.5 text-cyan-300" />
+            <span className="max-w-[72px] truncate">{activeProfileLabel ?? 'Settings'}</span>
+          </button>
+        )}
       </div>
     </header>
   );
