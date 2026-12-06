@@ -101,18 +101,27 @@ export async function withCoordinationLock<T>(
     return run;
   }
 
+  let bodyThrew = false;
+  let bodyError: unknown = null;
   try {
     return await locks.request(COORDINATION_LOCK_NAME, { mode: 'exclusive' }, async () => {
       const ctx: LockContext = { token: Symbol(operation) };
       currentContexts.add(ctx);
       try {
         return await fn(ctx);
+      } catch (bodyErr) {
+        bodyThrew = true;
+        bodyError = bodyErr;
+        throw new Error('__VLX_BODY_THROW__');
       } finally {
         currentContexts.delete(ctx);
       }
     });
   } catch (err) {
     if (err instanceof CoordinationLockError) throw err;
+    if (bodyThrew) {
+      throw bodyError;
+    }
     throw new CoordinationLockError(
       `${operation}: gagal memperoleh lock koordinasi lintas tab (${err instanceof Error ? err.message : String(err)}).`,
       'failed',
@@ -197,7 +206,7 @@ export function clearTabPresence(
  */
 export function readActiveOtherTabs(
   storage: TabPresenceStorageLike | null = getDefaultStorage(),
-  now = Date.now(),
+  _now = Date.now(),
   selfTabId = currentTabId,
 ): ReadOtherTabsResult {
   if (!storage) {
@@ -234,15 +243,8 @@ export function readActiveOtherTabs(
           error: `Format presence tab lain (${k}) tidak valid.`,
         };
       }
-      // VERY stale (> 3x TTL): housekeeping only. The record's snapshot is
-      // still returned below — an unclean crash must keep its media protected.
-      if (now - parsed.updatedAt > TAB_PRESENCE_TTL_MS * 3) {
-        try {
-          storage.removeItem(k);
-        } catch {
-          // ignore cleanup failure
-        }
-      }
+      // VERY stale (> 3x TTL): side-effect free protective read so the second
+      // read inside the delete guard never loses crash-orphaned references.
       tabs.push(parsed);
     }
     return { ok: true, tabs };

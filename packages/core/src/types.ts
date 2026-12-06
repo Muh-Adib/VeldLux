@@ -267,6 +267,12 @@ export interface ThrowTelemetry {
   centerLux: number;
   centerNit: number;
   contrastRatio?: number;
+  /** F-08 estimated-vs-measured separation for head telemetry. */
+  provenance?: {
+    source: 'estimated' | 'measured';
+    fogAttenuation: number;
+    note?: string;
+  };
   pixelDensityMmPerPx: number;
   surfaceTiltDeg: number;
   offFaceCorners?: number;
@@ -489,6 +495,8 @@ export interface VeldLuxProject {
   version: '2.0';
   revision?: number;
   id: string;
+  /** F1 storage integrity: stable preset slug when created from a preset (distinct from unique id). */
+  presetId?: string;
   name: string;
   displayUnit: DisplayUnit;
   ambientLux: number;

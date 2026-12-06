@@ -144,7 +144,7 @@ export async function verifyAndDeleteMediaAsset(
     if (err instanceof CoordinationLockError) {
       return { deleted: false, reason: err.message };
     }
-    throw err;
+    return { deleted: false, reason: err instanceof Error ? err.message : String(err) };
   }
 }
 

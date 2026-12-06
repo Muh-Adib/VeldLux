@@ -14,6 +14,13 @@ export interface SnapshotValidationResult {
 
 const MAX_NAME_LENGTH = 500;
 
+export function validateProjectName(name: unknown): string | null {
+  if (typeof name !== 'string') return 'name must be a string';
+  if (name.trim().length === 0) return 'name must not be blank';
+  if (name.length > MAX_NAME_LENGTH) return `name exceeds ${MAX_NAME_LENGTH} chars`;
+  return null;
+}
+
 /**
  * Structural validation of a deserialized project snapshot.
  * veldlux-projects v1 stored raw JSON with no schema gate; every legacy
@@ -32,11 +39,26 @@ export function validateProjectSnapshot(snapshot: unknown): SnapshotValidationRe
     return { ok: false, reason: 'snapshot must be a JSON object', fixable: undefined };
   }
   const s = snapshot as Record<string, unknown>;
-  if (s.groups !== undefined && !Array.isArray(s.groups)) {
+  if (!Array.isArray(s.groups)) {
     return { ok: false, reason: 'snapshot.groups must be an array', fixable: undefined };
   }
-  if (s.projectors !== undefined && !Array.isArray(s.projectors)) {
+  if (!Array.isArray(s.projectors)) {
     return { ok: false, reason: 'snapshot.projectors must be an array', fixable: undefined };
+  }
+  for (const [field, arr] of [
+    ['groups', s.groups],
+    ['projectors', s.projectors],
+  ] as const) {
+    for (let i = 0; i < (arr as unknown[]).length; i++) {
+      const el = (arr as unknown[])[i];
+      if (el === null || typeof el !== 'object' || Array.isArray(el)) {
+        return {
+          ok: false,
+          reason: `snapshot.${field}[${i}] must be an object`,
+          fixable: undefined,
+        };
+      }
+    }
   }
   if (
     s.venue !== undefined &&

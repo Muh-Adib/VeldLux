@@ -146,6 +146,11 @@ export function computeProjectorMatrices(
   };
 }
 
+export interface MeasureHeadOptions {
+  /** 0..1 atmospheric extinction density; enables Beer-Lambert attenuation (F-08 parity). */
+  fogDensity?: number;
+}
+
 /**
  * Computes exact optical radiometry, off-axis shifted center hit, corner on-face status,
  * and soffit/spec clearance telemetry for a ProjectorHead against the Venue BVH.
@@ -154,6 +159,7 @@ export function measureHead(
   head: ProjectorHead,
   venue: Venue,
   ambientLux = 0,
+  options: MeasureHeadOptions = {},
 ): ThrowTelemetry {
   const basis = computeProjectorBasis(head);
   const shiftedRay = projectorRasterRay(head, 0.5, 0.5);
@@ -228,11 +234,18 @@ export function measureHead(
     ((head.brightnessFactorPct ?? 100) / 100) *
     Math.max(1, head.stackCount ?? 1);
 
-  const centerLux = Math.round((effLumens / areaM2) * cosIncidence);
+  const fogBeta = (options.fogDensity ?? 0) * 0.045;
+  const atten = fogBeta > 0 ? Math.exp(-fogBeta * shiftedDistanceM) : 1.0;
+
+  const centerLux = Math.round((effLumens / areaM2) * cosIncidence * atten);
   const gain = venue.screenGain ?? 1.0;
-  const centerNit = Math.round(((centerLux * venue.reflectance * gain) / Math.PI) * 10) / 10;
-  const contrastRatio =
-    Math.round((1 + (centerLux * gain) / Math.max(0.5, ambientLux)) * 10) / 10;
+  const refl = venue.reflectance ?? 0.6;
+  const centerNit = Math.round(((centerLux * refl * gain) / Math.PI) * 10) / 10;
+  const spec = getProjectorSpec(head.specId);
+  const nativeContrast = spec.nativeContrast ?? 10000;
+  const ambNit = (Math.max(0, ambientLux) * refl) / Math.PI;
+  const blackNit = Math.max(0.02, ambNit + centerNit / Math.max(500, nativeContrast));
+  const contrastRatio = Math.round(((centerNit + ambNit) / blackNit) * 10) / 10;
   const pixelDensityMmPerPx = Math.round(((beamWidthM * 1000) / Math.max(1, head.resX)) * 100) / 100;
 
   // Check 4 inset corners (0.04, 0.96) for off-face misses
@@ -267,6 +280,11 @@ export function measureHead(
     centerLux,
     centerNit,
     contrastRatio,
+    provenance: {
+      source: 'estimated',
+      fogAttenuation: Math.round(atten * 10000) / 10000,
+      note: 'Simulated estimate from spec lumens — not a field measurement.',
+    },
     pixelDensityMmPerPx,
     surfaceTiltDeg,
     offFaceCorners,

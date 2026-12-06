@@ -156,6 +156,38 @@ describe('VeldLux 2.0 Core Deep Modules (1:1 Physical Fidelity)', () => {
     expect(tel.clearanceNote).toContain('soffit');
   });
 
+  test('F-08 measureHead stays consistent with evaluatePointPhotometrics (fog + ANSI CR + provenance)', () => {
+    const preset = createMagicSplashPreset();
+    const head = preset.projectors.find((p) => p.name === 'Kiri-04')!;
+
+    const noFog = measureHead(head, preset.venue, 0);
+    const fogged = measureHead(head, preset.venue, 0, { fogDensity: 0.5 });
+    expect(fogged.centerLux).toBeLessThan(noFog.centerLux);
+    const r = fogged.shiftedDistanceM ?? fogged.axialThrowM;
+    const atten = Math.exp(-0.5 * 0.045 * r);
+    expect(Math.round(noFog.centerLux * atten)).toEqual(fogged.centerLux);
+    expect(fogged.provenance?.source).toBe('estimated');
+    expect(fogged.provenance?.fogAttenuation).toBeCloseTo(atten, 3);
+    expect(noFog.provenance?.fogAttenuation).toEqual(1);
+
+    const refl = preset.venue.reflectance ?? 0.6;
+    const amb = 150;
+    const tel = measureHead(head, preset.venue, amb);
+    const ambNit = (amb * refl) / Math.PI;
+    const specContrast = 2000000;
+    const blackNit = Math.max(0.02, ambNit + tel.centerNit / Math.max(500, specContrast));
+    expect(tel.contrastRatio).toBeCloseTo((tel.centerNit + ambNit) / blackNit, 1);
+    expect(tel.contrastRatio).toBeGreaterThan(0);
+
+    const hit = { x: tel.hitPoint.x, y: tel.hitPoint.y, z: tel.hitPoint.z };
+    const cell = evaluatePointPhotometrics(hit, tel.hitNormal, preset);
+    const cellFogged = evaluatePointPhotometrics(hit, tel.hitNormal, { ...preset, fogDensity: 0.5 });
+    expect(cellFogged.lux).toBeLessThan(cell.lux);
+    const cellAtten = cell.lux > 0 ? cellFogged.lux / cell.lux : 1;
+    expect(cellAtten).toBeGreaterThan(atten - 0.05);
+    expect(cellAtten).toBeLessThan(atten + 0.05);
+  });
+
   test('S-Curve blending, Corner-Pin Homography, and feathered Polygon Masks evaluate accurately', () => {
     for (let i = 0; i <= 10; i++) {
       const t = i / 10;
