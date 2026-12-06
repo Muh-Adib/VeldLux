@@ -1,6 +1,6 @@
 {
   "schema": "veldlux-board-sync-snapshot/1",
-  "generated_at": "2026-12-06T15:05:30Z",
+  "generated_at": "2026-12-06T19:06:00Z",
   "source": "docs/automation/STATE.json + durable board-sync queue (~/.veldlux-automation/BOARD-SYNC.json)",
   "queue_entries_unsynced": [
     {
@@ -9,7 +9,14 @@
       "evidence_path": "docs/automation/evidence/f04-studio-refinement-integration-2026-12-06.md",
       "checklist_result": "F-04 studio-refinement candidate (content of 8431709) integrated to automation/veldlux-mvp as merge e78bd03; full gate exit 0 on e78bd03: typecheck 0 errors, unit tests 234 pass/0 fail (34 files), build ok; E2E Scenarios A-H 22 pass/0 fail previously verified on 8431709; A01 suspended, A03 hard-delete off, main untouched",
       "proposed_status": "REVIEW"
+    },
+    {
+      "card_id": "cmx5xdluf002tp701ye76uo5t",
+      "candidate_sha": "9ab7d6f",
+      "evidence_path": "docs/automation/evidence/reconcile-run-2026-12-06-glm.md",
+      "checklist_result": "reconcile-only run on head fb673c7: no dependency-ready Batch 2-5 slice; F-04 studio-refinement candidate e78bd03 awaits independent review + owner merge of Draft PR #2; sanity gates green (typecheck 0, 234 tests pass)",
+      "proposed_status": "REVIEW"
     }
   ],
-  "notes": "Sanitized snapshot; no secrets, no real client data. Board MCP not called directly per contract; updates flow via durable board-sync queue with idempotency key (card_id, candidate_sha, proposed_status)."
+  "notes": "Sanitized snapshot; no secrets, no real client data. Board MCP not called directly per automation contract; updates flow via durable board-sync queue."
 }
