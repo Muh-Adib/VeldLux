@@ -14,6 +14,8 @@ import {
   inventoryToCsv,
   inventoryToXlsx,
   exportFlxJson,
+  riderToText,
+  planToSvg,
 } from '../src';
 import type { ProjectorHead, StageFixture } from '../src';
 
@@ -117,6 +119,8 @@ describe('A04 handoff ZIP package (slice 6)', () => {
       'project.json',
       'BOM.csv',
       'BOM.xlsx',
+      'RIDER.txt',
+      'PLAN-A3.svg',
     ]);
   });
 
@@ -175,8 +179,67 @@ describe('A04 handoff ZIP package (slice 6)', () => {
     expect(manifestText).toContain('`BOM.csv`');
     expect(manifestText).toContain('`BOM.xlsx`');
     expect(manifestText).toContain('`project.json`');
+    expect(manifestText).toContain('`RIDER.txt`');
+    expect(manifestText).toContain('`PLAN-A3.svg`');
     expect(manifestText).toContain(inv.disclaimer);
     // project.json is a FieldLux v1.1 compatible structure
     expect(projectJsonText).toContain('"version": "1.1"');
+  });
+});
+
+describe('A04 handoff ZIP slice 8 — rider + scaled plan bundled', () => {
+  const inv = computeEquipmentInventory(
+    [syntheticFixture({ id: 'f1', kind: 'led-par', dmxUniverse: 1 })],
+    [syntheticHead({ id: 'p1', specId: 'epson-eb-l630u' })],
+  );
+  const project = createProjectFromPreset('blank-studio');
+
+  test('zip contains RIDER.txt and PLAN-A3.svg after BOM.xlsx in fixed order', () => {
+    const zip = buildHandoffZip({ project, inventory: inv, meta: META });
+    const entries = readZipEntries(zip);
+    expect(entries.map((e) => e.name)).toEqual([
+      'MANIFEST.md',
+      'project.json',
+      'BOM.csv',
+      'BOM.xlsx',
+      'RIDER.txt',
+      'PLAN-A3.svg',
+    ]);
+    expect(entries.find((e) => e.name === 'RIDER.txt')!.size).toBeGreaterThan(0);
+    expect(entries.find((e) => e.name === 'PLAN-A3.svg')!.size).toBeGreaterThan(0);
+  });
+
+  test('RIDER.txt matches riderToText output byte-for-byte (qc null)', () => {
+    const zip = buildHandoffZip({ project, inventory: inv, meta: META, qc: null });
+    const entries = readZipEntries(zip);
+    const expected = riderToText(project, inv, null, META);
+    const entry = entries.find((e) => e.name === 'RIDER.txt')!;
+    expect(entry.crc).toBe(crc32(new TextEncoder().encode(expected)));
+  });
+
+  test('PLAN-A3.svg matches planToSvg output byte-for-byte', () => {
+    const zip = buildHandoffZip({ project, inventory: inv, meta: META });
+    const entries = readZipEntries(zip);
+    const expected = planToSvg(project, META);
+    const entry = entries.find((e) => e.name === 'PLAN-A3.svg')!;
+    expect(entry.crc).toBe(crc32(new TextEncoder().encode(expected)));
+  });
+
+  test('manifest lists the new documents; determinism holds; revision changes bytes', () => {
+    const m = handoffManifest(project, inv, META);
+    expect(m).toContain('`RIDER.txt`');
+    expect(m).toContain('`PLAN-A3.svg`');
+
+    const a = buildHandoffZip({ project, inventory: inv, meta: META });
+    const b = buildHandoffZip({ project, inventory: inv, meta: META, qc: null });
+    // qc null vs undefined both mean "no QC" — same bytes.
+    expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
+
+    const other = buildHandoffZip({
+      project,
+      inventory: inv,
+      meta: { ...META, revision: 'r2' },
+    });
+    expect(Buffer.from(a).equals(Buffer.from(other))).toBe(false);
   });
 });

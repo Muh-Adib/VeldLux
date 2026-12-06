@@ -1,10 +1,13 @@
 import type { VeldLuxProject } from './types';
 import type { EquipmentInventory } from './equipment';
 import type { BomCsvMeta } from './bomExport';
+import type { BomQcReport } from './bomQc';
 import { inventoryToCsv } from './bomExport';
 import { inventoryToXlsx } from './bomXlsx';
 import { buildZip, type ZipEntry } from './zipStore';
 import { exportFlxJson } from './store';
+import { riderToText } from './riderDoc';
+import { planToSvg } from './planDoc';
 
 /**
  * A04 equipment P0 — slice 6: offline ZIP handoff package (F-11, pure core).
@@ -34,12 +37,16 @@ export interface HandoffPackageInputs {
   project: VeldLuxProject;
   inventory: EquipmentInventory;
   meta: HandoffPackageMeta;
+  /** BOM QC report to embed in the rider; null keeps QC vocabulary N/A. */
+  qc?: BomQcReport | null;
 }
 
 export const HANDOFF_MANIFEST_NAME = 'MANIFEST.md';
 export const HANDOFF_PROJECT_NAME = 'project.json';
 export const HANDOFF_BOM_CSV_NAME = 'BOM.csv';
 export const HANDOFF_BOM_XLSX_NAME = 'BOM.xlsx';
+export const HANDOFF_RIDER_NAME = 'RIDER.txt';
+export const HANDOFF_PLAN_NAME = 'PLAN-A3.svg';
 
 export function handoffManifest(
   project: VeldLuxProject,
@@ -60,6 +67,8 @@ export function handoffManifest(
     `- \`${HANDOFF_PROJECT_NAME}\` — editable project snapshot (.flx.json compatible structure)`,
     `- \`${HANDOFF_BOM_CSV_NAME}\` — equipment BOM (CSV, estimated)`,
     `- \`${HANDOFF_BOM_XLSX_NAME}\` — equipment BOM (XLSX, estimated)`,
+    `- \`${HANDOFF_RIDER_NAME}\` — A4 technical rider summary (text)`,
+    `- \`${HANDOFF_PLAN_NAME}\` — A3 scaled plan drawing (SVG)`,
     '',
     '## Totals (estimated)',
     '',
@@ -106,11 +115,29 @@ export function buildHandoffZip(inputs: HandoffPackageInputs): Uint8Array {
     handoffManifest(project, inventory, meta),
   );
 
+  const qc = inputs.qc ?? null;
+  const riderBytes = new TextEncoder().encode(
+    riderToText(project, inventory, qc, {
+      projectName: meta.projectName,
+      snapshotDate: meta.snapshotDate,
+      revision: meta.revision,
+    }),
+  );
+  const planBytes = new TextEncoder().encode(
+    planToSvg(project, {
+      projectName: meta.projectName,
+      snapshotDate: meta.snapshotDate,
+      revision: meta.revision,
+    }),
+  );
+
   const entries: ZipEntry[] = [
     { name: HANDOFF_MANIFEST_NAME, data: manifestBytes },
     { name: HANDOFF_PROJECT_NAME, data: projectJsonBytes },
     { name: HANDOFF_BOM_CSV_NAME, data: csvBytes },
     { name: HANDOFF_BOM_XLSX_NAME, data: xlsxBytes },
+    { name: HANDOFF_RIDER_NAME, data: riderBytes },
+    { name: HANDOFF_PLAN_NAME, data: planBytes },
   ];
 
   return buildZip(entries);
