@@ -2,8 +2,8 @@
   "schema": "veldlux-automation-state/1",
   "baseline_sha": "c4e7727",
   "current_card": "VeldLux 2.0 Final Product Experience, 3D Import & Independent Projection Refinement on feat/veldlux-p0-consolidation (Draft PR #2)",
-  "phase": "studio-refinement-gates-passed-and-audited-awaiting-owner-merge",
-  "attempt_count": "2",
+  "phase": "p1-audit-fixes-verified-local-unpushed-reconciled-with-remote-reconcile-chain",
+  "attempt_count": "4",
   "last_passing_sha": "84fb11e",
   "candidate_sha": "84fb11e",
   "pr_url": "https://github.com/Muh-Adib/VeldLux/pull/2",
@@ -15,14 +15,16 @@
     "docs/architecture/LOCAL-ACCOUNT-AND-SETTINGS.md",
     "docs/automation/evidence/batch2-storage-integrity-2026-12-03.md",
     "docs/automation/evidence/staging-verification-2026-12-06.md",
-    "docs/automation/evidence/senior-dev-execution-2026-12-06.md"
+    "docs/automation/evidence/senior-dev-execution-2026-12-06.md",
+    "docs/automation/evidence/reconcile-run-2026-12-06-glm.md"
   ],
   "blocked": [
     "ERP UDP auto-scheduled Troupe loop remains SUSPENDED per owner decision A01",
-    "Merge to main and Coolify staging redeploy are intentionally held for explicit owner approval"
+    "Merge to main and Coolify staging redeploy are intentionally held for explicit owner approval",
+    "Local-only commits 84fb11e/2f2b9cb/8cd24d5 (P1 audit fixes, full gate verified) were outside origin/automation/veldlux-mvp history; reconciled via non-force merge"
   ],
-  "next_action": "Owner review and merge approval of Draft PR #2 (feat/veldlux-p0-consolidation -> main). Note: separate research subagent review hit 429 RESOURCE_EXHAUSTED, so defect-first audit was executed directly on planning model with 4 P1 + 1 P2 fixed and re-verified on SHA 84fb11e.",
+  "next_action": "Independent defect-first review of merged reconciliation head, then owner merge of Draft PR #2 (feat/veldlux-p0-consolidation -> main). No deploy.",
   "model_route_verified": false,
   "writer_lock": null,
-  "notes": "Auto-delete stays OFF (A03). Audited & re-verified on exact code SHA 84fb11e after resolving 4 P1 + 1 P2 findings (Viewport3D per-venue layerMaterials disposal, App.tsx layoutPrefsRef & resize listener cleanup, Simulate mode fail-closed 3D import guard, Inspector media upload error handling, AddProjectorPopover numeric Z axis): bun install --frozen-lockfile (0 changes), typecheck (0 errors across core/mcp-server/web), unit tests 234 pass / 0 fail (1920 assertions across 34 files), Vite build pass (9.08s), and Playwright Chromium E2E 22 pass / 0 fail on port 5176."
+  "notes": "Auto-delete stays OFF (A03). Audited & re-verified on exact code SHA 84fb11e after resolving 4 P1 + 1 P2 findings (Viewport3D per-venue layerMaterials disposal, App.tsx layoutPrefsRef & resize listener cleanup, Simulate mode fail-closed 3D import guard, Inspector media upload error handling, AddProjectorPopover numeric Z axis): bun install --frozen-lockfile (0 changes), typecheck (0 errors across core/mcp-server/web), unit tests 234 pass / 0 fail (1920 assertions across 34 files), Vite build pass (9.08s), and Playwright Chromium E2E 22 pass / 0 fail on port 5176. | 2026-12-07 run run-glm-1765086427 (reconcile + merge): fetched origin/automation/veldlux-mvp head 34033ab (attempt-3 reconcile chain). Local worktree contained unpushed commits 84fb11e (P1 audit fixes: Viewport3D material lifecycle, App layout state, Simulate 3D import guard, Inspector upload guard), 2f2b9cb, 8cd24d5 — previously verified by full gate typecheck 0 / 234 unit pass / 1920 assertions / build ok / Playwright E2E 22 pass on 84fb11e. Remote chain did not contain 84fb11e; reconciled via non-force merge (code content of 84fb11e preserved), STATE conflict resolved keeping remote evidence + attempt_count 4. No new dependency-ready Batch 2-5 slice: F-04 e78bd03 awaits independent review + owner merge of Draft PR #2; F-05 blocked pending owner re-approval A02; A03/A04/F-06/F-07/F-10 queued for Review & QA. Narrow sanity gates re-run on merge head. Writer lock acquired and released with token run-glm-1765086427."
 }
