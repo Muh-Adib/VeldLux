@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Scissors,
   Sparkles,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import {
@@ -61,6 +62,9 @@ interface PlayDockProps {
   onApplyAllShowArt: () => void;
   walkthroughProgress: number;
   onWalkthroughProgress: (v: number) => void;
+  onCaptureCue?: (name: string, fadeSec: number) => void;
+  onTriggerCue?: (id: string) => void;
+  onDeleteCue?: (id: string) => void;
 }
 
 const STEPS: Array<{ id: PlayDockStep; num: number; label: string }> = [
@@ -89,8 +93,12 @@ export const PlayDock: React.FC<PlayDockProps> = ({
   onApplyAllShowArt,
   walkthroughProgress,
   onWalkthroughProgress,
+  onCaptureCue,
+  onTriggerCue,
+  onDeleteCue,
 }) => {
   const [playingShow, setPlayingShow] = useState(false);
+  const [cueFadeSec, setCueFadeSec] = useState(1.5);
   const [dragCorner, setDragCorner] = useState<'nw' | 'ne' | 'se' | 'sw' | null>(null);
   const [libraryAssets, setLibraryAssets] = useState<MediaAssetMeta[]>([]);
   const [uploadingGroupId, setUploadingGroupId] = useState<string | null>(null);
@@ -921,6 +929,116 @@ export const PlayDock: React.FC<PlayDockProps> = ({
               >
                 Load Magic Splash Show Art
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* F-10 Production Show Cue Stack (Step 6) */}
+        {project.activeStep === 'show' && (
+          <div
+            data-testid="show-cue-panel"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-800 bg-[#090d14] px-3 py-1.5"
+          >
+            <div className="flex items-center gap-2">
+              <span className="font-semibold uppercase tracking-wider text-slate-300">
+                Cues ({(project.cues ?? []).length})
+              </span>
+              <label className="flex items-center gap-1 text-[11px] text-slate-400">
+                Fade(s)
+                <input
+                  type="number"
+                  min={0}
+                  max={60}
+                  step={0.5}
+                  data-testid="cue-fade-input"
+                  value={cueFadeSec}
+                  onChange={(e) => setCueFadeSec(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-14 rounded border border-slate-700 bg-[#0f141e] px-1.5 py-0.5 font-mono text-white"
+                />
+              </label>
+              <button
+                type="button"
+                data-testid="capture-cue-btn"
+                disabled={project.workspaceMode === 'simulate' || !onCaptureCue}
+                onClick={() => {
+                  const num = (project.cues ?? []).length + 1;
+                  onCaptureCue?.(`Cue ${num} (Lux ${project.ambientLux})`, cueFadeSec);
+                }}
+                className="rounded bg-emerald-600/25 px-2 py-0.5 font-medium text-emerald-200 ring-1 ring-emerald-500/40 hover:bg-emerald-600/35 disabled:opacity-40"
+              >
+                + Capture Look
+              </button>
+              <button
+                type="button"
+                disabled={(project.cues ?? []).length === 0}
+                onClick={() => {
+                  const cues = project.cues ?? [];
+                  if (cues.length === 0) return;
+                  const curIdx = cues.findIndex((c) => c.id === project.activeCueId);
+                  const prevIdx = curIdx <= 0 ? cues.length - 1 : curIdx - 1;
+                  onTriggerCue?.(cues[prevIdx]!.id);
+                }}
+                className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+              >
+                Prev
+              </button>
+              <button
+                type="button"
+                disabled={(project.cues ?? []).length === 0}
+                onClick={() => {
+                  const cues = project.cues ?? [];
+                  if (cues.length === 0) return;
+                  const curIdx = cues.findIndex((c) => c.id === project.activeCueId);
+                  const nextIdx = curIdx < 0 || curIdx >= cues.length - 1 ? 0 : curIdx + 1;
+                  onTriggerCue?.(cues[nextIdx]!.id);
+                }}
+                className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(project.cues ?? []).length === 0 ? (
+                <span className="text-[11px] text-slate-500">
+                  No cues captured yet. Adjust ambient/fog/fixtures and click + Capture Look.
+                </span>
+              ) : (
+                (project.cues ?? []).map((cue) => {
+                  const active = project.activeCueId === cue.id;
+                  return (
+                    <div
+                      key={cue.id}
+                      data-testid={`cue-item-${cue.id}`}
+                      className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${
+                        active
+                          ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100'
+                          : 'border-slate-700 bg-slate-800/70 text-slate-200'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        data-testid={`trigger-cue-${cue.id}`}
+                        onClick={() => onTriggerCue?.(cue.id)}
+                        className="font-medium hover:text-cyan-300"
+                        title={`Go "${cue.name}" (fade ${cue.fadeSec}s)`}
+                      >
+                        Go: {cue.name} ({cue.fadeSec}s)
+                      </button>
+                      {project.workspaceMode !== 'simulate' && onDeleteCue && (
+                        <button
+                          type="button"
+                          aria-label={`Delete ${cue.name}`}
+                          onClick={() => onDeleteCue(cue.id)}
+                          className="rounded p-0.5 text-slate-400 hover:text-rose-300"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         )}

@@ -19,6 +19,7 @@ export * from './bomXlsx';
 export * from './handoffZip';
 export * from './riderDoc';
 export * from './planDoc';
+export * from './pdfWriter';
 export * from './media';
 export * from './assets';
 export * from './sync';

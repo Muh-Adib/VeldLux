@@ -31,6 +31,7 @@ import type {
   ScreenGroup,
   WorkspaceMode,
   SoftEdgeCurve,
+  ShowCue,
   StageDatum,
   StageFixture,
   VeldLuxProject,
@@ -113,6 +114,9 @@ export type ProjectCommand =
   | { type: 'UPSERT_LED_WALLS'; ledWalls: LedWallGroup[] }
   | { type: 'DELETE_LED_WALL'; id: string }
   | { type: 'SET_STAGE_DATUM'; stageDatum: StageDatum }
+  | { type: 'UPSERT_CUE'; cue: ShowCue }
+  | { type: 'DELETE_CUE'; id: string }
+  | { type: 'TRIGGER_CUE'; id: string }
   | { type: 'TOGGLE_LAYER_VISIBILITY'; layerId: string; visible: boolean }
   | { type: 'ISOLATE_LAYER'; layerId: string | null }
   | { type: 'SET_LAYER_ROLE'; layerId: string; role: Venue['layers'][number]['role'] }
@@ -417,6 +421,8 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'UPSERT_LED_WALLS',
   'DELETE_LED_WALL',
   'SET_STAGE_DATUM',
+  'UPSERT_CUE',
+  'DELETE_CUE',
   'TOGGLE_LAYER_VISIBILITY',
   'ISOLATE_LAYER',
   'SET_LAYER_ROLE',
@@ -683,6 +689,69 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
         },
       };
     }
+
+    case 'UPSERT_CUE': {
+      const cue: ShowCue = {
+        ...cmd.cue,
+        name: (cmd.cue.name ?? '').trim() || 'Cue',
+        fadeSec: Number.isFinite(cmd.cue.fadeSec) ? Math.max(0, cmd.cue.fadeSec) : 1.5,
+      };
+      const existing = [...(state.cues ?? [])];
+      const idx = existing.findIndex((c) => c.id === cue.id);
+      if (idx >= 0) existing[idx] = cue;
+      else existing.push(cue);
+      return {
+        ...state,
+        cues: existing,
+        activeCueId: cue.id,
+      };
+    }
+
+    case 'DELETE_CUE':
+      return {
+        ...state,
+        cues: (state.cues ?? []).filter((c) => c.id !== cmd.id),
+        activeCueId: state.activeCueId === cmd.id ? null : state.activeCueId,
+      };
+
+    case 'TRIGGER_CUE': {
+      const cue = (state.cues ?? []).find((c) => c.id === cmd.id);
+      if (!cue) return state;
+      return {
+        ...state,
+        activeCueId: cue.id,
+        ambientLux: Number.isFinite(cue.ambientLux) ? cue.ambientLux : state.ambientLux,
+        fogDensity: Number.isFinite(cue.fogDensity) ? cue.fogDensity : state.fogDensity,
+        layoutBrightness: Number.isFinite(cue.layoutBrightness)
+          ? cue.layoutBrightness
+          : state.layoutBrightness,
+        fixtures: cue.fixtureStates
+          ? state.fixtures.map((fx) => {
+              const st = cue.fixtureStates?.[fx.id];
+              return st
+                ? {
+                    ...fx,
+                    power: st.power,
+                    intensity: Number.isFinite(st.intensity) ? st.intensity : fx.intensity,
+                    colorHex: st.colorHex ?? fx.colorHex,
+                  }
+                : fx;
+            })
+          : state.fixtures,
+        projectors: cue.projectorStates
+          ? state.projectors.map((pj) => {
+              const st = cue.projectorStates?.[pj.id];
+              return st
+                ? {
+                    ...pj,
+                    power: st.power,
+                    patternOverlay: st.pattern ?? pj.patternOverlay,
+                  }
+                : pj;
+            })
+          : state.projectors,
+      };
+    }
     case 'TOGGLE_LAYER_VISIBILITY':
       return {
         ...state,
@@ -888,6 +957,8 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
           fixtures?: VeldLuxProject['fixtures'];
           ledWalls?: VeldLuxProject['ledWalls'];
           stageDatum?: VeldLuxProject['stageDatum'];
+          cues?: VeldLuxProject['cues'];
+          activeCueId?: VeldLuxProject['activeCueId'];
           venueMeta?: {
             id?: string;
             name?: string;
@@ -974,6 +1045,8 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     fixtures: Array.isArray(ext?.fixtures) ? ext.fixtures : [],
     ledWalls: Array.isArray(ext?.ledWalls) ? ext.ledWalls : undefined,
     stageDatum: ext?.stageDatum,
+    cues: Array.isArray(ext?.cues) ? ext.cues : undefined,
+    activeCueId: ext?.activeCueId ?? null,
   };
 }
 
@@ -1104,6 +1177,8 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
       fixtures: project.fixtures,
       ledWalls: project.ledWalls ?? [],
       stageDatum: project.stageDatum,
+      cues: project.cues ?? [],
+      activeCueId: project.activeCueId ?? null,
       venueMeta: {
         id: project.venue.id,
         name: project.venue.name,

@@ -524,6 +524,21 @@ export interface VeldLuxProject {
   ledWalls?: LedWallGroup[];
   /** F-09: Optional Stage Datum coordinate reference (internal geometry remains 1:1 Y-up m). */
   stageDatum?: StageDatum;
+  /** F-10: Production Show Cues with per-fixture & per-projector states + fade timing. */
+  cues?: ShowCue[];
+  activeCueId?: string | null;
+}
+
+export interface ShowCue {
+  id: string;
+  name: string;
+  fadeSec: number;
+  ambientLux: number;
+  fogDensity: number;
+  layoutBrightness: number;
+  walkthroughProgress?: number;
+  fixtureStates?: Record<string, { power: boolean; intensity: number; colorHex?: string }>;
+  projectorStates?: Record<string, { power: boolean; pattern?: ProjectorPatternOverlay }>;
 }
 
 export type FieldProvenance = 'datasheet' | 'user-provided' | 'derived';

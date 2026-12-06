@@ -60,7 +60,9 @@ import { connectLiveSync, type LiveSyncClient } from './lib/liveSync';
 import {
   downloadBinary,
   exportHandoffZipBytes,
+  exportPlanPdfBytes,
   exportPlanSvg,
+  exportRiderPdfBytes,
   exportRiderText,
 } from './lib/handoffExport';
 import { clearTabPresence, publishTabPresence } from './lib/crossTabCoordinator';
@@ -450,7 +452,9 @@ export const App: React.FC = () => {
   const handleImportFlx = async (file: File) => {
     try {
       let raw: Record<string, unknown>;
-      if (file.name.toLowerCase().endsWith('.zip')) {
+      const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+      const isZipMagic = head.length >= 2 && head[0] === 0x50 && head[1] === 0x4b;
+      if (isZipMagic || file.name.toLowerCase().endsWith('.zip')) {
         const buf = new Uint8Array(await file.arrayBuffer());
         const extracted = extractHandoffProjectSnapshot(buf);
         if (!extracted) {
@@ -612,7 +616,9 @@ export const App: React.FC = () => {
           )
         }
         onExportHandoffZip={() => {
-          const { zipBytes, revision } = exportHandoffZipBytes(project);
+          const { zipBytes, revision } = exportHandoffZipBytes(project, undefined, {
+            printScale: settings.exportDefaults.printScale,
+          });
           downloadBinary(`${project.id}-handoff-${revision}.zip`, zipBytes, 'application/zip');
           flashNotice(`Exported offline Handoff ZIP (${revision})`);
         }}
@@ -627,6 +633,18 @@ export const App: React.FC = () => {
           const { riderText, revision } = exportRiderText(project);
           downloadBinary(`${project.id}-rider-a4-${revision}.txt`, riderText, 'text/plain;charset=utf-8');
           flashNotice(`Exported A4 Rider TXT (${revision})`);
+        }}
+        onExportRiderPdf={() => {
+          const { pdfBytes, revision } = exportRiderPdfBytes(project);
+          downloadBinary(`${project.id}-rider-a4-${revision}.pdf`, pdfBytes, 'application/pdf');
+          flashNotice(`Exported A4 Technical Rider PDF (${revision})`);
+        }}
+        onExportPlanPdf={() => {
+          const { pdfBytes, revision } = exportPlanPdfBytes(project, undefined, {
+            printScale: settings.exportDefaults.printScale,
+          });
+          downloadBinary(`${project.id}-plan-a3-${revision}.pdf`, pdfBytes, 'application/pdf');
+          flashNotice(`Exported A3 Scaled Engineering Plan PDF (1:${settings.exportDefaults.printScale}, ${revision})`);
         }}
         onEnable1to1={() => dispatch({ type: 'ENABLE_CALIBRATION_1TO1' })}
         onWorkspaceMode={(mode) => dispatch({ type: 'SET_WORKSPACE_MODE', mode })}
@@ -1110,6 +1128,43 @@ export const App: React.FC = () => {
             dispatch({ type: 'SET_CAMERA_MODE', mode: 'walkthrough' });
           }
         }}
+        onCaptureCue={(name, fadeSec) => {
+          const id = `cue-${Date.now().toString(36)}`;
+          dispatch({
+            type: 'UPSERT_CUE',
+            cue: {
+              id,
+              name,
+              fadeSec,
+              ambientLux: project.ambientLux,
+              fogDensity: project.fogDensity ?? 0,
+              layoutBrightness: project.layoutBrightness,
+              walkthroughProgress,
+              fixtureStates: Object.fromEntries(
+                project.fixtures.map((fx) => [
+                  fx.id,
+                  { power: fx.power, intensity: fx.intensity, colorHex: fx.colorHex },
+                ]),
+              ),
+              projectorStates: Object.fromEntries(
+                project.projectors.map((pj) => [
+                  pj.id,
+                  { power: pj.power, pattern: pj.patternOverlay },
+                ]),
+              ),
+            },
+          });
+          flashNotice(`Captured show cue "${name}"`);
+        }}
+        onTriggerCue={(id) => {
+          dispatch({ type: 'TRIGGER_CUE', id });
+          const cue = (project.cues ?? []).find((c) => c.id === id);
+          if (cue?.walkthroughProgress !== undefined) {
+            setWalkthroughProgress(cue.walkthroughProgress);
+          }
+          if (cue) flashNotice(`Triggered cue "${cue.name}" (${cue.fadeSec}s)`);
+        }}
+        onDeleteCue={(id) => dispatch({ type: 'DELETE_CUE', id })}
       />
 
       {/* Modals */}

@@ -9,7 +9,9 @@ import {
   computeBomQc,
   computeEquipmentInventory,
   inventoryToXlsx,
+  planToPdf,
   planToSvg,
+  riderToPdf,
   riderToText,
   type VeldLuxProject,
 } from '@veldlux/core';
@@ -65,11 +67,15 @@ export function exportPlanSvg(
 export function exportHandoffZipBytes(
   project: VeldLuxProject,
   nowIso: string = new Date().toISOString(),
+  options?: { printScale?: number },
 ): { revision: string; zipBytes: Uint8Array } {
   const meta = makeMeta(project, nowIso);
   const inventory = computeEquipmentInventory(project.fixtures, project.projectors);
   const qc = computeBomQc(project.projectors, project.venue);
-  return { revision: meta.revision, zipBytes: buildHandoffZip({ project, inventory, meta, qc }) };
+  return {
+    revision: meta.revision,
+    zipBytes: buildHandoffZip({ project, inventory, meta, qc, printScale: options?.printScale }),
+  };
 }
 
 export function buildProjectHandoffArtifacts(
@@ -87,6 +93,43 @@ export function buildProjectHandoffArtifacts(
     riderText: riderToText(project, inventory, qc, meta),
     planSvg: planToSvg(project, meta),
     zipBytes: buildHandoffZip({ project, inventory, meta, qc }),
+  };
+}
+
+export function exportRiderPdfBytes(
+  project: VeldLuxProject,
+  nowIso: string = new Date().toISOString(),
+): { pdfBytes: Uint8Array; revision: string } {
+  const meta = makeMeta(project, nowIso);
+  const inventory = computeEquipmentInventory(project.fixtures, project.projectors);
+  const qc = computeBomQc(project.projectors, project.venue);
+  return {
+    pdfBytes: riderToPdf(project, inventory, qc, {
+      projectName: meta.projectName,
+      snapshotDate: meta.snapshotDate,
+      revision: meta.revision,
+    }),
+    revision: meta.revision,
+  };
+}
+
+export function exportPlanPdfBytes(
+  project: VeldLuxProject,
+  nowIso: string = new Date().toISOString(),
+  options: { printScale?: number } = {},
+): { pdfBytes: Uint8Array; revision: string } {
+  const meta = makeMeta(project, nowIso);
+  return {
+    pdfBytes: planToPdf(
+      project,
+      {
+        projectName: meta.projectName,
+        snapshotDate: meta.snapshotDate,
+        revision: meta.revision,
+      },
+      options,
+    ),
+    revision: meta.revision,
   };
 }
 

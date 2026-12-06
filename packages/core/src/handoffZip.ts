@@ -8,6 +8,7 @@ import { buildZip, type ZipEntry } from './zipStore';
 import { exportFlxJson } from './store';
 import { riderToText } from './riderDoc';
 import { planToSvg } from './planDoc';
+import { planToPdf, riderToPdf } from './pdfWriter';
 
 /**
  * A04 equipment P0 — slice 6: offline ZIP handoff package (F-11, pure core).
@@ -39,6 +40,8 @@ export interface HandoffPackageInputs {
   meta: HandoffPackageMeta;
   /** BOM QC report to embed in the rider; null keeps QC vocabulary N/A. */
   qc?: BomQcReport | null;
+  /** Optional A3 plan print scale denominator (default 100 -> 1:100). */
+  printScale?: number;
 }
 
 export const HANDOFF_MANIFEST_NAME = 'MANIFEST.md';
@@ -47,6 +50,8 @@ export const HANDOFF_BOM_CSV_NAME = 'BOM.csv';
 export const HANDOFF_BOM_XLSX_NAME = 'BOM.xlsx';
 export const HANDOFF_RIDER_NAME = 'RIDER.txt';
 export const HANDOFF_PLAN_NAME = 'PLAN-A3.svg';
+export const HANDOFF_RIDER_PDF_NAME = 'RIDER-A4.pdf';
+export const HANDOFF_PLAN_PDF_NAME = 'PLAN-A3.pdf';
 
 export type AssetDistributionClass = 'permitted-open' | 'user-local' | 'restricted-internal' | 'unknown';
 
@@ -118,6 +123,8 @@ export function handoffManifest(
     `- \`${HANDOFF_BOM_XLSX_NAME}\` — equipment BOM (XLSX, estimated)`,
     `- \`${HANDOFF_RIDER_NAME}\` — A4 technical rider summary (text)`,
     `- \`${HANDOFF_PLAN_NAME}\` — A3 scaled plan drawing (SVG)`,
+    `- \`${HANDOFF_RIDER_PDF_NAME}\` — A4 technical rider engineering sheet (PDF 1.4)`,
+    `- \`${HANDOFF_PLAN_PDF_NAME}\` — A3 scaled floor plan, elevation & section (PDF 1.4)`,
     '',
     '## Totals (estimated)',
     '',
@@ -186,11 +193,29 @@ export function buildHandoffZip(inputs: HandoffPackageInputs): Uint8Array {
     }),
   );
   const planBytes = new TextEncoder().encode(
-    planToSvg(project, {
+    planToSvg(
+      project,
+      {
+        projectName: meta.projectName,
+        snapshotDate: meta.snapshotDate,
+        revision: meta.revision,
+      },
+      { printScale: inputs.printScale },
+    ),
+  );
+  const riderPdfBytes = riderToPdf(project, inventory, qc, {
+    projectName: meta.projectName,
+    snapshotDate: meta.snapshotDate,
+    revision: meta.revision,
+  });
+  const planPdfBytes = planToPdf(
+    project,
+    {
       projectName: meta.projectName,
       snapshotDate: meta.snapshotDate,
       revision: meta.revision,
-    }),
+    },
+    { printScale: inputs.printScale },
   );
 
   const entries: ZipEntry[] = [
@@ -200,6 +225,8 @@ export function buildHandoffZip(inputs: HandoffPackageInputs): Uint8Array {
     { name: HANDOFF_BOM_XLSX_NAME, data: xlsxBytes },
     { name: HANDOFF_RIDER_NAME, data: riderBytes },
     { name: HANDOFF_PLAN_NAME, data: planBytes },
+    { name: HANDOFF_RIDER_PDF_NAME, data: riderPdfBytes },
+    { name: HANDOFF_PLAN_PDF_NAME, data: planPdfBytes },
   ];
 
   return buildZip(entries);

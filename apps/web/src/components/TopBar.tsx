@@ -65,6 +65,8 @@ interface TopBarProps {
   onExportHandoffZip: () => void;
   onExportPlanSvg: () => void;
   onExportRiderTxt: () => void;
+  onExportRiderPdf?: () => void;
+  onExportPlanPdf?: () => void;
   onEnable1to1: () => void;
   onWorkspaceMode: (mode: 'design' | 'simulate') => void;
   onOpenSettings?: () => void;
@@ -113,6 +115,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onExportHandoffZip,
   onExportPlanSvg,
   onExportRiderTxt,
+  onExportRiderPdf,
+  onExportPlanPdf,
   onEnable1to1,
   onWorkspaceMode,
   onOpenSettings,
@@ -500,6 +504,30 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           A3 SVG
         </button>
+
+        {onExportRiderPdf && (
+          <button
+            type="button"
+            data-testid="topbar-export-rider-pdf"
+            onClick={onExportRiderPdf}
+            className="rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 font-medium text-cyan-200 hover:bg-cyan-500/25"
+            title="Export A4 Technical Rider (Vector PDF 1.4)"
+          >
+            A4 PDF
+          </button>
+        )}
+
+        {onExportPlanPdf && (
+          <button
+            type="button"
+            data-testid="topbar-export-plan-pdf"
+            onClick={onExportPlanPdf}
+            className="rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 font-medium text-cyan-200 hover:bg-cyan-500/25"
+            title="Export A3 Scaled Engineering Plan (Vector PDF 1.4)"
+          >
+            A3 PDF
+          </button>
+        )}
 
         <button
           type="button"
