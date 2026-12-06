@@ -1,5 +1,15 @@
+import { LIGHTING_CATALOG } from './equipmentP0';
 import { pointInBoxXZ } from './geometry';
-import type { FixtureAudit, FixtureKind, StageFixture, Vec3, Venue } from './types';
+import type {
+  FixtureAudit,
+  FixtureKind,
+  LightingFixtureSimResult,
+  LightingSpec,
+  StageFixture,
+  StageLightingSimReport,
+  Vec3,
+  Venue,
+} from './types';
 
 const MAX_SHADOW_CASTING_FIXTURES = 8;
 
@@ -47,6 +57,11 @@ export function hydrateStageFixture(
         : partial.panelSize,
     dmxAddress: partial.dmxAddress,
     dmxUniverse: partial.dmxUniverse,
+    specId: partial.specId,
+    dmxModeName: partial.dmxModeName,
+    fieldAngleDeg: partial.fieldAngleDeg,
+    lumens: partial.lumens,
+    ipRequired: partial.ipRequired,
     splDbAt1m: partial.splDbAt1m,
     coverageAngleDeg: partial.coverageAngleDeg,
   };
@@ -112,4 +127,103 @@ export function auditStageFixtures(fixtures: StageFixture[], venue: Venue): Fixt
 
 export function aimFixtureAt(fixture: StageFixture, target: Vec3): StageFixture {
   return { ...fixture, target: { ...target } };
+}
+
+/**
+ * Tahap 5 — Analytical stage lighting cone & illuminance planning simulation.
+ * Computes geometric beam/field footprints on target and inverse-square center
+ * illuminance when datasheet lumens exist; leaves unknowns as null (never 0).
+ */
+export function simulateStageLightingScenario(
+  fixtures: StageFixture[],
+  venue: Venue,
+  catalog: Record<string, LightingSpec> = LIGHTING_CATALOG,
+): StageLightingSimReport {
+  const audits = new Map(auditStageFixtures(fixtures, venue).map((a) => [a.fixtureId, a]));
+
+  const results: LightingFixtureSimResult[] = fixtures.map((fx) => {
+    const dx = fx.target.x - fx.position.x;
+    const dy = fx.target.y - fx.position.y;
+    const dz = fx.target.z - fx.position.z;
+    const horiz = Math.hypot(dx, dz);
+    const distanceM = Math.round(Math.hypot(dx, dy, dz) * 100) / 100;
+    const aimElevationDeg = Math.round((Math.atan2(dy, Math.max(1e-4, horiz)) * 180) / Math.PI * 10) / 10;
+    const occludedBySoffit = audits.get(fx.id)?.status === 'occluded';
+
+    if (fx.kind === 'fog-machine' || fx.kind === 'dmx-dimmer' || fx.kind === 'audio-speaker') {
+      return {
+        fixtureId: fx.id,
+        fixtureName: fx.name,
+        kind: fx.kind,
+        modelKind: 'planning-only',
+        powerOn: fx.power,
+        distanceM,
+        aimElevationDeg,
+        beamDiameterM: null,
+        fieldDiameterM: null,
+        centerIlluminanceLux: null,
+        occludedBySoffit,
+        note: `${fx.kind} is a non-luminaire planning fixture (not optically raytraced).`,
+      };
+    }
+
+    const spec = fx.specId ? catalog[fx.specId] : undefined;
+    const beamDeg = fx.beamAngleDeg ?? spec?.beamAngleDeg.value ?? null;
+    const fieldDeg =
+      fx.fieldAngleDeg ??
+      spec?.fieldAngleDeg.value ??
+      (beamDeg !== null ? Math.min(165, Math.round(beamDeg * 1.45 * 10) / 10) : null);
+
+    const beamDiameterM =
+      beamDeg !== null && beamDeg > 0 && distanceM > 0.05
+        ? Math.round(2 * distanceM * Math.tan(((Math.min(165, beamDeg) / 2) * Math.PI) / 180) * 100) / 100
+        : null;
+    const fieldDiameterM =
+      fieldDeg !== null && fieldDeg > 0 && distanceM > 0.05
+        ? Math.round(2 * distanceM * Math.tan(((Math.min(170, fieldDeg) / 2) * Math.PI) / 180) * 100) / 100
+        : null;
+
+    // Lumens strictly from fixture override (non-null) or catalog datasheet; never fabricate from wattage!
+    const lumens =
+      fx.lumens !== undefined ? fx.lumens : (spec?.lumens.value ?? null);
+    let centerIlluminanceLux: number | null = null;
+    if (lumens !== null && lumens > 0 && beamDiameterM !== null && beamDiameterM > 0.05) {
+      if (!fx.power || occludedBySoffit) {
+        centerIlluminanceLux = 0;
+      } else {
+        const radius = beamDiameterM / 2;
+        const beamAreaM2 = Math.PI * radius * radius;
+        const effLumens = lumens * Math.max(0, Math.min(100, fx.intensity)) / 100;
+        centerIlluminanceLux = Math.round(effLumens / Math.max(0.01, beamAreaM2));
+      }
+    }
+
+    return {
+      fixtureId: fx.id,
+      fixtureName: fx.name,
+      kind: fx.kind,
+      modelKind: 'analytical-cone-estimate',
+      powerOn: fx.power,
+      distanceM,
+      aimElevationDeg,
+      beamDiameterM,
+      fieldDiameterM,
+      centerIlluminanceLux,
+      occludedBySoffit,
+      note:
+        lumens === null
+          ? 'Lumens unknown in datasheet — illuminance reported as null (Unknown), not zero-padded.'
+          : undefined,
+    };
+  });
+
+  return {
+    results,
+    provenance: 'estimated:simulation',
+    limitations: [
+      'Analytical inverse-square cone model: assumes uniform beam distribution inside nominal beam angle.',
+      'Does not simulate volumetric beam haze scattering, gobo projection, IES polar candela curves, or CFD dispersion.',
+      'Does not constitute rigging load approval or electrical circuit safety certification.',
+    ],
+  };
 }

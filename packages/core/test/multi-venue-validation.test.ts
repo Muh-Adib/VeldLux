@@ -135,7 +135,7 @@ describe('Tahap 3 — Multi-Category Non-Magic-Splash Simulation Validation Matr
         edgeBlendRight: 0.2,
         edgeBlendTop: 0,
         edgeBlendBottom: 0,
-      }, 's-curve');
+      }, true, 's-curve');
       expect(midBlend).toBeCloseTo(1, 5);
       const edgeBlend = evaluateQuadEdgeBlend(0.05, 0.5, {
         uMin: 0,
@@ -146,7 +146,7 @@ describe('Tahap 3 — Multi-Category Non-Magic-Splash Simulation Validation Matr
         edgeBlendRight: 0.2,
         edgeBlendTop: 0,
         edgeBlendBottom: 0,
-      }, 's-curve');
+      }, true, 's-curve');
       expect(edgeBlend).toBeGreaterThan(0);
       expect(edgeBlend).toBeLessThan(1);
 
@@ -196,7 +196,8 @@ describe('Tahap 3 — Multi-Category Non-Magic-Splash Simulation Validation Matr
     const maskAtten = evaluatePolygonMasks(0.5, 0.5, [
       {
         id: 'mask-kolom',
-        label: 'KOLOM_North',
+        name: 'KOLOM_North',
+        invert: false,
         featherPct: 0.2,
         points: [
           { u: 0.4, v: 0.4 },
@@ -218,15 +219,15 @@ describe('Tahap 3 — Multi-Category Non-Magic-Splash Simulation Validation Matr
           id: 'occ-test-head',
           name: 'Test Wall Head',
           groupId: plan.wallLeftGroupId,
-          specId: 'epson-eb-pu2010b',
-          lensId: 'elplm08',
+          specId: 'epson-eb-pu2010b-elplu04',
           throwRatio: 1.44,
           resX: 1920,
           resY: 1200,
           lumens: 10000,
           power: true,
+          beamPreview: false,
           stackCount: 1,
-          mountMode: 'ceiling',
+          mountMode: 'wall',
           position: { x: -2.2, y: 2.5, z: -2.0 },
           yawDeg: 180,
           pitchDeg: 0,
@@ -235,10 +236,11 @@ describe('Tahap 3 — Multi-Category Non-Magic-Splash Simulation Validation Matr
           hShiftPct: 0,
           brightnessFactorPct: 100,
           cornerPin: {
-            tl: { u: 0, v: 0 },
-            tr: { u: 1, v: 0 },
-            br: { u: 1, v: 1 },
-            bl: { u: 0, v: 1 },
+            enabled: false,
+            nw: { u: 0, v: 0 },
+            ne: { u: 1, v: 0 },
+            se: { u: 1, v: 1 },
+            sw: { u: 0, v: 1 },
           },
           masks: [],
         },

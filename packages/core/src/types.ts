@@ -409,6 +409,12 @@ export interface StageFixture {
   /** DMX start address + universe for real show-control planning (1..512 per universe). */
   dmxAddress?: number;
   dmxUniverse?: number;
+  /** Optional A04 DeviceSpec catalog ID, DMX mode, optical field angle, datasheet lumens (null = Unknown), and IP flag. */
+  specId?: string;
+  dmxModeName?: string;
+  fieldAngleDeg?: number;
+  lumens?: number | null;
+  ipRequired?: boolean;
   /** Audio fixtures: nominal SPL at 1 m (dB) and horizontal coverage angle. */
   splDbAt1m?: number;
   coverageAngleDeg?: number;
@@ -506,4 +512,114 @@ export interface VeldLuxProject {
   groups: ScreenGroup[];
   projectors: ProjectorHead[];
   fixtures: StageFixture[];
+  /** A04: Optional LED Wall groups referenced by ScreenGroups or standalone stage walls. */
+  ledWalls?: LedWallGroup[];
+  /** F-09: Optional Stage Datum coordinate reference (internal geometry remains 1:1 Y-up m). */
+  stageDatum?: StageDatum;
+}
+
+export type FieldProvenance = 'datasheet' | 'user-provided' | 'derived';
+
+export interface ProvenancedValue<T> {
+  value: T | null;
+  provenance: FieldProvenance;
+  sourceRef?: string;
+}
+
+export interface DmxModeSpec {
+  name: string;
+  channelCount: number;
+  footprint?: string[];
+}
+
+export interface LightingSpec {
+  id: string;
+  brand: string;
+  model: string;
+  category: FixtureKind;
+  datasheetUrl: string;
+  lumens: ProvenancedValue<number>;
+  powerWattsMax: ProvenancedValue<number>;
+  beamAngleDeg: ProvenancedValue<number>;
+  fieldAngleDeg: ProvenancedValue<number>;
+  colorSystem: 'fixed' | 'cto' | 'rgb' | 'rgbw' | 'cmy';
+  panRangeDeg: [number, number] | null;
+  tiltRangeDeg: [number, number] | null;
+  dmxModes: DmxModeSpec[] | null;
+  ipRequired: boolean;
+}
+
+export interface LedWallSpec {
+  id: string;
+  brand: string;
+  model: string;
+  datasheetUrl: string;
+  cabinetSizeMm: { w: number; h: number };
+  nativeRes: { w: number; h: number };
+  pixelPitchMm: ProvenancedValue<number>;
+  weightKgPerCabinet: ProvenancedValue<number>;
+  powerWPerCabinetMax: ProvenancedValue<number>;
+  brightnessNitMax: ProvenancedValue<number>;
+  processorModel: string;
+  processorBandwidthMbps: ProvenancedValue<number>;
+}
+
+export interface LedWallGroup {
+  id: string;
+  name: string;
+  specId: string;
+  cols: number;
+  rows: number;
+  origin: Vec3;
+  rotationDeg: number;
+  processorCount: number;
+  power?: boolean;
+  mapping?: {
+    sourceGroupId: string;
+    u0: number;
+    v0: number;
+    u1: number;
+    v1: number;
+  };
+}
+
+export interface AtmosphereDeviceSpec {
+  id: string;
+  brand: string;
+  model: string;
+  datasheetUrl: string;
+  fluidType: 'water-based' | 'oil' | 'haze-fluid' | null;
+  outputM3Min: ProvenancedValue<number>;
+  warmupTimeMin: ProvenancedValue<number>;
+  powerWattsMax: ProvenancedValue<number>;
+  coverageRadiusM: number;
+  fogDensityModelHint: number | null;
+}
+
+export interface StageDatum {
+  originM: Vec3;
+  label: string;
+  displayUnit: 'm' | 'cm' | 'mm';
+}
+
+export interface LightingFixtureSimResult {
+  fixtureId: string;
+  fixtureName: string;
+  kind: FixtureKind;
+  modelKind: 'analytical-cone-estimate' | 'planning-only';
+  powerOn: boolean;
+  distanceM: number;
+  aimElevationDeg: number;
+  beamDiameterM: number | null;
+  fieldDiameterM: number | null;
+  /** Inverse-square center illuminance (lux); null when datasheet lumens are Unknown — never fake 0. */
+  centerIlluminanceLux: number | null;
+  occludedBySoffit: boolean;
+  note?: string;
+}
+
+export interface StageLightingSimReport {
+  results: LightingFixtureSimResult[];
+  provenance: 'estimated:simulation';
+  limitations: string[];
 }
