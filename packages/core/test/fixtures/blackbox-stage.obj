@@ -1,0 +1,45 @@
+# VeldLux Synthetic Venue 3: Blackbox / Auditorium Stage (Y-up meters)
+# Footprint: X in [-8, 8] (16 m), Z in [-7, 7] (14 m), Y in [0, 7] (7 m trim height)
+# Includes Auditorium floor, elevated 0.9 m StageDeck (Z in [-7, -2]), Cyc Wall, side wings, and FOH Truss
+
+o InteriorFloor
+v -8 0 -7
+v 8 0 -7
+v 8 0 7
+v -8 0 7
+f 1 2 3 4
+
+o StageDeck
+v -7 0.9 -6.8
+v 7 0.9 -6.8
+v 7 0.9 -2
+v -7 0.9 -2
+f 5 6 7 8
+
+o Wall_Cyc
+v -7 0.9 -6.8
+v 7 0.9 -6.8
+v 7 6.5 -6.8
+v -7 6.5 -6.8
+f 9 10 11 12
+
+o Wall_West
+v -8 0 -7
+v -8 0 7
+v -8 7 7
+v -8 7 -7
+f 13 14 15 16
+
+o Wall_East
+v 8 0 -7
+v 8 0 7
+v 8 7 7
+v 8 7 -7
+f 17 18 19 20
+
+o Truss_FOH
+v -6.5 6.0 2.0
+v 6.5 6.0 2.0
+v 6.5 6.4 2.0
+v -6.5 6.4 2.0
+f 21 22 23 24
