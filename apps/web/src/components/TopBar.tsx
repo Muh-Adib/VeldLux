@@ -27,6 +27,7 @@ import type {
   QcAuditReport,
   VeldLuxProject,
 } from '@veldlux/core';
+import { getBuildInfo } from '../lib/buildInfo';
 
 interface TopBarProps {
   project: VeldLuxProject;
@@ -114,11 +115,12 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   const jsonFileRef = useRef<HTMLInputElement>(null);
   const meshFileRef = useRef<HTMLInputElement>(null);
+  const buildInfo = getBuildInfo();
 
   return (
-    <header className="flex h-11 shrink-0 items-center justify-between gap-1.5 overflow-x-auto border-b border-slate-800 bg-[#0f141e] px-2.5 text-[11px]">
+    <header className="flex h-11 shrink-0 items-center justify-between gap-1 overflow-x-auto border-b border-slate-800 bg-[#0f141e] px-2 text-[11px]">
       {/* Brand, Preset Switcher & Undo/Redo */}
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1">
         <div className="flex items-center gap-1">
           <div className="flex h-6 w-6 items-center justify-center rounded bg-cyan-500/15 text-cyan-400 ring-1 ring-cyan-500/40">
             <Layers className="h-3.5 w-3.5" />
@@ -126,6 +128,13 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="text-xs font-semibold tracking-tight text-white">VeldLux</span>
           <span className="rounded bg-cyan-500/15 px-1 py-0.5 text-[9px] font-medium text-cyan-300">
             2.0
+          </span>
+          <span
+            data-testid="build-revision-badge"
+            title={`Build ${buildInfo.sha} (${buildInfo.builtAt})`}
+            className="rounded border border-slate-700/80 bg-slate-900/90 px-1 py-0.5 font-mono text-[9px] text-slate-400"
+          >
+            {buildInfo.sha}
           </span>
         </div>
 

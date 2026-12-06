@@ -16,6 +16,9 @@ COPY packages/core packages/core
 COPY packages/mcp-server packages/mcp-server
 COPY apps/web apps/web
 
+ARG SOURCE_COMMIT=unknown
+ENV SOURCE_COMMIT=${SOURCE_COMMIT}
+
 RUN bun run --filter @veldlux/core build && bun run --filter @veldlux/web build
 
 # Final nginx runtime stage on port 8080 (unauthenticated staging preview)
