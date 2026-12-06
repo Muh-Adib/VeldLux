@@ -1,22 +1,214 @@
 {
-  "schema": "veldlux-board-sync-snapshot/1",
-  "generated_at": "2026-12-06T19:06:00Z",
-  "source": "docs/automation/STATE.json + durable board-sync queue (~/.veldlux-automation/BOARD-SYNC.json)",
-  "queue_entries_unsynced": [
+  "schema": "veldlux-board-sync/2",
+  "entries": [
+    {
+      "card_id": "cmx5xdluf002tp701ye76uo5t",
+      "candidate_sha": "3a5a5b8",
+      "evidence_path": "docs/automation/evidence/r1.md",
+      "checklist_result": "slice1 done",
+      "proposed_status": "On Progress",
+      "supersedes": null,
+      "queued_at": "2026-12-02T13:17:10.716769Z",
+      "synced": true,
+      "superseded": true
+    },
+    {
+      "card_id": "cmx5xdluf002tp701ye76uo5t",
+      "candidate_sha": "3a5a5b8",
+      "evidence_path": "docs/automation/evidence/r2.md",
+      "checklist_result": "review pass",
+      "proposed_status": "Review & QA",
+      "supersedes": "On Progress",
+      "queued_at": "2026-12-02T13:17:10.910401Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx61s2ll007pp701rhw23pe8",
+      "candidate_sha": "cf6bdab",
+      "evidence_path": "docs/automation/evidence/batch3-f05-slice1-2026-12-03.md",
+      "checklist_result": "F-05 slice 1: workspaceMode core state + UI wiring implemented, 87 tests pass",
+      "proposed_status": "REVIEW",
+      "enqueued_at": "2026-12-03T18:10:00Z"
+    },
+    {
+      "card_id": "cmx61s2ll007pp701rhw23pe8",
+      "candidate_sha": "4975d94",
+      "evidence_path": "docs/automation/evidence/f05-revert-ack-2026-12-04.md",
+      "checklist_result": "F-05 manual revert by owner acknowledged on integration branch; slices rolled back; full gate green; no further F-05 work without re-approval",
+      "proposed_status": "BLOCKED",
+      "supersedes": null,
+      "queued_at": "2026-12-03T23:06:27.328548Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx61s4fl007vp701rwhlhyit",
+      "candidate_sha": "352d460",
+      "evidence_path": "docs/automation/evidence/f08-photometry-provenance-2026-12-04.md",
+      "checklist_result": "pass",
+      "proposed_status": "Review & QA",
+      "supersedes": null,
+      "queued_at": "2026-12-04T02:09:21.197918Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx61s4fl007vp701rwhlhyit",
+      "candidate_sha": "0d89028",
+      "evidence_path": "docs/automation/evidence/f08-qc-rider-provenance-2026-12-04.md",
+      "checklist_result": "pass",
+      "proposed_status": "Review & QA",
+      "supersedes": null,
+      "queued_at": "2026-12-04T04:09:21.824515Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx61s4fl007vp701rwhlhyit",
+      "candidate_sha": "e0c163b",
+      "evidence_path": "docs/automation/evidence/batch-boundary-gate-2026-12-04.md",
+      "checklist_result": "pass",
+      "proposed_status": "Review & QA",
+      "supersedes": null,
+      "queued_at": "2026-12-04T07:04:50.576606Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx61s4fl007vp701rwhlhyit",
+      "candidate_sha": "5a6c712",
+      "evidence_path": "docs/automation/evidence/f08-lens13pt-provenance-2026-12-04.md",
+      "checklist_result": "pass",
+      "proposed_status": "Review & QA",
+      "supersedes": null,
+      "queued_at": "2026-12-04T12:09:17.871491Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx61s7km0087p701tfl3so0s",
+      "candidate_sha": "820df6c",
+      "evidence_path": "docs/automation/evidence/f07-locked-axes-2026-12-05.md",
+      "checklist_result": "pass",
+      "proposed_status": "In Progress",
+      "supersedes": null,
+      "queued_at": "2026-12-04T15:08:29.299744Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx61s7km0087p701tfl3so0s",
+      "candidate_sha": "0eed1cd",
+      "evidence_path": "docs/automation/evidence/f07-axis-locks-ui-2026-12-04.md",
+      "checklist_result": "pass",
+      "proposed_status": "InProgress",
+      "supersedes": null,
+      "queued_at": "2026-12-04T18:10:45.455335Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx5xdtzd0035p701g2d21zb8",
+      "candidate_sha": "b40d226",
+      "evidence_path": "docs/automation/evidence/a03-hard-delete-gates-2026-12-05.md",
+      "checklist_result": "A03 slice 1: fail-closed hard-delete gate policy + tests (88 pass, typecheck 0); no deletion executed",
+      "proposed_status": "In Progress",
+      "supersedes": null,
+      "queued_at": "2026-12-05T01:05:51.258763Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx5xdtzd0035p701g2d21zb8",
+      "candidate_sha": "da7d6af",
+      "evidence_path": "docs/automation/evidence/a03-dryrun-staged-confirmation-2026-12-05.md",
+      "checklist_result": "A03 slice 3: dry-run report + staged confirmation + fresh reference checks, fail-closed; gates disabled; 112 pass, typecheck 0",
+      "proposed_status": "REVIEW",
+      "supersedes": null,
+      "queued_at": "2026-12-05T03:05:50.162168Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx5xdtzd0035p701g2d21zb8",
+      "candidate_sha": "0aebd1b",
+      "evidence_path": "docs/automation/evidence/a03-staged-ui-wiring-2026-12-05.md",
+      "checklist_result": "A03 slice 5: staged confirmation dry-run preview wired into ProjectsModal Sampah view; two-step UI, preview-only, deletionExecutable always false, gates disabled; 124 tests pass, typecheck 0",
+      "proposed_status": "REVIEW",
+      "supersedes": null,
+      "queued_at": "2026-12-05T11:08:56.070943Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx5xe0vw003hp7016ij1le6w",
+      "candidate_sha": "4d5e264",
+      "evidence_path": "docs/automation/evidence/a04-equipment-inventory-2026-12-05.md",
+      "checklist_result": "A04 slice 1: equipment inventory data contract (pure core, provenance labels, no invented data); 132 tests pass, typecheck 0",
+      "proposed_status": "REVIEW",
+      "supersedes": null,
+      "queued_at": "2026-12-05T12:10:50.004193Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx61s7km0087p701tfl3so0s",
+      "candidate_sha": "c0716ed",
+      "evidence_path": "docs/automation/evidence/a04-equipment-inventory-ui-2026-12-05.md",
+      "checklist_result": "slice2-ui-inventory-surface-complete",
+      "proposed_status": "comment",
+      "supersedes": null,
+      "queued_at": "2026-12-05T13:09:27.105396Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx5xdluf002tp701ye76uo5t",
+      "candidate_sha": "4bc7d12",
+      "evidence_path": "docs/automation/evidence/a04-bom-xlsx-export-2026-12-05.md",
+      "checklist_result": "A04 slice 5: dependency-free BOM XLSX export (STORE zip + SpreadsheetML) in pure core, 154 tests pass, deterministic bytes, provenance/disclaimer embedded",
+      "proposed_status": "REVIEW",
+      "supersedes": null,
+      "queued_at": "2026-12-05T19:06:57.224754Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx5xdluf002tp701ye76uo5t",
+      "candidate_sha": "9a124cc",
+      "evidence_path": "docs/automation/evidence/a04-handoff-zip-2026-12-05.md",
+      "checklist_result": "A04 slice 6: offline ZIP handoff package (MANIFEST+project.json+BOM.csv+BOM.xlsx) pure core, 74 tests pass",
+      "proposed_status": "REVIEW",
+      "supersedes": null,
+      "queued_at": "2026-12-05T20:05:56.009285Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx61s9e4008dp70178q9m13z",
+      "candidate_sha": "cf7762c",
+      "evidence_path": "docs/automation/evidence/a04-rider-plan-docs-2026-12-05.md",
+      "checklist_result": "A04 slice 7: A4 rider text + A3 scaled plan SVG in pure core, deterministic, 163 tests pass",
+      "proposed_status": "REVIEW",
+      "supersedes": null,
+      "queued_at": "2026-12-05T23:07:00.770819Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx5xdluf002tp701ye76uo5t",
+      "candidate_sha": "3072c99",
+      "evidence_path": "docs/automation/evidence/a04-handoff-zip-slice8-2026-12-06.md",
+      "checklist_result": "A04 slice 8: RIDER.txt + PLAN-A3.svg bundled into deterministic offline handoff ZIP (fixed order, manifest updated, qc null N/A path); narrow gate typecheck 0 / 167 tests pass (+4 new)",
+      "proposed_status": "REVIEW",
+      "supersedes": null,
+      "queued_at": "2026-12-06T04:06:49.030872Z",
+      "synced": false
+    },
     {
       "card_id": "cmx5xdluf002tp701ye76uo5t",
       "candidate_sha": "2ca39af",
       "evidence_path": "docs/automation/evidence/f04-studio-refinement-integration-2026-12-06.md",
-      "checklist_result": "F-04 studio-refinement candidate (content of 8431709) integrated to automation/veldlux-mvp as merge e78bd03; full gate exit 0 on e78bd03: typecheck 0 errors, unit tests 234 pass/0 fail (34 files), build ok; E2E Scenarios A-H 22 pass/0 fail previously verified on 8431709; A01 suspended, A03 hard-delete off, main untouched",
-      "proposed_status": "REVIEW"
+      "checklist_result": "F-04 studio-refinement candidate (8431709 content) integrated to automation/veldlux-mvp as e78bd03; full gate exit 0: typecheck 0 errors, 234 unit tests pass/0 fail (34 files), build ok; E2E Scenarios A-H 22 pass verified earlier on 8431709; A01 suspended, A03 off, main untouched",
+      "proposed_status": "REVIEW",
+      "supersedes": null,
+      "queued_at": "2026-12-06T15:05:08.091515Z",
+      "synced": false
     },
     {
       "card_id": "cmx5xdluf002tp701ye76uo5t",
       "candidate_sha": "9ab7d6f",
       "evidence_path": "docs/automation/evidence/reconcile-run-2026-12-06-glm.md",
       "checklist_result": "reconcile-only run on head fb673c7: no dependency-ready Batch 2-5 slice; F-04 studio-refinement candidate e78bd03 awaits independent review + owner merge of Draft PR #2; sanity gates green (typecheck 0, 234 tests pass)",
-      "proposed_status": "REVIEW"
+      "proposed_status": "REVIEW",
+      "supersedes": null,
+      "queued_at": "2026-12-06T19:08:03.313312Z",
+      "synced": false
     }
-  ],
-  "notes": "Sanitized snapshot; no secrets, no real client data. Board MCP not called directly per automation contract; updates flow via durable board-sync queue."
+  ]
 }
