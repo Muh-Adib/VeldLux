@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
-  X,
+  ArrowDown,
+  ArrowUp,
   Box,
   ChevronDown,
   ChevronRight,
@@ -13,10 +14,13 @@ import {
   Plus,
   Projector,
   Search,
+  Unlink,
+  Upload,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
-import type { FixtureKind, LayerRole, ScreenGroup, StageFixture, VeldLuxProject } from '@veldlux/core';
+import type { FixtureKind, LayerRole, ScreenGroup, VeldLuxProject } from '@veldlux/core';
 
 interface LayersPanelProps {
   project: VeldLuxProject;
@@ -28,9 +32,22 @@ interface LayersPanelProps {
   onUpdateGroup: (grp: ScreenGroup) => void;
   onCreateEmptyGroup: (name: string) => void;
   onDeleteGroup: (groupId: string) => void;
-  onCreateGroupFromSelection: (name: string, ids: string[]) => void;
+  onCreateGroupFromSelection: (
+    name: string,
+    ids: string[],
+    orientation?: ScreenGroup['orientation'],
+    color?: string,
+  ) => void;
   onAddQuickFixture: (kind: FixtureKind) => void;
+  onOpenAddProjector?: () => void;
+  onImport3DFile?: (file: File) => void;
+  onUngroupProjectors?: (projectorIds: string[]) => void;
+  onRemoveGroupMembers?: (groupId: string, projectorIds: string[]) => void;
+  onReorderGroupMembers?: (groupId: string, orderedProjectorIds: string[]) => void;
+  widthPx?: number;
 }
+
+const GROUP_COLORS = ['#22d3ee', '#a78bfa', '#34d399', '#fbbf24', '#fb7185'];
 
 export const LayersPanel: React.FC<LayersPanelProps> = ({
   project,
@@ -44,28 +61,47 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
   onDeleteGroup,
   onCreateGroupFromSelection,
   onAddQuickFixture,
+  onOpenAddProjector,
+  onImport3DFile,
+  onUngroupProjectors,
+  onRemoveGroupMembers,
+  onReorderGroupMembers,
+  widthPx,
 }) => {
   const [query, setQuery] = useState('');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [multiIds, setMultiIds] = useState<string[]>([]);
+  const [groupPopoverOpen, setGroupPopoverOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [newGroupOrientation, setNewGroupOrientation] =
+    useState<ScreenGroup['orientation']>('custom');
+  const [newGroupColor, setNewGroupColor] = useState('#22d3ee');
 
+  const isSimulate = project.workspaceMode === 'simulate';
   const q = query.trim().toLowerCase();
   const toggle = (key: string) => setCollapsed((c) => ({ ...c, [key]: !c[key] }));
+  const groupIdsSet = new Set(project.groups.map((g) => g.id));
+  const independentProjectors = project.projectors.filter(
+    (p) => (!p.groupId || !groupIdsSet.has(p.groupId)) && (!q || p.name.toLowerCase().includes(q)),
+  );
+
+  const toggleMulti = (id: string) => {
+    setMultiIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
 
   const handleProjectorClick = (e: React.MouseEvent, id: string) => {
     onSelect(id);
     if (e.shiftKey || e.metaKey || e.ctrlKey) {
-      setMultiIds((prev) =>
-        prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-      );
-    } else {
-      setMultiIds([]);
+      toggleMulti(id);
     }
   };
 
   return (
     <aside
       aria-label="Scene layers"
+      style={widthPx ? { width: `${widthPx}px` } : undefined}
       className="flex h-full w-64 shrink-0 flex-col border-r border-slate-800 bg-[#0d121b] text-xs"
     >
       <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2.5">
@@ -76,6 +112,44 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
       </div>
 
       <div className="border-b border-slate-800 p-2 space-y-1.5">
+        <div className="flex gap-1.5">
+          {onOpenAddProjector && (
+            <button
+              type="button"
+              disabled={isSimulate}
+              data-testid="layers-add-projector-btn"
+              onClick={onOpenAddProjector}
+              className="flex flex-1 items-center justify-center gap-1 rounded bg-cyan-600 py-1.5 font-semibold text-white hover:bg-cyan-500 disabled:opacity-40"
+              title="Add Independent Projector (no group required)"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Projector
+            </button>
+          )}
+          {onImport3DFile && (
+            <label
+              className={`flex cursor-pointer items-center justify-center gap-1 rounded border border-slate-700 bg-slate-800 px-2.5 py-1.5 font-medium text-slate-200 hover:border-cyan-500/40 hover:text-cyan-200 ${
+                isSimulate ? 'pointer-events-none opacity-40' : ''
+              }`}
+              title="Import 3D Venue (.fbx, .glb, .gltf, .obj, .dxf)"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>3D</span>
+              <input
+                type="file"
+                accept=".fbx,.glb,.gltf,.obj,.dxf,.dwg"
+                disabled={isSimulate}
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) onImport3DFile(f);
+                }}
+              />
+            </label>
+          )}
+        </div>
+
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
           <input
@@ -88,113 +162,161 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
           />
         </div>
 
-        <div className="flex gap-1.5">
-          <button
-            type="button"
-            onClick={() => onCreateEmptyGroup(`Screen Group ${project.groups.length + 1}`)}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded bg-slate-800 py-1 font-medium text-slate-200 hover:bg-slate-700"
-            title="Create an empty Screen Group — assign projectors to it afterwards"
-          >
-            <FolderPlus className="h-3.5 w-3.5" />
-            New Screen Group
-          </button>
-          {multiIds.length >= 2 && (
-            <button
-              type="button"
-              onClick={() => {
-                onCreateGroupFromSelection(`Group ${project.groups.length + 1}`, multiIds);
-                setMultiIds([]);
-              }}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded bg-cyan-600/25 py-1 font-medium text-cyan-200 ring-1 ring-cyan-500/40 hover:bg-cyan-600/35"
-            >
-              <FolderPlus className="h-3.5 w-3.5" />
-              Group {multiIds.length} Selected
-            </button>
-          )}
-        </div>
+        {multiIds.length >= 2 && (
+          <div className="space-y-1.5 rounded-md border border-purple-500/40 bg-purple-950/20 p-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-purple-200">
+                {multiIds.length} selected
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={isSimulate}
+                  data-testid="layers-group-selected-btn"
+                  onClick={() => {
+                    setNewGroupName(`Group ${project.groups.length + 1}`);
+                    setGroupPopoverOpen((o) => !o);
+                  }}
+                  className="inline-flex items-center gap-1 rounded bg-purple-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-purple-500 disabled:opacity-40"
+                >
+                  <FolderPlus className="h-3 w-3" />
+                  Group Selected
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMultiIds([]);
+                    setGroupPopoverOpen(false);
+                  }}
+                  className="rounded px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-white"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            {groupPopoverOpen && (
+              <div className="space-y-1.5 border-t border-purple-500/30 pt-1.5">
+                <input
+                  type="text"
+                  data-testid="layers-new-group-name"
+                  value={newGroupName}
+                  onChange={(e) => setNewGroupName(e.target.value)}
+                  placeholder="Group Name"
+                  className="w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 text-xs text-white"
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select
+                    aria-label="Group orientation"
+                    value={newGroupOrientation}
+                    onChange={(e) =>
+                      setNewGroupOrientation(e.target.value as ScreenGroup['orientation'])
+                    }
+                    className="rounded border border-slate-700 bg-[#090d14] px-1.5 py-1 text-[11px] text-slate-200"
+                  >
+                    <option value="custom">Custom Wall</option>
+                    <option value="wall-left">Wall Left</option>
+                    <option value="wall-right">Wall Right</option>
+                    <option value="floor">Floor</option>
+                  </select>
+                  <div className="flex items-center gap-1">
+                    {GROUP_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        aria-label={`Color ${c}`}
+                        onClick={() => setNewGroupColor(c)}
+                        className={`h-4 w-4 rounded-full ${
+                          newGroupColor === c ? 'ring-2 ring-white' : ''
+                        }`}
+                        style={{ backgroundColor: c }}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <p className="text-[10px] text-slate-400">
+                  Soft-edge blending starts <strong className="text-slate-200">OFF</strong> — toggle explicitly later.
+                </p>
+                <button
+                  type="button"
+                  data-testid="layers-confirm-group-btn"
+                  onClick={() => {
+                    onCreateGroupFromSelection(
+                      newGroupName.trim() || `Group ${project.groups.length + 1}`,
+                      multiIds,
+                      newGroupOrientation,
+                      newGroupColor,
+                    );
+                    setMultiIds([]);
+                    setGroupPopoverOpen(false);
+                  }}
+                  className="w-full rounded bg-cyan-600 py-1 text-[11px] font-semibold text-white hover:bg-cyan-500"
+                >
+                  Create Optional Group
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="flex-1 space-y-2 overflow-y-auto px-2 py-2">
-        {/* Screen Groups */}
-        {project.groups.map((grp) => {
-          const members = project.projectors.filter(
-            (p) => p.groupId === grp.id && (!q || p.name.toLowerCase().includes(q)),
-          );
-          const isCol = !!collapsed[grp.id];
-          return (
-            <div key={grp.id} className="rounded-md border border-slate-800/80 bg-[#0a0f18]">
-              <div className="flex items-center justify-between px-2 py-1.5">
-                <button
-                  type="button"
-                  onClick={() => toggle(grp.id)}
-                  className="flex min-w-0 flex-1 items-center gap-1.5 text-left font-semibold text-slate-200"
-                >
-                  {isCol ? (
-                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                  )}
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: grp.color }}
-                  />
-                  <span className="truncate">{grp.name}</span>
-                </button>
+        {/* Section 1: Independent Projectors (Default Primary Section) */}
+        <div
+          data-testid="layers-independent-section"
+          className="rounded-md border border-slate-800/80 bg-[#0a0f18]"
+        >
+          <div className="flex items-center justify-between px-2 py-1.5">
+            <button
+              type="button"
+              onClick={() => toggle('independent')}
+              className="flex items-center gap-1.5 text-left font-semibold text-cyan-200"
+            >
+              {collapsed.independent ? (
+                <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+              )}
+              <Projector className="h-3.5 w-3.5 text-cyan-400" />
+              <span>Independent Projectors</span>
+            </button>
+            <span className="font-mono text-[10px] text-slate-400">
+              {independentProjectors.length}
+            </span>
+          </div>
 
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => onUpdateGroup({ ...grp, solo: !grp.solo })}
-                    aria-label={`Solo ${grp.name}`}
-                    aria-pressed={grp.solo}
-                    title="Solo this Screen Group"
-                    className={`min-h-[24px] min-w-[24px] rounded px-1 font-mono text-[9px] font-bold ${
-                      grp.solo ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    S
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onUpdateGroup({ ...grp, muted: !grp.muted })}
-                    aria-label={`Mute ${grp.name}`}
-                    aria-pressed={grp.muted}
-                    title="Mute/Blackout this Screen Group"
-                    className={`min-h-[24px] min-w-[24px] rounded p-0.5 ${
-                      grp.muted ? 'bg-rose-500/25 text-rose-300' : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {grp.muted ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteGroup(grp.id)}
-                    aria-label={`Delete ${grp.name}`}
-                    title="Delete this Screen Group (projectors return to the first remaining group)"
-                    className="min-h-[24px] min-w-[24px] rounded text-slate-500 hover:bg-rose-500/15 hover:text-rose-400"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                  <span className="ml-0.5 font-mono text-[10px] text-slate-400">{members.length}</span>
+          {!collapsed.independent && (
+            <div className="border-t border-slate-800/60 py-1">
+              {independentProjectors.length === 0 ? (
+                <div className="px-3 py-1.5 text-[11px] text-slate-500">
+                  No standalone projectors. Click + Add Projector above.
                 </div>
-              </div>
-
-              {!isCol && (
-                <div className="border-t border-slate-800/60 py-1">
-                  {members.map((pj) => {
-                    const isMulti = multiIds.includes(pj.id);
-                    return (
+              ) : (
+                independentProjectors.map((pj) => {
+                  const isMulti = multiIds.includes(pj.id);
+                  return (
+                    <div
+                      key={pj.id}
+                      className={`flex items-center gap-1.5 px-2 py-1 transition ${
+                        selectedId === pj.id
+                          ? 'bg-cyan-500/20 text-cyan-200'
+                          : 'text-slate-300 hover:bg-slate-800/60'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${pj.name} for grouping`}
+                        data-testid={`independent-select-${pj.id}`}
+                        checked={isMulti}
+                        onChange={() => toggleMulti(pj.id)}
+                        className="h-3 w-3 shrink-0 accent-purple-400"
+                      />
                       <button
-                        key={pj.id}
                         type="button"
                         onClick={(e) => handleProjectorClick(e, pj.id)}
-                        className={`flex w-full items-center justify-between px-3 py-1 text-left transition ${
-                          selectedId === pj.id || isMulti
-                            ? 'bg-cyan-500/20 text-cyan-200'
-                            : 'text-slate-300 hover:bg-slate-800/60'
-                        }`}
+                        className="flex min-w-0 flex-1 items-center justify-between text-left"
                       >
-                        <span className="flex items-center gap-1.5 truncate">
+                        <span className="flex min-w-0 items-center gap-1.5 truncate">
                           <Projector
                             className={`h-3 w-3 shrink-0 ${
                               pj.power ? 'text-cyan-400' : 'text-slate-600'
@@ -202,17 +324,206 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                           />
                           <span className="truncate">{pj.name}</span>
                         </span>
-                        <span className="font-mono text-[10px] text-slate-400">
+                        <span className="ml-1 shrink-0 font-mono text-[10px] text-slate-400">
                           {pj.throwRatio.toFixed(2)}
                         </span>
                       </button>
-                    );
-                  })}
-                </div>
+                    </div>
+                  );
+                })
               )}
             </div>
-          );
-        })}
+          )}
+        </div>
+
+        {/* Section 2: Optional Projection Groups */}
+        <div
+          data-testid="layers-groups-section"
+          className="space-y-1.5 rounded-md border border-slate-800/80 bg-[#0a0f18] p-1.5"
+        >
+          <div className="flex items-center justify-between px-1 py-0.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Projection Groups ({project.groups.length})
+            </span>
+            <button
+              type="button"
+              disabled={isSimulate}
+              onClick={() => onCreateEmptyGroup(`Group ${project.groups.length + 1}`)}
+              title="Create optional empty Projection Group"
+              className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-700 disabled:opacity-40"
+            >
+              <FolderPlus className="h-2.5 w-2.5" />
+              New
+            </button>
+          </div>
+
+          {project.groups.length === 0 && (
+            <p className="px-1.5 pb-1 text-[10px] text-slate-500">
+              Optional — select 2+ independent projectors above to group for blending or shared playback.
+            </p>
+          )}
+
+          {project.groups.map((grp) => {
+            const members = project.projectors.filter(
+              (p) => p.groupId === grp.id && (!q || p.name.toLowerCase().includes(q)),
+            );
+            const allGroupMembers = project.projectors.filter((p) => p.groupId === grp.id);
+            const isCol = !!collapsed[grp.id];
+            return (
+              <div key={grp.id} className="rounded border border-slate-800/80 bg-[#090d14]">
+                <div className="flex items-center justify-between px-1.5 py-1">
+                  <button
+                    type="button"
+                    onClick={() => toggle(grp.id)}
+                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left font-semibold text-slate-200"
+                  >
+                    {isCol ? (
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    )}
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: grp.color }}
+                    />
+                    <span className="truncate">{grp.name}</span>
+                  </button>
+
+                  <div className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onUpdateGroup({ ...grp, solo: !grp.solo })}
+                      aria-label={`Solo ${grp.name}`}
+                      aria-pressed={grp.solo}
+                      title="Solo this Group"
+                      className={`min-h-[22px] min-w-[20px] rounded px-1 font-mono text-[9px] font-bold ${
+                        grp.solo ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      S
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateGroup({ ...grp, muted: !grp.muted })}
+                      aria-label={`Mute ${grp.name}`}
+                      aria-pressed={grp.muted}
+                      title="Mute/Blackout Group"
+                      className={`min-h-[22px] min-w-[20px] rounded p-0.5 ${
+                        grp.muted ? 'bg-rose-500/25 text-rose-300' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {grp.muted ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
+                    </button>
+                    {onUngroupProjectors && allGroupMembers.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={isSimulate}
+                        data-testid={`layers-ungroup-all-${grp.id}`}
+                        onClick={() => onUngroupProjectors(allGroupMembers.map((m) => m.id))}
+                        aria-label={`Ungroup all in ${grp.name}`}
+                        title="Ungroup members back to Independent (keep empty group or delete)"
+                        className="min-h-[22px] min-w-[20px] rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-cyan-200 disabled:opacity-40"
+                      >
+                        <Unlink className="h-3 w-3" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isSimulate}
+                      data-testid={`layers-delete-group-${grp.id}`}
+                      onClick={() => onDeleteGroup(grp.id)}
+                      aria-label={`Delete ${grp.name}`}
+                      title="Delete Group (returns all members cleanly to Independent)"
+                      className="min-h-[22px] min-w-[20px] rounded p-0.5 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400 disabled:opacity-40"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                    <span className="ml-0.5 font-mono text-[10px] text-slate-400">{members.length}</span>
+                  </div>
+                </div>
+
+                {!isCol && (
+                  <div className="border-t border-slate-800/60 py-1">
+                    {members.map((pj, idx) => (
+                      <div
+                        key={pj.id}
+                        className={`flex items-center justify-between gap-1 px-2 py-1 transition ${
+                          selectedId === pj.id
+                            ? 'bg-cyan-500/20 text-cyan-200'
+                            : 'text-slate-300 hover:bg-slate-800/60'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onSelect(pj.id)}
+                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                        >
+                          <Projector
+                            className={`h-3 w-3 shrink-0 ${
+                              pj.power ? 'text-cyan-400' : 'text-slate-600'
+                            }`}
+                          />
+                          <span className="truncate">{pj.name}</span>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          {onReorderGroupMembers && members.length > 1 && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isSimulate || idx === 0}
+                                aria-label={`Move ${pj.name} up`}
+                                onClick={() => {
+                                  const ids = allGroupMembers.map((m) => m.id);
+                                  const pos = ids.indexOf(pj.id);
+                                  if (pos > 0) {
+                                    [ids[pos - 1], ids[pos]] = [ids[pos]!, ids[pos - 1]!];
+                                    onReorderGroupMembers(grp.id, ids);
+                                  }
+                                }}
+                                className="rounded p-0.5 text-slate-400 hover:text-white disabled:opacity-30"
+                              >
+                                <ArrowUp className="h-2.5 w-2.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSimulate || idx === members.length - 1}
+                                aria-label={`Move ${pj.name} down`}
+                                onClick={() => {
+                                  const ids = allGroupMembers.map((m) => m.id);
+                                  const pos = ids.indexOf(pj.id);
+                                  if (pos >= 0 && pos < ids.length - 1) {
+                                    [ids[pos], ids[pos + 1]] = [ids[pos + 1]!, ids[pos]!];
+                                    onReorderGroupMembers(grp.id, ids);
+                                  }
+                                }}
+                                className="rounded p-0.5 text-slate-400 hover:text-white disabled:opacity-30"
+                              >
+                                <ArrowDown className="h-2.5 w-2.5" />
+                              </button>
+                            </>
+                          )}
+                          {onRemoveGroupMembers && (
+                            <button
+                              type="button"
+                              disabled={isSimulate}
+                              data-testid={`layers-ungroup-member-${pj.id}`}
+                              aria-label={`Ungroup ${pj.name}`}
+                              title="Return to Independent"
+                              onClick={() => onRemoveGroupMembers(grp.id, [pj.id])}
+                              className="rounded p-0.5 text-slate-400 hover:text-cyan-300 disabled:opacity-40"
+                            >
+                              <Unlink className="h-2.5 w-2.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
 
         {/* Stage Fixtures (LED PAR, LED Panel, Fountain, Fog) */}
         <div className="rounded-md border border-slate-800/80 bg-[#0a0f18]">

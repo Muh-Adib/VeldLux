@@ -18,6 +18,14 @@ import type {
   disposeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
+export interface LayerSourceMaterial {
+  baseColorHex: string;
+  roughness: number;
+  metalness: number;
+  opacity: number;
+  hasTexture: boolean;
+}
+
 export interface LayerMeshBuffer {
   layerId: string;
   name: string;
@@ -25,6 +33,9 @@ export interface LayerMeshBuffer {
   normals: Float32Array;
   uvs?: Float32Array;
   indices?: Uint32Array;
+  /** Runtime source material metadata + texture (stored in registry, never serialized in JSON). */
+  sourceMaterial?: LayerSourceMaterial;
+  sourceTexture?: THREE.Texture;
 }
 
 export interface VenueMeshRuntime {

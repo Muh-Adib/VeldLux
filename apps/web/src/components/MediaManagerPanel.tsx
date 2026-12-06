@@ -49,7 +49,9 @@ interface MediaManagerPanelProps {
   };
   localDraftKey: string;
   groups: Array<{ id: string; name: string; mediaUrl?: string; mediaName?: string }>;
+  projectors?: Array<{ id: string; name: string; groupId?: string }>;
   onAssign: (groupId: string, url: string, name: string, kind: 'video' | 'image') => void;
+  onAssignProjector?: (projectorId: string, url: string, name: string, kind: 'video' | 'image') => void;
   onResetGroupMedia?: (groupId: string) => void;
 }
 
@@ -67,7 +69,9 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
   getLatestProjectState,
   localDraftKey,
   groups,
+  projectors = [],
   onAssign,
+  onAssignProjector,
   onResetGroupMedia,
 }) => {
   const [tab, setTab] = useState<'active' | 'trash'>('active');
@@ -556,28 +560,64 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
           </ul>
 
           {assigning && tab === 'active' && (
-            <div className="mt-3 rounded-lg border border-cyan-500/30 bg-cyan-950/20 p-3">
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-cyan-300">
-                Assign ke Screen Group
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {groups.map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    disabled={deletingId !== null}
-                    className="rounded-md bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-cyan-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-                    onClick={() => {
-                      if (mutatingRef.current) return;
-                      const a = assets.find((x) => x.id === assigning);
-                      if (a && a.kind !== 'model') onAssign(g.id, toMediaLibraryRef(a.id), a.name, a.kind);
-                      setAssigning(null);
-                    }}
-                  >
-                    {g.name}
-                  </button>
-                ))}
-              </div>
+            <div className="mt-3 rounded-lg border border-cyan-500/30 bg-cyan-950/20 p-3 space-y-2">
+              {(!onAssignProjector || projectors.length === 0) && groups.length === 0 && (
+                <p className="text-[11px] text-amber-200">
+                  Belum ada proyektor atau grup target — tambahkan proyektor terlebih dahulu.
+                </p>
+              )}
+              {onAssignProjector && projectors.length > 0 && (
+                <div>
+                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-cyan-300">
+                    Assign ke Proyektor Independen
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {projectors.map((pj) => (
+                      <button
+                        key={pj.id}
+                        type="button"
+                        disabled={deletingId !== null}
+                        className="rounded-md bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-cyan-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                        onClick={() => {
+                          if (mutatingRef.current) return;
+                          const a = assets.find((x) => x.id === assigning);
+                          if (a && a.kind !== 'model') {
+                            onAssignProjector(pj.id, toMediaLibraryRef(a.id), a.name, a.kind);
+                          }
+                          setAssigning(null);
+                        }}
+                      >
+                        {pj.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {groups.length > 0 && (
+                <div>
+                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-purple-300">
+                    Assign ke Screen Group (Opsional)
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {groups.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        disabled={deletingId !== null}
+                        className="rounded-md bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-purple-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                        onClick={() => {
+                          if (mutatingRef.current) return;
+                          const a = assets.find((x) => x.id === assigning);
+                          if (a && a.kind !== 'model') onAssign(g.id, toMediaLibraryRef(a.id), a.name, a.kind);
+                          setAssigning(null);
+                        }}
+                      >
+                        {g.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -34,6 +34,7 @@ test('exports coherent A4 TXT, A3 SVG, Handoff ZIP, and reopens .flx.json snapsh
   await pageA.waitForSelector('canvas', { timeout: 20000 });
   await closeAnyModal(pageA);
 
+  await pageA.getByTestId('topbar-export-menu-btn').click();
   const [riderDl] = await Promise.all([
     pageA.waitForEvent('download'),
     pageA.getByTestId('topbar-export-rider-txt').click(),
@@ -44,6 +45,7 @@ test('exports coherent A4 TXT, A3 SVG, Handoff ZIP, and reopens .flx.json snapsh
   expect(riderText).toContain('## Stage Datum & Units');
   expect(riderText).toContain('## Equipment P0 Summary');
 
+  await pageA.getByTestId('topbar-export-menu-btn').click();
   const [planDl] = await Promise.all([
     pageA.waitForEvent('download'),
     pageA.getByTestId('topbar-export-plan-svg').click(),
@@ -55,6 +57,7 @@ test('exports coherent A4 TXT, A3 SVG, Handoff ZIP, and reopens .flx.json snapsh
   expect(planSvg).toContain('SIDE SECTION');
   expect(planSvg).toContain('LEGEND');
 
+  await pageA.getByTestId('topbar-export-menu-btn').click();
   const [zipDl] = await Promise.all([
     pageA.waitForEvent('download'),
     pageA.getByTestId('topbar-export-handoff-zip').click(),
@@ -66,9 +69,10 @@ test('exports coherent A4 TXT, A3 SVG, Handoff ZIP, and reopens .flx.json snapsh
   expect(zipBytes[1]).toBe(0x4b); // 'K'
 
   // Export .FLX and re-import via Open filechooser (offline reopen round-trip)
+  await pageA.getByTestId('topbar-export-menu-btn').click();
   const [flxDl] = await Promise.all([
     pageA.waitForEvent('download'),
-    pageA.getByRole('button', { name: '.FLX', exact: true }).click(),
+    pageA.getByRole('menuitem', { name: /FieldLux Snapshot/i }).click(),
   ]);
   const flxPath = await flxDl.path();
   expect(flxPath).toBeTruthy();

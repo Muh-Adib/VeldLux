@@ -24,9 +24,10 @@ const same = (a: Snap, b: Snap) =>
 const ProjectionGizmo: React.FC<{
   project: VeldLuxProject;
   selectedId: string | null;
+  gridSnapM?: number;
   onUpdateProjector: (head: Partial<ProjectorHead> & { id: string }) => void;
   onUpdateFixture: (fixture: Partial<StageFixture> & { id: string }) => void;
-}> = ({ project, selectedId, onUpdateProjector, onUpdateFixture }) => {
+}> = ({ project, selectedId, gridSnapM = 0.1, onUpdateProjector, onUpdateFixture }) => {
   const before = useRef<Snap | null>(null);
   const projRef = useRef<THREE.Object3D>(null!);
   const fixRef = useRef<THREE.Object3D>(null!);
@@ -48,9 +49,9 @@ const ProjectionGizmo: React.FC<{
         object={projRef}
         mode="translate"
         size={1.4}
-        translationSnap={0.1}
+        translationSnap={gridSnapM > 0 ? gridSnapM : null}
         showY={projector.mountMode !== 'nadir'}
-        showZ={false}
+        showZ={true}
         onMouseDown={() => {
           before.current = { p: [projector.position.x, projector.position.y, projector.position.z] };
         }}
@@ -81,7 +82,7 @@ const ProjectionGizmo: React.FC<{
         object={fixRef}
         mode="translate"
         size={1.4}
-        translationSnap={0.1}
+        translationSnap={gridSnapM > 0 ? gridSnapM : null}
         onMouseDown={() => {
           before.current = { p: [fixture.position.x, fixture.position.y, fixture.position.z] };
         }}

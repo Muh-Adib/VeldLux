@@ -3,9 +3,11 @@ import {
   createMagicSplashPreset,
   createProjectFromPreset,
   extractHandoffProjectSnapshot,
+  extrudeVenueFromFloorPlan,
   getVenueMeshBuffers,
   importFlxJson,
   loadVenueFrom3DAsset,
+  parseDxfToFloorPlan,
   ProjectStore,
   registerVenueMeshBuffers,
   toMediaLibraryRef,
@@ -19,6 +21,7 @@ import {
   type Vec3,
   type VeldLuxProject,
   type Venue,
+  type ViewportVisualMode,
 } from '@veldlux/core';
 import { InspectorPanel } from './components/InspectorPanel';
 import { LayersPanel } from './components/LayersPanel';
@@ -41,6 +44,7 @@ import {
   saveLocalProfiles,
   saveLocalSettings,
   switchLocalProfile,
+  type LayoutPrefs,
   type LocalAccountProfile,
   type VeldLuxSettings,
 } from './lib/localSettings';
@@ -55,7 +59,8 @@ import {
   rehydrateProjectAssets,
   type MissingProjectAsset,
 } from './lib/projectRehydration';
-import { Viewport3D, type MeasurePoints } from './components/Viewport3D';
+import { Viewport3D, type Import3DBannerState, type MeasurePoints } from './components/Viewport3D';
+import { AddProjectorPopover } from './components/AddProjectorPopover';
 import { connectLiveSync, type LiveSyncClient } from './lib/liveSync';
 import {
   downloadBinary,
@@ -76,8 +81,9 @@ export const App: React.FC = () => {
 
   const storeRef = useRef<ProjectStore | null>(null);
   if (!storeRef.current) {
-    const initial = createProjectFromPreset('blank-studio');
+    const initial = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
     initial.displayUnit = settings.displayUnit;
+    initial.workspaceMode = settings.workspaceDefault;
     initial.ambientLux = settings.projectDefaults.ambientLux;
     initial.venue = {
       ...initial.venue,
@@ -94,6 +100,12 @@ export const App: React.FC = () => {
   const [showBeams, setShowBeams] = useState(() => settings.viewportPrefs.showBeams);
   const [showTrusses, setShowTrusses] = useState(() => settings.viewportPrefs.showTrusses);
   const [showSoffits, setShowSoffits] = useState(() => settings.viewportPrefs.showSoffits);
+  const [visualMode, setVisualMode] = useState<ViewportVisualMode>(() => settings.viewportPrefs.visualMode);
+  const [viewportBrightness, setViewportBrightness] = useState<number>(() => settings.viewportPrefs.viewportBrightness);
+  const [fitCameraTick, setFitCameraTick] = useState(0);
+  const [addProjectorOpen, setAddProjectorOpen] = useState(false);
+  const [importBanner, setImportBanner] = useState<Import3DBannerState | null>(null);
+  const lastImportRef = useRef<{ bytes: ArrayBuffer; fileName: string; modelUrl?: string } | null>(null);
   const [measureMode, setMeasureMode] = useState(false);
   const [measurePts, setMeasurePts] = useState<MeasurePoints>({ p1: null, p2: null });
   const [heatmapOpen, setHeatmapOpen] = useState(false);
@@ -111,10 +123,57 @@ export const App: React.FC = () => {
   const [missingAssets, setMissingAssets] = useState<MissingProjectAsset[]>([]);
   const savedRevisionRef = useRef<number>(store.getState().revision);
   const [dockExpanded, setDockExpanded] = useState(false);
+  const [layoutPrefs, setLayoutPrefs] = useState<LayoutPrefs>(() => settings.layoutPrefs);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [walkthroughProgress, setWalkthroughProgress] = useState(0.28);
   const syncRef = useRef<LiveSyncClient | null>(null);
   const realWahanaRef = useRef<{ venue: Venue; buffers: LayerMeshBuffer[] } | null>(null);
+
+  const updateLayoutPrefs = useCallback((patch: Partial<LayoutPrefs>) => {
+    setLayoutPrefs((prev) => {
+      const next: LayoutPrefs = {
+        ...prev,
+        ...patch,
+        leftWidthPx: Math.max(220, Math.min(440, Math.round(patch.leftWidthPx ?? prev.leftWidthPx))),
+        rightWidthPx: Math.max(260, Math.min(480, Math.round(patch.rightWidthPx ?? prev.rightWidthPx))),
+        dockHeightPx: Math.max(180, Math.min(460, Math.round(patch.dockHeightPx ?? prev.dockHeightPx))),
+      };
+      setSettings((s) => {
+        const updated: VeldLuxSettings = { ...s, layoutPrefs: next };
+        saveLocalSettings(updated);
+        return updated;
+      });
+      return next;
+    });
+  }, []);
+
+  const startPanelResize = useCallback(
+    (panel: 'left' | 'right' | 'dock', e: React.MouseEvent) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const initLeft = layoutPrefs.leftWidthPx;
+      const initRight = layoutPrefs.rightWidthPx;
+      const initDock = layoutPrefs.dockHeightPx;
+
+      const onMove = (ev: MouseEvent) => {
+        if (panel === 'left') {
+          updateLayoutPrefs({ leftWidthPx: initLeft + (ev.clientX - startX) });
+        } else if (panel === 'right') {
+          updateLayoutPrefs({ rightWidthPx: initRight - (ev.clientX - startX) });
+        } else {
+          updateLayoutPrefs({ dockHeightPx: initDock - (ev.clientY - startY) });
+        }
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [layoutPrefs.dockHeightPx, layoutPrefs.leftWidthPx, layoutPrefs.rightWidthPx, updateLayoutPrefs],
+  );
 
   const flashNotice = useCallback((msg: string) => {
     setStatusNotice(msg);
@@ -305,15 +364,51 @@ export const App: React.FC = () => {
       setShowTrusses(next.viewportPrefs.showTrusses);
       setShowSoffits(next.viewportPrefs.showSoffits);
       setShowBeams(next.viewportPrefs.showBeams);
-      if (store.getState().displayUnit !== next.displayUnit) {
+      setVisualMode(next.viewportPrefs.visualMode);
+      setViewportBrightness(next.viewportPrefs.viewportBrightness);
+      const curState = store.getState();
+      if (curState.displayUnit !== next.displayUnit) {
         dispatch({ type: 'SET_DISPLAY_UNIT', unit: next.displayUnit });
       }
-      dispatch({
-        type: 'SET_ENVIRONMENT',
-        patch: { humanReferenceVisible: next.viewportPrefs.humanReferenceVisible },
-      });
+      if (curState.humanReferenceVisible !== next.viewportPrefs.humanReferenceVisible) {
+        dispatch({
+          type: 'SET_ENVIRONMENT',
+          patch: { humanReferenceVisible: next.viewportPrefs.humanReferenceVisible },
+        });
+      }
     },
     [dispatch, store],
+  );
+
+  const handleVisualModeChange = useCallback(
+    (mode: ViewportVisualMode) => {
+      setVisualMode(mode);
+      setSettings((prev) => {
+        const next: VeldLuxSettings = {
+          ...prev,
+          viewportPrefs: { ...prev.viewportPrefs, visualMode: mode },
+        };
+        saveLocalSettings(next);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const handleViewportBrightnessChange = useCallback(
+    (val: number) => {
+      const clamped = Math.max(0.4, Math.min(1.8, Math.round(val * 100) / 100));
+      setViewportBrightness(clamped);
+      setSettings((prev) => {
+        const next: VeldLuxSettings = {
+          ...prev,
+          viewportPrefs: { ...prev.viewportPrefs, viewportBrightness: clamped },
+        };
+        saveLocalSettings(next);
+        return next;
+      });
+    },
+    [],
   );
 
   // Periodic Autosave when enabled in A05 Settings
@@ -409,6 +504,27 @@ export const App: React.FC = () => {
    * missing asset never silently replaces the venue the user just opened.
    */
   const handleImport3DModel = async (file: File, relinkVenueId?: string): Promise<boolean> => {
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+    if (ext === 'dwg') {
+      const msg =
+        'Binary .dwg requires conversion to .dxf (ASCII CAD) or .glb / .obj before browser import (e.g. LibreCAD / ODA Converter).';
+      setImportBanner({
+        status: 'warning',
+        fileName: file.name,
+        message: msg,
+        onDismiss: () => setImportBanner(null),
+      });
+      flashNotice(msg);
+      return false;
+    }
+
+    setImportBanner({
+      status: 'loading',
+      fileName: file.name,
+      message: `Parsing "${file.name}" into 1:1 Y-up meter venue…`,
+      onDismiss: () => setImportBanner(null),
+    });
+
     try {
       const buf = await file.arrayBuffer();
       let modelUrl: string | undefined;
@@ -418,7 +534,27 @@ export const App: React.FC = () => {
       } catch {
         // Fallback to RAM-only if media DB is unavailable
       }
-      const parsed = await loadVenueFrom3DAsset(buf, file.name, { modelUrl });
+
+      const buildParsedVenue = async (forceScale?: number): Promise<Venue> => {
+        if (ext === 'dxf') {
+          const text = new TextDecoder().decode(buf);
+          const spec = parseDxfToFloorPlan(text, {
+            unitScaleM: forceScale ?? 1,
+          });
+          return extrudeVenueFromFloorPlan(spec, {
+            venueId: `venue-dxf-${Date.now().toString(36)}`,
+            venueName: file.name.replace(/\.[^.]+$/, ''),
+          });
+        }
+        return loadVenueFrom3DAsset(buf, file.name, {
+          modelUrl,
+          ...(forceScale !== undefined ? { forceScale } : {}),
+        });
+      };
+
+      const parsed = await buildParsedVenue();
+      lastImportRef.current = { bytes: buf, fileName: file.name, modelUrl };
+
       if (relinkVenueId) {
         const cur = store.getState().venue;
         if (cur.id === relinkVenueId) {
@@ -431,21 +567,70 @@ export const App: React.FC = () => {
             modelUrl: modelUrl ?? cur.modelUrl,
           };
           dispatch({ type: 'SET_VENUE', venue: mergedVenue });
+          setImportBanner(null);
+          setFitCameraTick((n) => n + 1);
           flashNotice(
             `Venue "${cur.name}" berhasil direlink ke "${file.name}" — floorPlan, truss, dan pengaturan tetap dipertahankan`,
           );
           return true;
         }
+        setImportBanner(null);
         flashNotice(
           `Venue aktif berubah saat relink (LiveSync/edit). Model tersimpan di Media Library; buka proyek lagi lalu Relink ulang.`,
         );
         return false;
       }
+
       dispatch({ type: 'SET_VENUE', venue: parsed });
+      setFitCameraTick((n) => n + 1);
+      const sx = (parsed.bounds.max.x - parsed.bounds.min.x).toFixed(1);
+      const sy = (parsed.bounds.max.y - parsed.bounds.min.y).toFixed(1);
+      const sz = (parsed.bounds.max.z - parsed.bounds.min.z).toFixed(1);
+      const bannerMsg = `Loaded Y-up venue (${sx}×${sz}×${sy} m, scale ${parsed.scaleFactor}× ${parsed.sourceUnit}).`;
+      setImportBanner({
+        status: 'success',
+        fileName: file.name,
+        message: bannerMsg,
+        scaleFactor: parsed.scaleFactor,
+        sourceUnit: parsed.sourceUnit,
+        onAdjustScale: async (scaleFactor, sourceUnit) => {
+          try {
+            const reParsed = await buildParsedVenue(scaleFactor);
+            dispatch({
+              type: 'SET_VENUE',
+              venue: { ...reParsed, sourceUnit, scaleFactor },
+            });
+            setFitCameraTick((n) => n + 1);
+            const rx = (reParsed.bounds.max.x - reParsed.bounds.min.x).toFixed(1);
+            const ry = (reParsed.bounds.max.y - reParsed.bounds.min.y).toFixed(1);
+            const rz = (reParsed.bounds.max.z - reParsed.bounds.min.z).toFixed(1);
+            setImportBanner((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    scaleFactor,
+                    sourceUnit,
+                    message: `Re-scaled to ${sourceUnit} (${scaleFactor}×): ${rx}×${rz}×${ry} m.`,
+                  }
+                : null,
+            );
+          } catch (err) {
+            flashNotice(`Re-scale failed: ${String(err)}`);
+          }
+        },
+        onDismiss: () => setImportBanner(null),
+      });
       flashNotice(`Loaded 3D Venue "${file.name}" (scale ${parsed.scaleFactor}×)`);
       return true;
     } catch (err) {
-      flashNotice(`Failed to parse 3D model: ${String(err)}`);
+      const msg = `Failed to parse 3D model "${file.name}": ${err instanceof Error ? err.message : String(err)}`;
+      setImportBanner({
+        status: 'error',
+        fileName: file.name,
+        message: msg,
+        onDismiss: () => setImportBanner(null),
+      });
+      flashNotice(msg);
       return false;
     }
   };
@@ -555,6 +740,7 @@ export const App: React.FC = () => {
         onToggleHeatmap={() => setHeatmapOpen((h) => !h)}
         onOpenFloorPlanStudio={() => setFloorPlanModalOpen(true)}
         onOpenPlacementTool={() => setPlacementModalOpen(true)}
+        onOpenAddProjector={() => setAddProjectorOpen(true)}
         onOpenQcModal={() => setQcModalOpen(true)}
         onImport3DModel={handleImport3DModel}
         onImportFlx={handleImportFlx}
@@ -657,39 +843,89 @@ export const App: React.FC = () => {
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <LayersPanel
-          project={project}
-          selectedId={selectedId}
-          onSelect={setSelectedId}
-          onToggleLayer={(layerId, visible) =>
-            dispatch({ type: 'TOGGLE_LAYER_VISIBILITY', layerId, visible })
-          }
-          onIsolateLayer={(layerId) => dispatch({ type: 'ISOLATE_LAYER', layerId })}
-          onSetLayerRole={(layerId, role) => dispatch({ type: 'SET_LAYER_ROLE', layerId, role })}
-          onUpdateGroup={(grp) => dispatch({ type: 'UPSERT_GROUPS', groups: [grp] })}
-          onCreateGroupFromSelection={(name, ids) =>
-            dispatch({
-              type: 'CREATE_GROUP_FROM_SELECTION',
-              groupId: `grp-${Date.now().toString(36).slice(-4)}`,
-              name,
-              orientation: 'custom',
-              color: '#c084fc',
-              projectorIds: ids,
-            })
-          }
-          onAddQuickFixture={handleAddQuickFixture}
-          onCreateEmptyGroup={(name) =>
-            dispatch({
-              type: 'CREATE_GROUP_FROM_SELECTION',
-              groupId: `grp-${Date.now().toString(36).slice(-4)}`,
-              name,
-              orientation: 'custom',
-              color: '#c084fc',
-              projectorIds: [],
-            })
-          }
-          onDeleteGroup={(groupId) => dispatch({ type: 'DELETE_GROUP', groupId })}
-        />
+        {layoutPrefs.leftCollapsed ? (
+          <div className="flex w-7 shrink-0 flex-col items-center border-r border-slate-800 bg-[#0d121b] py-2">
+            <button
+              type="button"
+              data-testid="toggle-left-panel"
+              onClick={() => updateLayoutPrefs({ leftCollapsed: false })}
+              title="Expand Scene Layers panel"
+              aria-label="Expand Scene Layers panel"
+              className="rounded px-1 py-2 text-[11px] font-bold text-slate-300 hover:bg-slate-800 hover:text-cyan-300"
+            >
+              »
+            </button>
+          </div>
+        ) : (
+          <>
+            <LayersPanel
+              project={project}
+              selectedId={selectedId}
+              widthPx={layoutPrefs.leftWidthPx}
+              onSelect={setSelectedId}
+              onToggleLayer={(layerId, visible) =>
+                dispatch({ type: 'TOGGLE_LAYER_VISIBILITY', layerId, visible })
+              }
+              onIsolateLayer={(layerId) => dispatch({ type: 'ISOLATE_LAYER', layerId })}
+              onSetLayerRole={(layerId, role) => dispatch({ type: 'SET_LAYER_ROLE', layerId, role })}
+              onUpdateGroup={(grp) => dispatch({ type: 'UPSERT_GROUPS', groups: [grp] })}
+              onCreateGroupFromSelection={(name, ids, orientation = 'custom', color = '#22d3ee') =>
+                dispatch({
+                  type: 'CREATE_GROUP_FROM_SELECTION',
+                  groupId: `grp-${Date.now().toString(36).slice(-4)}`,
+                  name,
+                  orientation,
+                  color,
+                  projectorIds: ids,
+                  blendEnabled: false,
+                })
+              }
+              onAddQuickFixture={handleAddQuickFixture}
+              onCreateEmptyGroup={(name) =>
+                dispatch({
+                  type: 'CREATE_GROUP_FROM_SELECTION',
+                  groupId: `grp-${Date.now().toString(36).slice(-4)}`,
+                  name,
+                  orientation: 'custom',
+                  color: '#c084fc',
+                  projectorIds: [],
+                  blendEnabled: false,
+                })
+              }
+              onDeleteGroup={(groupId) => dispatch({ type: 'DELETE_GROUP', groupId })}
+              onOpenAddProjector={() => setAddProjectorOpen(true)}
+              onImport3DFile={(file) => void handleImport3DModel(file)}
+              onUngroupProjectors={(projectorIds) => dispatch({ type: 'UNGROUP_PROJECTORS', projectorIds })}
+              onRemoveGroupMembers={(groupId, projectorIds) =>
+                dispatch({ type: 'REMOVE_GROUP_MEMBERS', groupId, projectorIds })
+              }
+              onReorderGroupMembers={(groupId, orderedProjectorIds) =>
+                dispatch({ type: 'REORDER_GROUP_MEMBERS', groupId, orderedProjectorIds })
+              }
+            />
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              data-testid="resize-left-handle"
+              onMouseDown={(e) => startPanelResize('left', e)}
+              className="group relative w-1 shrink-0 cursor-col-resize bg-slate-800/70 hover:bg-cyan-500/60"
+            >
+              <button
+                type="button"
+                data-testid="toggle-left-panel"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  updateLayoutPrefs({ leftCollapsed: true });
+                }}
+                title="Collapse Scene Layers panel"
+                aria-label="Collapse Scene Layers panel"
+                className="absolute left-0 top-2 z-20 rounded-r bg-slate-800 px-0.5 py-1 text-[10px] text-slate-300 opacity-85 hover:bg-cyan-600 hover:text-white"
+              >
+                «
+              </button>
+            </div>
+          </>
+        )}
 
         <main className="relative flex min-w-0 flex-1 flex-col">
           {/* Viewport Overlay Toggles */}
@@ -885,6 +1121,15 @@ export const App: React.FC = () => {
             onMeasurePoint={handleMeasurePoint}
             walkthroughProgress={walkthroughProgress}
             renderQuality={settings.renderQuality}
+            visualMode={visualMode}
+            viewportBrightness={viewportBrightness}
+            onVisualModeChange={handleVisualModeChange}
+            onViewportBrightnessChange={handleViewportBrightnessChange}
+            fitCameraTick={fitCameraTick}
+            onFitCamera={() => setFitCameraTick((n) => n + 1)}
+            gridSnapM={settings.gridSnapM}
+            onDrop3DFile={(file) => void handleImport3DModel(file)}
+            importBanner={importBanner}
             onUpdateProjector={(head) =>
               dispatch({
                 type: 'UPSERT_PROJECTORS',
@@ -911,10 +1156,21 @@ export const App: React.FC = () => {
           })}
           localDraftKey={LOCAL_DRAFT_KEY}
           groups={project.groups}
+          projectors={project.projectors}
           onAssign={(groupId, url, name, kind) =>
             dispatch({
               type: 'SET_GROUP_MEDIA',
               groupId,
+              mediaMode: 'custom-media',
+              mediaUrl: url,
+              mediaName: name,
+              mediaKind: kind,
+            })
+          }
+          onAssignProjector={(projectorId, url, name, kind) =>
+            dispatch({
+              type: 'SET_PROJECTOR_MEDIA',
+              projectorId,
               mediaMode: 'custom-media',
               mediaUrl: url,
               mediaName: name,
@@ -973,7 +1229,7 @@ export const App: React.FC = () => {
             void handleOpenValidatedSnapshot(snapshot, 'Project opened from Projects library');
           }}
           onNewProject={() => {
-            const next = createProjectFromPreset('blank-studio');
+            const next = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
             next.displayUnit = settings.displayUnit;
             next.ambientLux = settings.projectDefaults.ambientLux;
             next.venue = {
@@ -1060,49 +1316,111 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        <InspectorPanel
-          project={project}
-          selectedId={selectedId}
-          onUpdateProjector={(head: ProjectorHead) =>
-            dispatch({ type: 'UPSERT_PROJECTORS', projectors: [head] })
-          }
-          onUpdateGroup={(grp) => dispatch({ type: 'UPSERT_GROUPS', groups: [grp] })}
-          onSnapProjectorToTruss={(id) => dispatch({ type: 'SNAP_PROJECTOR_TO_TRUSS', id })}
-          onDuplicateProjector={(head) => {
-            if (project.workspaceMode === 'simulate') return;
-            const dupId = `${head.id}-copy-${Date.now().toString(36).slice(-3)}`;
-            dispatch({
-              type: 'UPSERT_PROJECTORS',
-              projectors: [
-                {
-                  ...head,
-                  id: dupId,
-                  name: `${head.name} Copy`,
-                  position: { ...head.position, x: head.position.x + 1.2 },
-                },
-              ],
-            });
-            setSelectedId(dupId);
-          }}
-          onOpenLensView={(head) => setLensViewHeadId(head.id)}
-          onDeleteProjector={(id) => {
-            if (project.workspaceMode === 'simulate') return;
-            dispatch({ type: 'DELETE_PROJECTOR', id });
-            setSelectedId(null);
-          }}
-          onUpdateFixture={(fx) => dispatch({ type: 'UPSERT_FIXTURES', fixtures: [fx] })}
-          onDeleteFixture={(id) => {
-            if (project.workspaceMode === 'simulate') return;
-            dispatch({ type: 'DELETE_FIXTURE', id });
-            setSelectedId(null);
-          }}
-          onPatchEnvironment={(patch) => dispatch({ type: 'SET_ENVIRONMENT', patch })}
-          onSetStageDatum={(stageDatum) => dispatch({ type: 'SET_STAGE_DATUM', stageDatum })}
-          onUpsertLedWalls={(ledWalls) => dispatch({ type: 'UPSERT_LED_WALLS', ledWalls })}
-          onDeleteLedWall={(id) => dispatch({ type: 'DELETE_LED_WALL', id })}
-          gridSnapM={settings.gridSnapM}
-        />
+        {layoutPrefs.rightCollapsed ? (
+          <div className="flex w-7 shrink-0 flex-col items-center border-l border-slate-800 bg-[#0d121b] py-2">
+            <button
+              type="button"
+              data-testid="toggle-right-panel"
+              onClick={() => updateLayoutPrefs({ rightCollapsed: false })}
+              title="Expand Inspector panel"
+              aria-label="Expand Inspector panel"
+              className="rounded px-1 py-2 text-[11px] font-bold text-slate-300 hover:bg-slate-800 hover:text-cyan-300"
+            >
+              «
+            </button>
+          </div>
+        ) : (
+          <>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              data-testid="resize-right-handle"
+              onMouseDown={(e) => startPanelResize('right', e)}
+              className="group relative w-1 shrink-0 cursor-col-resize bg-slate-800/70 hover:bg-cyan-500/60"
+            >
+              <button
+                type="button"
+                data-testid="toggle-right-panel"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  updateLayoutPrefs({ rightCollapsed: true });
+                }}
+                title="Collapse Inspector panel"
+                aria-label="Collapse Inspector panel"
+                className="absolute right-0 top-2 z-20 rounded-l bg-slate-800 px-0.5 py-1 text-[10px] text-slate-300 opacity-85 hover:bg-cyan-600 hover:text-white"
+              >
+                »
+              </button>
+            </div>
+            <InspectorPanel
+              project={project}
+              selectedId={selectedId}
+              widthPx={layoutPrefs.rightWidthPx}
+              onUpdateProjector={(head: ProjectorHead) =>
+                dispatch({ type: 'UPSERT_PROJECTORS', projectors: [head] })
+              }
+              onUpdateGroup={(grp) => dispatch({ type: 'UPSERT_GROUPS', groups: [grp] })}
+              onSnapProjectorToTruss={(id) => dispatch({ type: 'SNAP_PROJECTOR_TO_TRUSS', id })}
+              onDuplicateProjector={(head) => {
+                if (project.workspaceMode === 'simulate') return;
+                const dupId = `${head.id}-copy-${Date.now().toString(36).slice(-3)}`;
+                dispatch({
+                  type: 'UPSERT_PROJECTORS',
+                  projectors: [
+                    {
+                      ...head,
+                      id: dupId,
+                      name: `${head.name} Copy`,
+                      position: { ...head.position, x: head.position.x + 1.2 },
+                    },
+                  ],
+                });
+                setSelectedId(dupId);
+              }}
+              onOpenLensView={(head) => setLensViewHeadId(head.id)}
+              onDeleteProjector={(id) => {
+                if (project.workspaceMode === 'simulate') return;
+                dispatch({ type: 'DELETE_PROJECTOR', id });
+                setSelectedId(null);
+              }}
+              onUpdateFixture={(fx) => dispatch({ type: 'UPSERT_FIXTURES', fixtures: [fx] })}
+              onDeleteFixture={(id) => {
+                if (project.workspaceMode === 'simulate') return;
+                dispatch({ type: 'DELETE_FIXTURE', id });
+                setSelectedId(null);
+              }}
+              onPatchEnvironment={(patch) => dispatch({ type: 'SET_ENVIRONMENT', patch })}
+              onSetStageDatum={(stageDatum) => dispatch({ type: 'SET_STAGE_DATUM', stageDatum })}
+              onUpsertLedWalls={(ledWalls) => dispatch({ type: 'UPSERT_LED_WALLS', ledWalls })}
+              onDeleteLedWall={(id) => dispatch({ type: 'DELETE_LED_WALL', id })}
+              onSetProjectorMedia={(projectorId, mediaMode, mediaUrl, mediaName, fitMode, mediaKind) =>
+                dispatch({
+                  type: 'SET_PROJECTOR_MEDIA',
+                  projectorId,
+                  mediaMode,
+                  mediaUrl,
+                  mediaName,
+                  fitMode,
+                  mediaKind,
+                })
+              }
+              onUngroupProjectors={(projectorIds) => dispatch({ type: 'UNGROUP_PROJECTORS', projectorIds })}
+              onOpenMediaManager={() => setMediaManagerOpen(true)}
+              gridSnapM={settings.gridSnapM}
+            />
+          </>
+        )}
       </div>
+
+      {!layoutPrefs.dockCollapsed && (
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          data-testid="resize-dock-handle"
+          onMouseDown={(e) => startPanelResize('dock', e)}
+          className="h-1 shrink-0 cursor-row-resize bg-slate-800/70 hover:bg-cyan-500/60"
+        />
+      )}
 
       <PlayDock
         project={project}
@@ -1110,6 +1428,9 @@ export const App: React.FC = () => {
         selectedId={selectedId}
         expanded={dockExpanded}
         onToggleExpand={() => setDockExpanded((e) => !e)}
+        heightPx={layoutPrefs.dockHeightPx}
+        collapsed={layoutPrefs.dockCollapsed}
+        onToggleCollapse={() => updateLayoutPrefs({ dockCollapsed: !layoutPrefs.dockCollapsed })}
         onSelectHead={setSelectedId}
         onStep={(step) => {
           dispatch({ type: 'SET_PLAY_STEP', step });
@@ -1123,6 +1444,44 @@ export const App: React.FC = () => {
         onSetGroupMedia={(groupId, mediaMode, mediaUrl, mediaName, fitMode, mediaKind) =>
           dispatch({ type: 'SET_GROUP_MEDIA', groupId, mediaMode, mediaUrl, mediaName, fitMode, mediaKind })
         }
+        onSetProjectorMedia={(projectorId, mediaMode, mediaUrl, mediaName, fitMode, mediaKind) =>
+          dispatch({
+            type: 'SET_PROJECTOR_MEDIA',
+            projectorId,
+            mediaMode,
+            mediaUrl,
+            mediaName,
+            fitMode,
+            mediaKind,
+          })
+        }
+        onOpenAddProjector={() => setAddProjectorOpen(true)}
+        onOpenPlacementTool={() => setPlacementModalOpen(true)}
+        onOpenLensView={(head) => setLensViewHeadId(head.id)}
+        onImport3DFile={(file) => void handleImport3DModel(file)}
+        onFitCamera={() => setFitCameraTick((n) => n + 1)}
+        onCreateGroupFromSelection={(name, ids, orientation = 'custom', color = '#22d3ee') =>
+          dispatch({
+            type: 'CREATE_GROUP_FROM_SELECTION',
+            groupId: `grp-${Date.now().toString(36).slice(-4)}`,
+            name,
+            orientation,
+            color,
+            projectorIds: ids,
+            blendEnabled: false,
+          })
+        }
+        onAddGroupMembers={(groupId, projectorIds) =>
+          dispatch({ type: 'ADD_GROUP_MEMBERS', groupId, projectorIds })
+        }
+        onRemoveGroupMembers={(groupId, projectorIds) =>
+          dispatch({ type: 'REMOVE_GROUP_MEMBERS', groupId, projectorIds })
+        }
+        onReorderGroupMembers={(groupId, orderedProjectorIds) =>
+          dispatch({ type: 'REORDER_GROUP_MEMBERS', groupId, orderedProjectorIds })
+        }
+        onUngroupProjectors={(projectorIds) => dispatch({ type: 'UNGROUP_PROJECTORS', projectorIds })}
+        onDeleteGroup={(groupId) => dispatch({ type: 'DELETE_GROUP', groupId })}
         onNotify={flashNotice}
         onUpdateWarpAndMasks={(id, cornerPin, masks) =>
           dispatch({ type: 'UPDATE_HEAD_WARP_AND_MASKS', id, cornerPin, masks })
@@ -1198,12 +1557,36 @@ export const App: React.FC = () => {
         <PlacementToolModal
           project={project}
           onApplyHeads={(heads) => {
-            dispatch({ type: 'UPSERT_PROJECTORS', projectors: heads });
-            flashNotice(`Added ${heads.length} calibrated Projector Heads`);
+            dispatch({ type: 'ADD_PROJECTOR', projectors: heads });
+            if (heads[0]?.id) setSelectedId(heads[0].id);
+            flashNotice(`Added ${heads.length} independent calibrated Projector Heads`);
           }}
           onClose={() => setPlacementModalOpen(false)}
         />
       )}
+
+      <AddProjectorPopover
+        open={addProjectorOpen}
+        onClose={() => setAddProjectorOpen(false)}
+        venue={project.venue}
+        recentSpecs={settings.recentProjectorSpecs}
+        gridSnapM={settings.gridSnapM}
+        disabled={project.workspaceMode === 'simulate'}
+        onAddProjectors={(heads, usedSpecId) => {
+          dispatch({ type: 'ADD_PROJECTOR', projectors: heads });
+          if (heads[0]?.id) setSelectedId(heads[0].id);
+          setSettings((prev) => {
+            const nextRecent = [
+              usedSpecId,
+              ...prev.recentProjectorSpecs.filter((id) => id !== usedSpecId),
+            ].slice(0, 6);
+            const next: VeldLuxSettings = { ...prev, recentProjectorSpecs: nextRecent };
+            saveLocalSettings(next);
+            return next;
+          });
+          flashNotice(`Added ${heads.length} independent projector${heads.length > 1 ? 's' : ''}`);
+        }}
+      />
 
       {qcModalOpen && (
         <QcAuditModal

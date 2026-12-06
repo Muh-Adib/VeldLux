@@ -37,6 +37,7 @@ test('captures show cue, exports A4/A3 vector PDFs + ZIP, and reopens full proje
   await expect(pageA.locator('[data-testid^="cue-item-"]')).toHaveCount(1);
 
   // 3. Export real Vector A4 Rider PDF & A3 Engineering Plan PDF
+  await pageA.getByTestId('topbar-export-menu-btn').click();
   const [dlA4] = await Promise.all([
     pageA.waitForEvent('download'),
     pageA.getByTestId('topbar-export-rider-pdf').click(),
@@ -46,6 +47,7 @@ test('captures show cue, exports A4/A3 vector PDFs + ZIP, and reopens full proje
   expect(a4Text).toContain('/MediaBox [0 0 595.28 841.89]');
   expect(a4Text).toContain('Stage Datum E2E');
 
+  await pageA.getByTestId('topbar-export-menu-btn').click();
   const [dlA3] = await Promise.all([
     pageA.waitForEvent('download'),
     pageA.getByTestId('topbar-export-plan-pdf').click(),
@@ -56,6 +58,7 @@ test('captures show cue, exports A4/A3 vector PDFs + ZIP, and reopens full proje
   expect(a3Text).toContain('Stage Datum E2E');
 
   // 4. Export deterministic Handoff ZIP (containing all 8 documents)
+  await pageA.getByTestId('topbar-export-menu-btn').click();
   const [dlZip] = await Promise.all([
     pageA.waitForEvent('download'),
     pageA.getByTestId('topbar-export-handoff-zip').click(),

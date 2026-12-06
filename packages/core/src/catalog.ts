@@ -309,6 +309,12 @@ export function hydrateProjectorHead(
     },
     slice: partial.slice,
     customMediaUrl: partial.customMediaUrl,
+    mediaMode: partial.mediaMode,
+    mediaName: partial.mediaName,
+    mediaKind: partial.mediaKind,
+    fitMode: partial.fitMode,
+    targetSurface: partial.targetSurface,
+    independentBackup: partial.independentBackup,
     masks: partial.masks ?? [],
     // F-07 slice 1 (review P1): hydrate must carry the per-head minimum throw
     // clearance through persist/import/UPSERT paths — dropping it silently

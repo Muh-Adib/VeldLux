@@ -48,13 +48,14 @@ bun run mcp         # 22-tool veldlux-mcp server + LiveSync ws://127.0.0.1:4310/
    - Hang projectors directly beneath overhead `Rigging Truss` chords (`0.18–0.30 m` drop) and clear of `Soffit Obstacle` drops (`axialThrowM >= 1.5 m`).
    - **Cross-room walls**: `Pitch = 0°`, `V-Shift = -50%` (zero keystone, straight vertical edges).
    - **Nadir floors**: `mountMode: 'nadir'` (`Pitch = -90°`, `Heading ∈ {0°, 90°}`), zero Euler gimbal lock.
-2. **6-Step Play Dock (`PlayDock.tsx`)**:
-   - **`1 Outputs`**: Confirm all heads read `ON-FACE` (zero `off-face` corners).
-   - **`2 Surfaces`**: Run `surface_detect_and_blend` / `Detect & Slice` so `Shared Canvas` UV slices span continuous walls and floors.
-   - **`3 Input Media`**: Verify proportions first with `calibration_enable_1to1` (`1:1` square grid, distinct colors per `Screen Group`, zero dark tiles), then assign show images or video.
-   - **`4 Soft Edge`**: Target `15–25%` green seams (`S-Curve`, luminance sum `0.9–1.1×`) across both walls and floors.
-   - **`5 Warp & Masks`**: Apply 4-corner `Corner Pin` homography and feathered `Polygon Mask` cutouts for pillars, doorways, and soffits.
-   - **`6 Show & Walk`**: Verify in `Walk 1.65m` (`WASD` + `Q/E`), `Top 1:1`, `Section`, and `Heatmap` (`lux`, `nit`, `mm-per-px`, `contrast-ratio`) + `13-Point Lens View`.
+2. **6-Step Independent-First Play Dock (`PlayDock.tsx`)**:
+   - **Independent-First Default**: New/blank studio scenes start with `0` mandatory Screen Groups (`startWithoutGroups: true`). Projectors operate independently by default (`groupId: ''`, full `[0,1,0,1]` frame, `0` blend edges, per-projector `mediaMode`/`fitMode`/`customMediaUrl`).
+   - **`1 Venue`**: Import `.fbx`/`.glb`/`.gltf`/`.obj`/`.dxf` (with unit confirmation `m`/`cm`/`mm` and explicit `.dwg` conversion warning), Fit camera, verify trusses/scale.
+   - **`2 Projectors`**: Add standalone projector(s) (`+ Projector` / `ADD_PROJECTOR`) or array layouts (`+ Array`), inspect on-face throw & lux readiness without mandatory grouping.
+   - **`3 Mapping`**: Assign individual projector media (`Grid 1:1`, `Pattern`, built-in show art, or `Media Library` `.mp4`/`.webm`/image) and optional group master media (`resolveProjectorMediaSlots`, `MAX_GPU_TEXTURE_SLOTS = 12`).
+   - **`4 Refine`**: Apply 4-corner `Corner Pin` homography, feathered `Polygon Mask` cutouts for pillars/doorways/soffits, and check `Lens 13-Pt`.
+   - **`5 Groups (Opt)`**: User-controlled optional grouping (`CREATE_GROUP_FROM_SELECTION`, `blendEnabled: false` by default). Add/remove/reorder members, explicitly toggle Soft-Edge `Blend` (`15–25%` green seams, `S-Curve`, luminance sum `0.9–1.1×`), or `Ungroup`/`Delete Group` (restores `independentBackup`).
+   - **`6 Show & Walk`**: Verify in `Walk` (`WASD` + `Q/E`), `Top`, `Sec`, `Heat` (`lux`, `nit`, `mm-per-px`, `contrast-ratio`), cues, and `Studio` / `Original` / `Sim` visual viewport modes cleanly separated from physical radiometry.
 
 ## 4. Multi-Asset QA Rules (`Sample Project Test/`)
 

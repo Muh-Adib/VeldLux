@@ -121,6 +121,7 @@ Seluruh pengembangan lanjutan tetap menjaga 6 deep module dan arsitektur core-fi
 
 ## Implementation Decisions
 
+- **Placement Tool & Independent-First Workflow (ADR-002)**: Proyek kosong baru dimulai tanpa grup wajib (`groups: []`); pengguna dapat menambah proyektor independen secara langsung melalui `+ Projector` (`ADD_PROJECTOR`), mengatur media/fit per-proyektor (`SET_PROJECTOR_MEDIA`), melihat model 3D terang dalam 3 mode visual (`Studio`, `Original Material`, `Simulation` terpisah dari `ambientLux` fisik), serta mengelompokkan proyektor menjadi `ScreenGroup` opsional dengan *soft-edge blending* mati secara default.
 - **Core-First & Atomic Store (ADR-0001, ADR-0002, ADR-0003)**: Seluruh geometri, optik, seam intersection, radiometri kabut, validasi DMX/IP/Power, kalkulasi LED wall, dan mutasi state tetap berada di `packages/core` sebagai command atomic undoable pada `ProjectStore` (`revision` + `originClientId` untuk `LiveSync` & 22 tool `veldlux-mcp`). Nol logika bisnis di komponen React UI.
 - **Coordinate System Contract (`Y-up` Core + `Stage Datum` Transform)**: `packages/core` mempertahankan `Y-up` `1:1` meter secara internal; `DatumTransform` mengonversi koordinat ke `Stage Datum` (`X` kanan/kiri, `Y` kedalaman, `Z` elevasi) hanya pada lapisan tampilan, ekspor, dan impor CAD.
 - **Backward-Compatible Equipment Decoupling**: Penambahan `LensProfile` dan `PhysicalInventoryItem` wajib menjaga kompatibilitas penuh dengan `specId` proyek `.flx.json` lama.

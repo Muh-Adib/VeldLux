@@ -98,4 +98,40 @@ describe('Workstream D (A05) — Offline-First Account, Profiles & Functional Se
     expect(attrs.get('lang')).toBe('en');
     expect(attrs.get('data-density')).toBe('compact');
   });
+
+  test('viewportPrefs (visualMode, viewportBrightness), layoutPrefs, and recentProjectorSpecs persist and clamp bounds', () => {
+    const store = memoryStorage();
+    const def = createDefaultSettings();
+    expect(def.viewportPrefs.visualMode).toBe('studio');
+    expect(def.viewportPrefs.viewportBrightness).toBe(1.0);
+    expect(def.layoutPrefs.leftWidthPx).toBe(272);
+    expect(def.recentProjectorSpecs.length).toBeGreaterThanOrEqual(2);
+
+    saveLocalSettings(
+      {
+        ...def,
+        viewportPrefs: { ...def.viewportPrefs, visualMode: 'original', viewportBrightness: 5.0 },
+        layoutPrefs: {
+          leftWidthPx: 999,
+          rightWidthPx: 120,
+          dockHeightPx: 999,
+          leftCollapsed: true,
+          rightCollapsed: false,
+          dockCollapsed: true,
+        },
+        recentProjectorSpecs: ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+      },
+      store,
+    );
+
+    const reloaded = loadLocalSettings(store);
+    expect(reloaded.viewportPrefs.visualMode).toBe('original');
+    expect(reloaded.viewportPrefs.viewportBrightness).toBe(1.8);
+    expect(reloaded.layoutPrefs.leftWidthPx).toBe(440);
+    expect(reloaded.layoutPrefs.rightWidthPx).toBe(260);
+    expect(reloaded.layoutPrefs.dockHeightPx).toBe(460);
+    expect(reloaded.layoutPrefs.leftCollapsed).toBe(true);
+    expect(reloaded.layoutPrefs.dockCollapsed).toBe(true);
+    expect(reloaded.recentProjectorSpecs).toHaveLength(6);
+  });
 });

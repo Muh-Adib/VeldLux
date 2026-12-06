@@ -85,8 +85,8 @@ for (const vp of [
 
       // 5. Measure preset / camera switch timing for baseline
       const tSwitch0 = Date.now();
-      await page.getByRole('button', { name: 'Top 1:1', exact: true }).click();
-      await page.getByRole('button', { name: '3D', exact: true }).click();
+      await page.getByRole('button', { name: /^(Top|Top 1:1)$/i }).click();
+      await page.getByRole('button', { name: '3D', exact: true }).first().click();
       const switchMs = Date.now() - tSwitch0;
 
       console.log(`[PERF ${vp.width}x${vp.height}] loadMs=${loadMs} switchMs=${switchMs}`);

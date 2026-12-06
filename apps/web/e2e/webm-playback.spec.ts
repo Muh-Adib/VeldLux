@@ -31,6 +31,12 @@ test('upload real WebM, assign to group, reload persistence, shared across tabs'
 }) => {
   const fixture = readFileSync(FIXTURE);
 
+  // Add an independent projector first (blank-studio starts cleanly with 0 projectors and 0 groups)
+  await closeAnyModal(pageA);
+  await pageA.getByTestId('topbar-add-projector-btn').click();
+  await pageA.getByTestId('confirm-add-projector-btn').click();
+  await expect(pageA.getByTestId('layers-independent-section')).toContainText('1');
+
   await openMediaManager(pageA);
   await uploadMedia(pageA, [
     { name: 'e2e-video.webm', mimeType: 'video/webm', buffer: fixture },
@@ -40,9 +46,15 @@ test('upload real WebM, assign to group, reload persistence, shared across tabs'
   await expect(row.getByText(/^Video · /)).toBeVisible();
   await expect(row.getByText(/KB/)).toBeVisible();
 
-  // Assign to the first screen group
+  // Assign to the first independent projector (or Screen Group if present)
   await row.getByRole('button', { name: /Assign e2e-video.webm/i }).click();
-  await pageA.locator('div').filter({ hasText: 'Assign ke Screen Group' }).last().locator('button').first().click();
+  await pageA
+    .locator('div')
+    .filter({ hasText: /Assign ke Proyektor Independen|Assign ke Screen Group/ })
+    .last()
+    .locator('button')
+    .first()
+    .click();
   await pageA.waitForTimeout(500);
 
   // Persist so reload restores the assignment
