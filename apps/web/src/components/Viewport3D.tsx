@@ -11,6 +11,7 @@ import {
   headForwardVector,
   measureHead,
   packProjectorsForGpu,
+  resolveStageDatum,
   updateVenueReceiverUniforms,
   type CameraMode,
   type PackedProjectorGpuData,
@@ -920,6 +921,45 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           onUpdateProjector={onUpdateProjector}
           onUpdateFixture={onUpdateFixture}
         />
+
+        {/* F-09 3D Stage Datum Crosshair Gizmo */}
+        {(() => {
+          const datum = resolveStageDatum(project);
+          const { x, y, z } = datum.originM;
+          const axisY = Math.max(y, b.min.y + 0.04);
+          return (
+            <group name="stage-datum-crosshair">
+              <mesh position={[x, axisY, z]}>
+                <octahedronGeometry args={[0.2, 0]} />
+                <meshBasicMaterial color="#facc15" />
+              </mesh>
+              <Line
+                points={[
+                  [x - 1.2, axisY, z],
+                  [x + 1.2, axisY, z],
+                ]}
+                color="#ef4444"
+                lineWidth={2}
+              />
+              <Line
+                points={[
+                  [x, axisY, z],
+                  [x, axisY + 1.2, z],
+                ]}
+                color="#22c55e"
+                lineWidth={2}
+              />
+              <Line
+                points={[
+                  [x, axisY, z - 1.2],
+                  [x, axisY, z + 1.2],
+                ]}
+                color="#3b82f6"
+                lineWidth={2}
+              />
+            </group>
+          );
+        })()}
 
         {project.fixtures.map((fx) => (
           <StageFixtureVisual

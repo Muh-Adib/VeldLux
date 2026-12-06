@@ -23,6 +23,7 @@ import type {
   FloorPlanSpec,
   HeatmapMode,
   HeatmapScale,
+  LedWallGroup,
   PlayDockStep,
   PolygonMask,
   ProjectorHead,
@@ -30,6 +31,7 @@ import type {
   ScreenGroup,
   WorkspaceMode,
   SoftEdgeCurve,
+  StageDatum,
   StageFixture,
   VeldLuxProject,
   Venue,
@@ -108,6 +110,9 @@ export type ProjectCommand =
       >;
     }
   | { type: 'DELETE_FIXTURE'; id: string }
+  | { type: 'UPSERT_LED_WALLS'; ledWalls: LedWallGroup[] }
+  | { type: 'DELETE_LED_WALL'; id: string }
+  | { type: 'SET_STAGE_DATUM'; stageDatum: StageDatum }
   | { type: 'TOGGLE_LAYER_VISIBILITY'; layerId: string; visible: boolean }
   | { type: 'ISOLATE_LAYER'; layerId: string | null }
   | { type: 'SET_LAYER_ROLE'; layerId: string; role: Venue['layers'][number]['role'] }
@@ -409,6 +414,9 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'DETECT_ALL_SURFACES',
   'UPSERT_FIXTURES',
   'DELETE_FIXTURE',
+  'UPSERT_LED_WALLS',
+  'DELETE_LED_WALL',
+  'SET_STAGE_DATUM',
   'TOGGLE_LAYER_VISIBILITY',
   'ISOLATE_LAYER',
   'SET_LAYER_ROLE',
@@ -623,6 +631,58 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
     }
     case 'DELETE_FIXTURE':
       return { ...state, fixtures: state.fixtures.filter((f) => f.id !== cmd.id) };
+
+    case 'UPSERT_LED_WALLS': {
+      const next = [...(state.ledWalls ?? [])];
+      for (const wall of cmd.ledWalls) {
+        const sanitized: LedWallGroup = {
+          ...wall,
+          name: wall.name.trim() || 'LED Wall',
+          cols: Math.max(1, Math.round(Number.isFinite(wall.cols) ? wall.cols : 1)),
+          rows: Math.max(1, Math.round(Number.isFinite(wall.rows) ? wall.rows : 1)),
+          processorCount: Math.max(
+            1,
+            Math.round(Number.isFinite(wall.processorCount) ? wall.processorCount : 1),
+          ),
+          rotationDeg: Number.isFinite(wall.rotationDeg) ? wall.rotationDeg : 0,
+          origin: {
+            x: Number.isFinite(wall.origin?.x) ? wall.origin.x : 0,
+            y: Number.isFinite(wall.origin?.y) ? wall.origin.y : 0,
+            z: Number.isFinite(wall.origin?.z) ? wall.origin.z : 0,
+          },
+        };
+        const idx = next.findIndex((w) => w.id === sanitized.id);
+        if (idx >= 0) next[idx] = sanitized;
+        else next.push(sanitized);
+      }
+      return { ...state, ledWalls: next };
+    }
+
+    case 'DELETE_LED_WALL':
+      return {
+        ...state,
+        ledWalls: (state.ledWalls ?? []).filter((w) => w.id !== cmd.id),
+      };
+
+    case 'SET_STAGE_DATUM': {
+      const d = cmd.stageDatum;
+      const displayUnit =
+        d.displayUnit === 'mm' || d.displayUnit === 'cm' || d.displayUnit === 'm'
+          ? d.displayUnit
+          : 'm';
+      return {
+        ...state,
+        stageDatum: {
+          originM: {
+            x: Number.isFinite(d.originM?.x) ? d.originM.x : 0,
+            y: Number.isFinite(d.originM?.y) ? d.originM.y : 0,
+            z: Number.isFinite(d.originM?.z) ? d.originM.z : 0,
+          },
+          label: (d.label ?? '').trim() || 'Stage Datum',
+          displayUnit,
+        },
+      };
+    }
     case 'TOGGLE_LAYER_VISIBILITY':
       return {
         ...state,

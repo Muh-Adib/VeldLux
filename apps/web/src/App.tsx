@@ -1072,6 +1072,10 @@ export const App: React.FC = () => {
             setSelectedId(null);
           }}
           onPatchEnvironment={(patch) => dispatch({ type: 'SET_ENVIRONMENT', patch })}
+          onSetStageDatum={(stageDatum) => dispatch({ type: 'SET_STAGE_DATUM', stageDatum })}
+          onUpsertLedWalls={(ledWalls) => dispatch({ type: 'UPSERT_LED_WALLS', ledWalls })}
+          onDeleteLedWall={(id) => dispatch({ type: 'DELETE_LED_WALL', id })}
+          gridSnapM={settings.gridSnapM}
         />
       </div>
 

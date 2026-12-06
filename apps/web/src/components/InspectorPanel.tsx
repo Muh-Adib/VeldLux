@@ -12,16 +12,27 @@ import {
 } from 'lucide-react';
 import { EquipmentInventoryPanel } from './EquipmentInventoryPanel';
 import {
+  ATMOSPHERE_CATALOG,
+  evaluateLedWallGroup,
+  formatDatumCoord,
+  LED_WALL_CATALOG,
+  LIGHTING_CATALOG,
   measureHead,
   PROJECTOR_CATALOG,
+  resolveStageDatum,
+  simulateStageLightingScenario,
+  validateDmxPatch,
   type AmbientPreset,
   type EnvironmentPatch,
+  type LedWallGroup,
   type ProjectorHead,
   type ProjectorPatternOverlay,
   type ScreenGroup,
+  type StageDatum,
   type StageFixture,
   type VeldLuxProject,
 } from '@veldlux/core';
+import { snapToGrid } from '../lib/localSettings';
 
 interface InspectorPanelProps {
   project: VeldLuxProject;
@@ -35,6 +46,10 @@ interface InspectorPanelProps {
   onDeleteFixture: (id: string) => void;
   onPatchEnvironment: (patch: EnvironmentPatch) => void;
   onUpdateGroup: (grp: ScreenGroup) => void;
+  onSetStageDatum?: (datum: StageDatum) => void;
+  onUpsertLedWalls?: (walls: LedWallGroup[]) => void;
+  onDeleteLedWall?: (id: string) => void;
+  gridSnapM?: number;
 }
 
 const AMBIENT_PRESETS: Array<{ id: AmbientPreset; label: string; lux: number }> = [
@@ -56,7 +71,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onDeleteFixture,
   onPatchEnvironment,
   onUpdateGroup,
+  onSetStageDatum,
+  onUpsertLedWalls,
+  onDeleteLedWall,
+  gridSnapM = 0,
 }) => {
+  const isSimulate = project.workspaceMode === 'simulate';
+  const maybeSnap = (m: number) => (gridSnapM > 0 ? snapToGrid(m, gridSnapM as 0 | 0.1 | 0.25 | 0.5 | 1.0) : m);
   const unitMult = project.displayUnit === 'mm' ? 1000 : 1;
   const fmt = (m: number) =>
     project.displayUnit === 'mm' ? String(Math.round(m * 1000)) : m.toFixed(2);
@@ -124,6 +145,245 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           projectors={project.projectors}
           project={project}
         />
+
+        {/* F-09 Interactive Stage Datum Editor */}
+        {(() => {
+          const datum = resolveStageDatum(project);
+          const venueCenter = {
+            x: (project.venue.bounds.min.x + project.venue.bounds.max.x) / 2,
+            y: project.venue.bounds.min.y,
+            z: (project.venue.bounds.min.z + project.venue.bounds.max.z) / 2,
+          };
+          const updateDatum = (patch: Partial<StageDatum>) =>
+            onSetStageDatum?.({
+              ...datum,
+              ...patch,
+            });
+          return (
+            <section
+              data-testid="stage-datum-editor"
+              className="rounded-md border border-slate-800 bg-[#090d14] p-2.5 space-y-2"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-semibold uppercase tracking-wider text-slate-300">
+                  Stage Datum (F-09)
+                </span>
+                <select
+                  aria-label="Datum display unit"
+                  data-testid="datum-unit-select"
+                  disabled={isSimulate}
+                  value={datum.displayUnit}
+                  onChange={(e) =>
+                    updateDatum({ displayUnit: e.target.value as StageDatum['displayUnit'] })
+                  }
+                  className="rounded border border-slate-700 bg-[#0f141e] px-1.5 py-0.5 text-[10px] font-mono text-cyan-200 disabled:opacity-50"
+                >
+                  <option value="m">m</option>
+                  <option value="cm">cm</option>
+                  <option value="mm">mm</option>
+                </select>
+              </div>
+              <label className="block">
+                <span className="text-[10px] text-slate-400">Reference Label</span>
+                <input
+                  type="text"
+                  data-testid="datum-label-input"
+                  disabled={isSimulate}
+                  value={datum.label}
+                  onChange={(e) => updateDatum({ label: e.target.value })}
+                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-xs text-white disabled:opacity-50"
+                />
+              </label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['x', 'y', 'z'] as const).map((axis) => (
+                  <label key={axis} className="block">
+                    <span className="text-[10px] font-bold uppercase text-slate-400">
+                      {axis} (m)
+                    </span>
+                    <input
+                      type="number"
+                      step={gridSnapM > 0 ? gridSnapM : 0.1}
+                      data-testid={`datum-origin-${axis}`}
+                      disabled={isSimulate}
+                      value={datum.originM[axis]}
+                      onChange={(e) =>
+                        updateDatum({
+                          originM: {
+                            ...datum.originM,
+                            [axis]: maybeSnap(Number(e.target.value) || 0),
+                          },
+                        })
+                      }
+                      className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-1.5 py-1 font-mono text-xs text-white disabled:opacity-50"
+                    />
+                  </label>
+                ))}
+              </div>
+              <div
+                data-testid="datum-readout"
+                className="rounded border border-slate-800/80 bg-[#0d121b] px-2 py-1 font-mono text-[10px] text-cyan-200"
+              >
+                Venue Center → {formatDatumCoord(venueCenter, datum)}
+              </div>
+            </section>
+          );
+        })()}
+
+        {/* A04 Interactive LED Wall Editor */}
+        <section
+          data-testid="led-wall-editor"
+          className="rounded-md border border-slate-800 bg-[#090d14] p-2.5 space-y-2"
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-semibold uppercase tracking-wider text-slate-300">
+              LED Walls ({(project.ledWalls ?? []).length})
+            </span>
+            <button
+              type="button"
+              data-testid="add-led-wall-btn"
+              disabled={isSimulate || !onUpsertLedWalls}
+              onClick={() => {
+                const idx = (project.ledWalls ?? []).length + 1;
+                const defaultSpec = Object.keys(LED_WALL_CATALOG)[0] ?? 'indoor-p26-500x500';
+                onUpsertLedWalls?.([
+                  {
+                    id: `led-${Date.now().toString(36)}-${idx}`,
+                    name: `LED Wall ${idx}`,
+                    specId: defaultSpec,
+                    cols: 4,
+                    rows: 3,
+                    origin: { x: 0, y: 0, z: 0 },
+                    rotationDeg: 0,
+                    processorCount: 1,
+                    power: true,
+                    mapping: {
+                      sourceGroupId: project.groups[0]?.id ?? 'grp-main',
+                      u0: 0,
+                      v0: 0,
+                      u1: 1,
+                      v1: 1,
+                    },
+                  },
+                ]);
+              }}
+              className="rounded border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-medium text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-40"
+            >
+              + Add LED Wall
+            </button>
+          </div>
+          {(project.ledWalls ?? []).length === 0 ? (
+            <p className="text-[11px] text-slate-500">
+              No LED walls configured yet.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {(project.ledWalls ?? []).map((wall) => {
+                const evalWall = evaluateLedWallGroup(wall);
+                return (
+                  <div
+                    key={wall.id}
+                    data-testid={`led-wall-item-${wall.id}`}
+                    className="rounded border border-slate-800 bg-[#0d121b] p-2 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <input
+                        type="text"
+                        aria-label={`LED wall ${wall.name} name`}
+                        data-testid={`led-wall-name-${wall.id}`}
+                        disabled={isSimulate}
+                        value={wall.name}
+                        onChange={(e) => onUpsertLedWalls?.([{ ...wall, name: e.target.value }])}
+                        className="min-w-0 flex-1 rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 text-xs text-white disabled:opacity-50"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Delete ${wall.name}`}
+                        data-testid={`delete-led-wall-${wall.id}`}
+                        disabled={isSimulate}
+                        onClick={() => onDeleteLedWall?.(wall.id)}
+                        className="rounded p-1 text-slate-400 hover:bg-rose-950/60 hover:text-rose-300 disabled:opacity-40"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                    <select
+                      aria-label={`LED wall ${wall.name} cabinet spec`}
+                      disabled={isSimulate}
+                      value={wall.specId}
+                      onChange={(e) => onUpsertLedWalls?.([{ ...wall, specId: e.target.value }])}
+                      className="w-full rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 text-[11px] text-slate-200 disabled:opacity-50"
+                    >
+                      {Object.values(LED_WALL_CATALOG).map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.brand} {s.model}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="grid grid-cols-3 gap-1">
+                      <label className="block">
+                        <span className="text-[9px] text-slate-400">Cols</span>
+                        <input
+                          type="number"
+                          min={1}
+                          data-testid={`led-wall-cols-${wall.id}`}
+                          disabled={isSimulate}
+                          value={wall.cols}
+                          onChange={(e) =>
+                            onUpsertLedWalls?.([
+                              { ...wall, cols: Math.max(1, Number(e.target.value) || 1) },
+                            ])
+                          }
+                          className="w-full rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 font-mono text-[11px] text-white disabled:opacity-50"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-[9px] text-slate-400">Rows</span>
+                        <input
+                          type="number"
+                          min={1}
+                          data-testid={`led-wall-rows-${wall.id}`}
+                          disabled={isSimulate}
+                          value={wall.rows}
+                          onChange={(e) =>
+                            onUpsertLedWalls?.([
+                              { ...wall, rows: Math.max(1, Number(e.target.value) || 1) },
+                            ])
+                          }
+                          className="w-full rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 font-mono text-[11px] text-white disabled:opacity-50"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-[9px] text-slate-400">Proc</span>
+                        <input
+                          type="number"
+                          min={1}
+                          disabled={isSimulate}
+                          value={wall.processorCount}
+                          onChange={(e) =>
+                            onUpsertLedWalls?.([
+                              { ...wall, processorCount: Math.max(1, Number(e.target.value) || 1) },
+                            ])
+                          }
+                          className="w-full rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 font-mono text-[11px] text-white disabled:opacity-50"
+                        />
+                      </label>
+                    </div>
+                    <div className="text-[10px] font-mono text-slate-300">
+                      {evalWall.cabinetCount} cab ·{' '}
+                      {evalWall.totalRes ? `${evalWall.totalRes.w}×${evalWall.totalRes.h}` : 'Unknown'} ·{' '}
+                      {evalWall.powerWattsMax.value ?? 'Unknown'} W max
+                    </div>
+                    {!evalWall.valid && (
+                      <div className="text-[10px] text-amber-300">
+                        {evalWall.issues.join('; ')}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
         {/* Ambient Light & Contrast Settings */}
         <div className="rounded-md border border-slate-800 bg-[#090d14] p-2.5 space-y-2">
@@ -850,6 +1110,187 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             />
           </label>
         </div>
+
+        {/* A04 Equipment Spec, DMX Patch & Lighting Telemetry */}
+        {(() => {
+          const isFog = fx!.kind === 'fog-machine';
+          const catalogEntries = isFog
+            ? Object.values(ATMOSPHERE_CATALOG)
+            : Object.values(LIGHTING_CATALOG);
+          const selectedLightSpec = !isFog && fx!.specId ? LIGHTING_CATALOG[fx!.specId] : undefined;
+          const dmxReport = validateDmxPatch(project.fixtures);
+          const fxDmxIssues = [
+            ...dmxReport.errors.filter((i) => i.fixtureId === fx!.id),
+            ...dmxReport.warnings.filter((i) => i.fixtureId === fx!.id),
+          ];
+          const simResult = simulateStageLightingScenario([fx!], project.venue).results[0];
+
+          return (
+            <div className="space-y-2 border-t border-slate-800 pt-2">
+              <label className="block">
+                <span className="text-[10px] text-slate-400">Catalog Spec (Datasheet)</span>
+                <select
+                  data-testid="fixture-spec-select"
+                  disabled={isSimulate}
+                  value={fx!.specId ?? ''}
+                  onChange={(e) => {
+                    const nextSpecId = e.target.value || undefined;
+                    const nextLight = nextSpecId && !isFog ? LIGHTING_CATALOG[nextSpecId] : undefined;
+                    onUpdateFixture({
+                      ...fx!,
+                      specId: nextSpecId,
+                      dmxUniverse: fx!.dmxUniverse ?? (nextLight ? 1 : undefined),
+                      dmxAddress: fx!.dmxAddress ?? (nextLight ? 1 : undefined),
+                      dmxModeName: nextLight?.dmxModes?.[0]?.name ?? fx!.dmxModeName,
+                      beamAngleDeg: nextLight?.beamAngleDeg.value ?? fx!.beamAngleDeg,
+                      fieldAngleDeg: nextLight?.fieldAngleDeg.value ?? fx!.fieldAngleDeg,
+                      powerWatts: nextLight?.powerWattsMax.value ?? fx!.powerWatts,
+                    });
+                  }}
+                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-xs text-white disabled:opacity-50"
+                >
+                  <option value="">Custom / Unlinked Spec</option>
+                  {catalogEntries.map((spec) => (
+                    <option key={spec.id} value={spec.id}>
+                      {spec.brand} — {spec.model}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {fx!.kind !== 'audio-speaker' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <span className="text-[10px] text-slate-400">DMX Universe</span>
+                    <input
+                      type="number"
+                      min={1}
+                      placeholder="1"
+                      data-testid="fixture-dmx-universe"
+                      disabled={isSimulate}
+                      value={fx!.dmxUniverse ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        onUpdateFixture({
+                          ...fx!,
+                          dmxUniverse: raw === '' ? undefined : Math.max(1, Math.round(Number(raw) || 1)),
+                        });
+                      }}
+                      className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] text-slate-400">DMX Address</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={512}
+                      placeholder="1"
+                      data-testid="fixture-dmx-address"
+                      disabled={isSimulate}
+                      value={fx!.dmxAddress ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        onUpdateFixture({
+                          ...fx!,
+                          dmxAddress:
+                            raw === ''
+                              ? undefined
+                              : Math.max(1, Math.min(512, Math.round(Number(raw) || 1))),
+                        });
+                      }}
+                      className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                    />
+                  </label>
+                </div>
+              )}
+
+              {selectedLightSpec?.dmxModes && selectedLightSpec.dmxModes.length > 0 && (
+                <label className="block">
+                  <span className="text-[10px] text-slate-400">DMX Mode Footprint</span>
+                  <select
+                    data-testid="fixture-dmx-mode"
+                    disabled={isSimulate}
+                    value={fx!.dmxModeName ?? selectedLightSpec.dmxModes[0]?.name ?? ''}
+                    onChange={(e) =>
+                      onUpdateFixture({ ...fx!, dmxModeName: e.target.value })
+                    }
+                    className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-xs text-white disabled:opacity-50"
+                  >
+                    {selectedLightSpec.dmxModes.map((m) => (
+                      <option key={m.name} value={m.name}>
+                        {m.name} ({m.channelCount} ch)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              {!isFog && fx!.kind !== 'audio-speaker' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <span className="text-[10px] text-slate-400">Beam (°)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={165}
+                      disabled={isSimulate}
+                      value={fx!.beamAngleDeg ?? 25}
+                      onChange={(e) =>
+                        onUpdateFixture({ ...fx!, beamAngleDeg: Number(e.target.value) })
+                      }
+                      className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] text-slate-400">Field (°)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={170}
+                      disabled={isSimulate}
+                      value={fx!.fieldAngleDeg ?? Math.round((fx!.beamAngleDeg ?? 25) * 1.45)}
+                      onChange={(e) =>
+                        onUpdateFixture({ ...fx!, fieldAngleDeg: Number(e.target.value) })
+                      }
+                      className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                    />
+                  </label>
+                </div>
+              )}
+
+              <div
+                data-testid="fixture-dmx-status"
+                className={`rounded border px-2 py-1 text-[10px] ${
+                  fxDmxIssues.some((i) => i.severity === 'error')
+                    ? 'border-rose-500/50 bg-rose-950/40 text-rose-200'
+                    : fxDmxIssues.length > 0
+                      ? 'border-amber-500/50 bg-amber-950/30 text-amber-200'
+                      : 'border-emerald-500/40 bg-emerald-950/20 text-emerald-200'
+                }`}
+              >
+                {fxDmxIssues.length === 0
+                  ? `DMX U${fx!.dmxUniverse ?? '?'}.${fx!.dmxAddress ?? '?'} OK`
+                  : fxDmxIssues.map((i) => i.message).join(' · ')}
+              </div>
+
+              {simResult && (
+                <div
+                  data-testid="fixture-sim-readout"
+                  className="rounded border border-slate-800 bg-[#090d14] px-2 py-1 font-mono text-[10px] text-slate-300"
+                >
+                  Throw {simResult.distanceM} m · Beam Ø{' '}
+                  {simResult.beamDiameterM !== null ? `${simResult.beamDiameterM} m` : 'Unknown'} ·
+                  Center{' '}
+                  {simResult.centerIlluminanceLux !== null
+                    ? `${simResult.centerIlluminanceLux} lx`
+                    : 'Unknown'}{' '}
+                  ({simResult.modelKind})
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {fx!.kind !== 'fog-machine' && (
           <label className="flex cursor-pointer items-center justify-between pt-1 text-slate-200">
