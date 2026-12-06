@@ -1,15 +1,15 @@
 {
   "schema": "veldlux-board-sync-snapshot/1",
-  "generated_at": "2026-12-05T20:05:00Z",
-  "source": "docs/automation/STATE.json + durable board-sync queue",
+  "generated_at": "2026-12-06T15:05:30Z",
+  "source": "docs/automation/STATE.json + durable board-sync queue (~/.veldlux-automation/BOARD-SYNC.json)",
   "queue_entries_unsynced": [
     {
       "card_id": "cmx5xdluf002tp701ye76uo5t",
-      "candidate_sha": "9a124cc",
-      "evidence_path": "docs/automation/evidence/a04-handoff-zip-2026-12-05.md",
-      "checklist_result": "A04 slice 6: dependency-free offline ZIP handoff package (MANIFEST.md + project.json + BOM.csv + BOM.xlsx) in pure core, deterministic bytes, 74 tests pass",
+      "candidate_sha": "2ca39af",
+      "evidence_path": "docs/automation/evidence/f04-studio-refinement-integration-2026-12-06.md",
+      "checklist_result": "F-04 studio-refinement candidate (content of 8431709) integrated to automation/veldlux-mvp as merge e78bd03; full gate exit 0 on e78bd03: typecheck 0 errors, unit tests 234 pass/0 fail (34 files), build ok; E2E Scenarios A-H 22 pass/0 fail previously verified on 8431709; A01 suspended, A03 hard-delete off, main untouched",
       "proposed_status": "REVIEW"
     }
   ],
-  "notes": "Sanitized snapshot; no secrets, no real client data. Board MCP not called directly per automation contract; updates flow via durable board-sync queue."
+  "notes": "Sanitized snapshot; no secrets, no real client data. Board MCP not called directly per contract; updates flow via durable board-sync queue with idempotency key (card_id, candidate_sha, proposed_status)."
 }
