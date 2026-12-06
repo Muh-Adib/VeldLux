@@ -9,3 +9,4 @@ data/magic-splash/pdf_extracted/
 data/magic-splash/tests/
 docs/session-artifacts/
 test-results/
+.termul/
