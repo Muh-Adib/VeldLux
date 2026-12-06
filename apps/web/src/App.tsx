@@ -804,14 +804,15 @@ export const App: React.FC = () => {
           onIsolateLayer={(layerId) => dispatch({ type: 'ISOLATE_LAYER', layerId })}
           onSetLayerRole={(layerId, role) => dispatch({ type: 'SET_LAYER_ROLE', layerId, role })}
           onUpdateGroup={(grp) => dispatch({ type: 'UPSERT_GROUPS', groups: [grp] })}
-          onCreateGroupFromSelection={(name, ids) =>
+          onCreateGroupFromSelection={(name, ids, orientation = 'custom', color = '#22d3ee') =>
             dispatch({
               type: 'CREATE_GROUP_FROM_SELECTION',
               groupId: `grp-${Date.now().toString(36).slice(-4)}`,
               name,
-              orientation: 'custom',
-              color: '#c084fc',
+              orientation,
+              color,
               projectorIds: ids,
+              blendEnabled: false,
             })
           }
           onAddQuickFixture={handleAddQuickFixture}
@@ -823,9 +824,19 @@ export const App: React.FC = () => {
               orientation: 'custom',
               color: '#c084fc',
               projectorIds: [],
+              blendEnabled: false,
             })
           }
           onDeleteGroup={(groupId) => dispatch({ type: 'DELETE_GROUP', groupId })}
+          onOpenAddProjector={() => setAddProjectorOpen(true)}
+          onImport3DFile={(file) => void handleImport3DModel(file)}
+          onUngroupProjectors={(projectorIds) => dispatch({ type: 'UNGROUP_PROJECTORS', projectorIds })}
+          onRemoveGroupMembers={(groupId, projectorIds) =>
+            dispatch({ type: 'REMOVE_GROUP_MEMBERS', groupId, projectorIds })
+          }
+          onReorderGroupMembers={(groupId, orderedProjectorIds) =>
+            dispatch({ type: 'REORDER_GROUP_MEMBERS', groupId, orderedProjectorIds })
+          }
         />
 
         <main className="relative flex min-w-0 flex-1 flex-col">
