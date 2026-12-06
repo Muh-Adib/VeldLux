@@ -1,7 +1,7 @@
 # VeldLux 2.0 Consolidation & P0 Delivery Evidence Report (2026-12-06)
 
 - **Branch**: `feat/veldlux-p0-consolidation` (from `feat/senior-dev-execution-2026-12-06` `ea08105`, keeping `main` at `c4e7727`)
-- **Verified Code SHA**: `55f7634`
+- **Verified Code SHA**: `23bcb8d`
 - **Draft PR**: [#2](https://github.com/Muh-Adib/VeldLux/pull/2)
 - **Troupe Automation (`A01`)**: `SUSPENDED` (manual execution only; `/private/tmp/vlx-auto` and port `5175` untouched)
 - **Hard Delete (`A03`)**: `OFF` (only safe dry-run preview; zero destructive background purges)
@@ -19,13 +19,24 @@
 | **Workstream E — Multi-Cue Show Stack (`F-10`)** | `VERIFIED` | `0462eca`, `PlayDock.tsx`, `store.ts`, `pdf-handoff.test.ts` | `UPSERT_CUE`, `DELETE_CUE`, `TRIGGER_CUE` (enabled in Simulate mode), PlayDock Step 6 cue capture/trigger/fade controls, `.flx.json`/ZIP round-trip. |
 | **Workstream F — Vector A4/A3 PDF (`F-11`) & Clean Offline ZIP Reopen** | `VERIFIED` | `0462eca`, `packages/core/src/pdfWriter.ts`, `handoffZip.ts`, `offline-clean-reopen.spec.ts` | `riderToPdf` (A4 `[0 0 595.28 841.89]`) + `planToPdf` (A3 `[0 0 1190.55 841.89]` Floor/Elevation/Section), bundled in 8-entry ZIP, exported via TopBar, verified in brand-new offline `BrowserContext` (`offline-clean-reopen.spec.ts` 1/1). |
 
-## 2. Release Gate Outputs (`55f7634`)
+## 2. Independent Review Remediation (`23bcb8d`)
+
+- Reviewer subagent (`6f26c80c`) identified **0 P0**, **5 P1**, and **7 P2** items on `d67100c`.
+- **All 5 P1 findings fixed and regression-verified in `23bcb8d`**:
+  1. `PlayDock.tsx` Step 6 Cue Stack vertical stacking below walkthrough controls (`w-full space-y-2` wrapper, verified by `offline-clean-reopen.spec.ts` bounding-box check).
+  2. `App.tsx` + `store.ts` offline `.flx.json`/ZIP reopen now runs `validateProjectSnapshot`, `rehydrateProjectAssets`, and `extrudeVenueFromFloorPlan` (verified by unit regression in `pdf-handoff.test.ts`).
+  3. `InspectorPanel.tsx` + `App.tsx` full `disabled={isSimulate}` enforcement across Projector & Fixture Inspector + `inspector-simulate-notice` + guarded `setSelectedId`.
+  4. `store.ts` `exportTechRiderHtml()` HTML escaping against `<script>`/tag injection (verified in `pdf-handoff.test.ts`).
+  5. `pdfWriter.ts` + `riderDoc.ts` finite bounds/scale sanitization + `\r\n\t` PDF string escaping + full `xref` byte-offset validation test.
+  - Also hardened `vite.config.ts` dev static containment, added `Sample Project Test/` to `.gitignore`, fixed modal `Escape` priority, and prevented duplicate Undo snapshots on `datum-origin` blur.
+
+## 3. Release Gate Outputs (`23bcb8d`)
 
 - `bun install --frozen-lockfile`: **exit 0** (`244 installs across 319 packages (no changes)`)
 - `bun run typecheck`: **exit 0** (`packages/core`, `packages/mcp-server`, `apps/web` — 0 TypeScript errors)
-- `bun run test`: **exit 0** (`221 pass, 0 fail, 1802 expect() calls` across `32` test files in `4.45s`; note `detectAdditionalObjects` optional real Sample 2 assertion inside `core.test.ts` continues to log its explicit skip notice when external client sample isn't bundled)
-- `bun run build`: **exit 0** (`dist/assets/index-nc7lKBos.js`, `486.68 kB` gzip)
-- `VLX_E2E_PORT=5176 VLX_E2E_BASE=http://127.0.0.1:5176 bunx playwright test`: **exit 0** (**18 passed, 0 failed** in `1.9m`):
+- `bun run test`: **exit 0** (`223 pass, 0 fail, 1827 expect() calls` across `32` test files in `5.56s`; note `detectAdditionalObjects` optional real Sample 2 assertion inside `core.test.ts` continues to log its explicit skip notice when external client sample isn't bundled)
+- `bun run build`: **exit 0** (`dist/assets/index-zpMZZrzK.js`, `487.29 kB` gzip)
+- `VLX_E2E_PORT=5176 VLX_E2E_BASE=http://127.0.0.1:5176 bunx playwright test`: **exit 0** (**18 passed, 0 failed** in `2.9m`):
   - `account-settings.spec.ts` (1/1)
   - `batch2-storage-media.spec.ts` (2/2)
   - `equipment-workflows.spec.ts` (1/1)
@@ -33,5 +44,5 @@
   - `f05-workspace-mode.spec.ts` (3/3)
   - `handoff-export.spec.ts` (2/2)
   - `offline-clean-reopen.spec.ts` (1/1)
-  - `ui-ux-responsive.spec.ts` (2/2 — perf baseline: `1280x800` `loadMs=5391, switchMs=1167`; `1440x900` `loadMs=4926, switchMs=905` under sequential E2E load; isolated baseline `loadMs=2814/2670, switchMs=369/397`)
+  - `ui-ux-responsive.spec.ts` (2/2 — sequential run `loadMs=8025/8559, switchMs=1404/1416`; isolated run `loadMs=2814/2670, switchMs=369/397`)
   - `webm-playback.spec.ts` (2/2)
