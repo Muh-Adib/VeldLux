@@ -60,6 +60,9 @@ interface TopBarProps {
   onExportTechRiderHtml: () => void;
   onExportTechRiderPdf: () => void;
   onExportFlxJson: () => void;
+  onExportHandoffZip: () => void;
+  onExportPlanSvg: () => void;
+  onExportRiderTxt: () => void;
   onEnable1to1: () => void;
   onWorkspaceMode: (mode: 'design' | 'simulate') => void;
 }
@@ -103,6 +106,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onExportTechRiderPdf,
   onExportTechRiderHtml,
   onExportFlxJson,
+  onExportHandoffZip,
+  onExportPlanSvg,
+  onExportRiderTxt,
   onEnable1to1,
   onWorkspaceMode,
 }) => {
@@ -110,7 +116,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const meshFileRef = useRef<HTMLInputElement>(null);
 
   return (
-    <header className="flex h-11 shrink-0 items-center justify-between gap-1.5 border-b border-slate-800 bg-[#0f141e] px-2.5 text-[11px]">
+    <header className="flex h-11 shrink-0 items-center justify-between gap-1.5 overflow-x-auto border-b border-slate-800 bg-[#0f141e] px-2.5 text-[11px]">
       {/* Brand, Preset Switcher & Undo/Redo */}
       <div className="flex shrink-0 items-center gap-1.5">
         <div className="flex items-center gap-1">
@@ -459,6 +465,37 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <Download className="h-3.5 w-3.5" />
           Rider
+        </button>
+
+        <button
+          type="button"
+          data-testid="topbar-export-rider-txt"
+          onClick={onExportRiderTxt}
+          className="rounded-md border border-slate-700 bg-slate-800/70 px-2 py-1 text-slate-200 hover:border-slate-500"
+          title="Export A4 Technical Rider (.txt)"
+        >
+          A4 TXT
+        </button>
+
+        <button
+          type="button"
+          data-testid="topbar-export-plan-svg"
+          onClick={onExportPlanSvg}
+          className="rounded-md border border-slate-700 bg-slate-800/70 px-2 py-1 text-slate-200 hover:border-slate-500"
+          title="Export A3 Scaled Floor Plan (.svg)"
+        >
+          A3 SVG
+        </button>
+
+        <button
+          type="button"
+          data-testid="topbar-export-handoff-zip"
+          onClick={onExportHandoffZip}
+          className="flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-1 font-medium text-amber-200 hover:bg-amber-500/25"
+          title="Export Offline Handoff Package (.zip: project, BOM CSV/XLSX, Rider TXT, Plan A3 SVG)"
+        >
+          <Download className="h-3.5 w-3.5" />
+          ZIP
         </button>
       </div>
     </header>

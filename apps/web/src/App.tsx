@@ -45,6 +45,12 @@ import {
 } from './lib/projectRehydration';
 import { Viewport3D, type MeasurePoints } from './components/Viewport3D';
 import { connectLiveSync, type LiveSyncClient } from './lib/liveSync';
+import {
+  downloadBinary,
+  exportHandoffZipBytes,
+  exportPlanSvg,
+  exportRiderText,
+} from './lib/handoffExport';
 import { clearTabPresence, publishTabPresence } from './lib/crossTabCoordinator';
 
 const LOCAL_DRAFT_KEY = 'veldlux_studio_v2_saved_snapshot';
@@ -534,6 +540,21 @@ export const App: React.FC = () => {
             'application/json',
           )
         }
+        onExportHandoffZip={() => {
+          const { zipBytes, revision } = exportHandoffZipBytes(project);
+          downloadBinary(`${project.id}-handoff-${revision}.zip`, zipBytes, 'application/zip');
+          flashNotice(`Exported offline Handoff ZIP (${revision})`);
+        }}
+        onExportPlanSvg={() => {
+          const { planSvg, revision } = exportPlanSvg(project);
+          downloadBinary(`${project.id}-plan-a3-${revision}.svg`, planSvg, 'image/svg+xml;charset=utf-8');
+          flashNotice(`Exported A3 Scaled Plan SVG (${revision})`);
+        }}
+        onExportRiderTxt={() => {
+          const { riderText, revision } = exportRiderText(project);
+          downloadBinary(`${project.id}-rider-a4-${revision}.txt`, riderText, 'text/plain;charset=utf-8');
+          flashNotice(`Exported A4 Rider TXT (${revision})`);
+        }}
         onEnable1to1={() => dispatch({ type: 'ENABLE_CALIBRATION_1TO1' })}
         onWorkspaceMode={(mode) => dispatch({ type: 'SET_WORKSPACE_MODE', mode })}
       />

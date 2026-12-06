@@ -1,0 +1,104 @@
+/**
+ * Thin UI adapter for A04/F-11 engineering handoff exports.
+ *
+ * Zero business logic here: all aggregation, QC cross-checks, XLSX/TXT/SVG
+ * serialization, and deterministic ZIP packaging live in `@veldlux/core`.
+ */
+import {
+  buildHandoffZip,
+  computeBomQc,
+  computeEquipmentInventory,
+  inventoryToXlsx,
+  planToSvg,
+  riderToText,
+  type VeldLuxProject,
+} from '@veldlux/core';
+
+export interface ProjectHandoffArtifacts {
+  revision: string;
+  snapshotDate: string;
+  xlsxBytes: Uint8Array;
+  riderText: string;
+  planSvg: string;
+  zipBytes: Uint8Array;
+}
+
+function makeMeta(project: VeldLuxProject, nowIso: string) {
+  const revision = `r${project.revision ?? 1}`;
+  return {
+    projectName: project.name,
+    snapshotDate: nowIso.slice(0, 10),
+    revision,
+    projectRevision: project.revision,
+    generatedAtIso: nowIso,
+  };
+}
+
+export function exportBomXlsxBytes(
+  project: VeldLuxProject,
+  nowIso: string = new Date().toISOString(),
+): { revision: string; xlsxBytes: Uint8Array } {
+  const meta = makeMeta(project, nowIso);
+  const inventory = computeEquipmentInventory(project.fixtures, project.projectors);
+  return { revision: meta.revision, xlsxBytes: inventoryToXlsx(inventory, meta) };
+}
+
+export function exportRiderText(
+  project: VeldLuxProject,
+  nowIso: string = new Date().toISOString(),
+): { revision: string; riderText: string } {
+  const meta = makeMeta(project, nowIso);
+  const inventory = computeEquipmentInventory(project.fixtures, project.projectors);
+  const qc = computeBomQc(project.projectors, project.venue);
+  return { revision: meta.revision, riderText: riderToText(project, inventory, qc, meta) };
+}
+
+export function exportPlanSvg(
+  project: VeldLuxProject,
+  nowIso: string = new Date().toISOString(),
+): { revision: string; planSvg: string } {
+  const meta = makeMeta(project, nowIso);
+  return { revision: meta.revision, planSvg: planToSvg(project, meta) };
+}
+
+export function exportHandoffZipBytes(
+  project: VeldLuxProject,
+  nowIso: string = new Date().toISOString(),
+): { revision: string; zipBytes: Uint8Array } {
+  const meta = makeMeta(project, nowIso);
+  const inventory = computeEquipmentInventory(project.fixtures, project.projectors);
+  const qc = computeBomQc(project.projectors, project.venue);
+  return { revision: meta.revision, zipBytes: buildHandoffZip({ project, inventory, meta, qc }) };
+}
+
+export function buildProjectHandoffArtifacts(
+  project: VeldLuxProject,
+  nowIso: string = new Date().toISOString(),
+): ProjectHandoffArtifacts {
+  const meta = makeMeta(project, nowIso);
+  const inventory = computeEquipmentInventory(project.fixtures, project.projectors);
+  const qc = computeBomQc(project.projectors, project.venue);
+
+  return {
+    revision: meta.revision,
+    snapshotDate: meta.snapshotDate,
+    xlsxBytes: inventoryToXlsx(inventory, meta),
+    riderText: riderToText(project, inventory, qc, meta),
+    planSvg: planToSvg(project, meta),
+    zipBytes: buildHandoffZip({ project, inventory, meta, qc }),
+  };
+}
+
+export function downloadBinary(
+  filename: string,
+  data: Uint8Array | string,
+  mime: string,
+): void {
+  const blob = new Blob([data as BlobPart], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}

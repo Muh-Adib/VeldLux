@@ -9,12 +9,17 @@
  */
 import React from 'react';
 import { computeEquipmentInventory, computeBomQc, buildHandoffZip, inventoryToCsv, type VeldLuxProject, type EquipmentInventoryLine } from '@veldlux/core';
+import {
+  downloadBinary,
+  exportBomXlsxBytes,
+} from '../lib/handoffExport';
 
 export const EQUIP_TESTIDS = {
   root: 'equipment-inventory',
   line: (key: string) => `equip-line-${key}`,
   disclaimer: 'equipment-inventory-disclaimer',
   exportCsv: 'equipment-inventory-export-csv',
+  exportXlsx: 'equipment-inventory-export-xlsx',
   exportHandoffZip: 'equipment-inventory-export-handoff-zip',
 } as const;
 
@@ -32,9 +37,10 @@ export const EquipmentInventoryPanel: React.FC<{
   projectors: unknown[];
   /** Approved project snapshot for the offline handoff ZIP. */
   project: VeldLuxProject;
-  /** Revision label stamped into the CSV meta rows for traceability. */
+  /** Revision label stamped into the CSV/ZIP meta rows for traceability. */
   revision?: string;
-}> = ({ fixtures, projectors, project, revision = 'r1' }) => {
+}> = ({ fixtures, projectors, project, revision }) => {
+  const effectiveRevision = revision ?? `r${project.revision ?? 1}`;
   const inv = computeEquipmentInventory(
     fixtures as never,
     projectors as never,
@@ -54,11 +60,11 @@ export const EquipmentInventoryPanel: React.FC<{
   const handleExportCsv = () => {
     // Presentation-only: serializes the already-aggregated pure-core contract.
     const csv = inventoryToCsv(inv, {
-      projectName: 'VeldLux Project',
+      projectName: project.name,
       snapshotDate,
-      revision,
+      revision: effectiveRevision,
     });
-    download(csv, `equipment-bom-${revision}.csv`, 'text/csv;charset=utf-8');
+    download(csv, `equipment-bom-${effectiveRevision}.csv`, 'text/csv;charset=utf-8');
   };
 
   const handleExportHandoffZip = () => {
@@ -70,12 +76,23 @@ export const EquipmentInventoryPanel: React.FC<{
       meta: {
         projectName: project.name,
         snapshotDate,
-        revision,
+        revision: effectiveRevision,
+        projectRevision: project.revision,
         generatedAtIso: new Date().toISOString(),
       },
       qc,
     });
-    download(zip, `handoff-${revision}.zip`, 'application/zip');
+    download(zip, `handoff-${effectiveRevision}.zip`, 'application/zip');
+  };
+
+  const handleExportXlsx = () => {
+    // Presentation-only: delegates Workbook generation to pure-core via thin adapter.
+    const { xlsxBytes, revision: rev } = exportBomXlsxBytes(project);
+    downloadBinary(
+      `equipment-bom-${rev}.xlsx`,
+      xlsxBytes,
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
   };
 
   return (
@@ -132,14 +149,25 @@ export const EquipmentInventoryPanel: React.FC<{
         <p className="text-slate-500">No equipment placed yet.</p>
       )}
 
-      <button
-        type="button"
-        data-testid={EQUIP_TESTIDS.exportCsv}
-        onClick={handleExportCsv}
-        className="w-full rounded border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 text-[10px] font-medium text-cyan-200 hover:bg-cyan-500/20"
-      >
-        Export BOM CSV
-      </button>
+      <div className="grid grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          data-testid={EQUIP_TESTIDS.exportCsv}
+          onClick={handleExportCsv}
+          className="w-full rounded border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 text-[10px] font-medium text-cyan-200 hover:bg-cyan-500/20"
+        >
+          Export BOM CSV
+        </button>
+
+        <button
+          type="button"
+          data-testid={EQUIP_TESTIDS.exportXlsx}
+          onClick={handleExportXlsx}
+          className="w-full rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/20"
+        >
+          Export BOM XLSX
+        </button>
+      </div>
 
       <button
         type="button"
