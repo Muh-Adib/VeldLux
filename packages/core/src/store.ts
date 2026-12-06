@@ -821,11 +821,57 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     );
   }
 
+  const ext =
+    raw.veldluxExtensions && typeof raw.veldluxExtensions === 'object'
+      ? (raw.veldluxExtensions as {
+          displayUnit?: VeldLuxProject['displayUnit'];
+          fixtures?: VeldLuxProject['fixtures'];
+          ledWalls?: VeldLuxProject['ledWalls'];
+          stageDatum?: VeldLuxProject['stageDatum'];
+          venueMeta?: {
+            id?: string;
+            name?: string;
+            fileName?: string;
+            sourceKind?: Venue['sourceKind'];
+            modelUrl?: string;
+            scaleVerified?: boolean;
+            scaleReference?: string;
+            floorPlan?: Venue['floorPlan'];
+            trusses?: Venue['trusses'];
+            soffits?: Venue['soffits'];
+          };
+          groupMedia?: Record<
+            string,
+            Pick<
+              ScreenGroup,
+              | 'mediaMode'
+              | 'mediaKind'
+              | 'mediaUrl'
+              | 'mediaName'
+              | 'fitMode'
+              | 'blendEnabled'
+              | 'canvasShape'
+              | 'solo'
+              | 'muted'
+            >
+          >;
+        })
+      : undefined;
+
   const normalizedScale = detectScaleFactor(fallbackVenue.bounds);
+  const vMeta = ext?.venueMeta;
   const venue: Venue = {
     ...fallbackVenue,
-    name: String(modelObj?.name ?? fallbackVenue.name),
-    fileName: String(modelObj?.fileName ?? fallbackVenue.fileName),
+    id: vMeta?.id ?? fallbackVenue.id,
+    name: String(vMeta?.name ?? modelObj?.name ?? fallbackVenue.name),
+    fileName: String(vMeta?.fileName ?? modelObj?.fileName ?? fallbackVenue.fileName),
+    sourceKind: vMeta?.sourceKind ?? fallbackVenue.sourceKind,
+    modelUrl: vMeta?.modelUrl ?? fallbackVenue.modelUrl,
+    scaleVerified: vMeta?.scaleVerified ?? fallbackVenue.scaleVerified,
+    scaleReference: vMeta?.scaleReference ?? fallbackVenue.scaleReference,
+    floorPlan: vMeta?.floorPlan ?? fallbackVenue.floorPlan,
+    trusses: Array.isArray(vMeta?.trusses) ? vMeta.trusses : fallbackVenue.trusses,
+    soffits: Array.isArray(vMeta?.soffits) ? vMeta.soffits : fallbackVenue.soffits,
     ...normalizedScale,
     reflectance: Number(settings.physicalPreviewSurfaceReflectance ?? fallbackVenue.reflectance ?? 0.6),
     screenGain: Number(settings.physicalPreviewScreenGain ?? fallbackVenue.screenGain ?? 1.0),
@@ -841,15 +887,6 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
   };
 
   const detected = detectSurfacesAndSlices(groups, projectors, venue);
-  const ext =
-    raw.veldluxExtensions && typeof raw.veldluxExtensions === 'object'
-      ? (raw.veldluxExtensions as {
-          fixtures?: VeldLuxProject['fixtures'];
-          ledWalls?: VeldLuxProject['ledWalls'];
-          stageDatum?: VeldLuxProject['stageDatum'];
-          groupMedia?: Record<string, Pick<ScreenGroup, 'mediaMode' | 'mediaKind' | 'mediaUrl' | 'mediaName'>>;
-        })
-      : undefined;
 
   const restoredGroups = ext?.groupMedia
     ? detected.groups.map((g) => {
@@ -863,7 +900,7 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     revision: 1,
     id: String(raw.projectId ?? 'imported-veldlux'),
     name: String(raw.name ?? 'Imported FieldLux Project'),
-    displayUnit: 'mm',
+    displayUnit: ext?.displayUnit === 'm' || ext?.displayUnit === 'mm' ? ext.displayUnit : 'mm',
     ambientLux: Number(settings.ambientLux ?? 50),
     layoutBrightness: Number(settings.layoutViewBrightness ?? 0.45),
     heatmapMaxLux: Number(settings.heatmapMaxLux ?? 300),
@@ -896,7 +933,7 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
     objects['model_venue'] = {
       id: 'model_venue',
       type: 'model',
-      name: project.venue.fileName,
+      name: project.venue.name,
       fileName: project.venue.fileName,
       sourceUnit: 'm',
       sourceUpAxis: 'Y',
@@ -1003,9 +1040,22 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
       physicalPreviewScreenGain: project.venue.screenGain ?? 1.0,
     },
     veldluxExtensions: {
+      displayUnit: project.displayUnit,
       fixtures: project.fixtures,
       ledWalls: project.ledWalls ?? [],
       stageDatum: project.stageDatum,
+      venueMeta: {
+        id: project.venue.id,
+        name: project.venue.name,
+        fileName: project.venue.fileName,
+        sourceKind: project.venue.sourceKind,
+        modelUrl: project.venue.modelUrl,
+        scaleVerified: project.venue.scaleVerified,
+        scaleReference: project.venue.scaleReference,
+        floorPlan: project.venue.floorPlan,
+        trusses: project.venue.trusses,
+        soffits: project.venue.soffits,
+      },
       groupMedia: Object.fromEntries(
         project.groups.map((g) => [
           g.id,
@@ -1014,6 +1064,11 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
             mediaKind: g.mediaKind,
             mediaUrl: g.mediaUrl,
             mediaName: g.mediaName,
+            fitMode: g.fitMode,
+            blendEnabled: g.blendEnabled,
+            canvasShape: g.canvasShape,
+            solo: g.solo,
+            muted: g.muted,
           },
         ]),
       ),

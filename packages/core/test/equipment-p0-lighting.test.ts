@@ -286,4 +286,45 @@ describe('Tahap 5 — Analytical Stage Lighting Simulation Across Scenarios', ()
     expect(report.limitations.some((l) => l.toLowerCase().includes('volumetric'))).toBe(true);
     expect(report.limitations.some((l) => l.toLowerCase().includes('safety'))).toBe(true);
   });
+
+  test('review regression: catalog beam/power inheritance, unknown DMX mode, and NaN fail-closed guards', () => {
+    const base = createProjectFromPreset('blank-studio');
+    // 1. hydrateStageFixture with specId but no beamAngleDeg must inherit catalog 14° (not FIXTURE_DEFAULTS 18°)
+    const hydratedSpot = hydrateStageFixture({
+      id: 'hyd-spot',
+      name: 'Catalog Spot',
+      kind: 'moving-head',
+      specId: 'generic-spot-moving-head',
+      position: { x: 0, y: 6, z: 0 },
+      target: { x: 0, y: 0, z: 0 },
+    });
+    expect(hydratedSpot.beamAngleDeg).toBe(14);
+    expect(hydratedSpot.powerWatts).toBe(380);
+
+    // 2. Unknown DMX mode & NaN universe/address fail cleanly
+    const dmxCheck = validateDmxPatch([
+      { ...hydratedSpot, dmxUniverse: 1, dmxAddress: 1, dmxModeName: 'nonexistent-mode' },
+      { ...hydratedSpot, id: 'nan-fx', name: 'NaN Addr', dmxUniverse: Number.NaN, dmxAddress: 1, dmxModeName: '16ch-Standard' },
+    ]);
+    expect(dmxCheck.warnings.some((w) => w.code === 'dmx-unpatched' && w.fixtureId === 'hyd-spot')).toBe(true);
+    expect(dmxCheck.errors.some((e) => e.code === 'dmx-out-of-range' && e.fixtureId === 'nan-fx')).toBe(true);
+
+    // 3. NaN LED wall cols/UV fail validation
+    const nanWall = evaluateLedWallGroup({
+      id: 'led-nan',
+      name: 'NaN Wall',
+      specId: 'indoor-p26-500x500',
+      cols: Number.NaN,
+      rows: 2,
+      origin: { x: 0, y: 1, z: -2 },
+      rotationDeg: 0,
+      processorCount: 1,
+      mapping: { sourceGroupId: 'g1', u0: Number.NaN, v0: 0, u1: 1, v1: 1 },
+    });
+    expect(nanWall.valid).toBe(false);
+
+    // 4. simulateStageLightingScenario uses inherited 14° beam cone without override
+    const sim = simulateStageLightingScenario([hydratedSpot], base.venue);
+    expect(sim.results[0].beamDiameterM).toBeCloseTo(2 * 6 * Math.tan((7 * Math.PI) / 180), 1);
+  });
 });

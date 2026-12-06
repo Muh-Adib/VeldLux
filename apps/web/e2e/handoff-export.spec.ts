@@ -78,6 +78,18 @@ test('exports coherent A4 TXT, A3 SVG, Handoff ZIP, and reopens .flx.json snapsh
   const chooser = await chooserPromise;
   await chooser.setFiles(flxPath!);
 
+  await pageA.waitForTimeout(400);
+
+  // Also test 1-click offline ZIP reopen directly via Open filechooser
+  const zipChooserPromise = pageA.waitForEvent('filechooser');
+  await pageA.getByRole('button', { name: 'Open', exact: true }).click();
+  const zipChooser = await zipChooserPromise;
+  await zipChooser.setFiles({
+    name: 'offline-handoff.zip',
+    mimeType: 'application/zip',
+    buffer: zipBytes,
+  });
+
   await pageA.waitForTimeout(500);
   expect(pageErrors).toEqual([]);
 });

@@ -35,6 +35,7 @@ export function hydrateStageFixture(
   partial: Partial<StageFixture> & Pick<StageFixture, 'id' | 'name' | 'kind' | 'position' | 'target'>,
 ): StageFixture {
   const defs = FIXTURE_DEFAULTS[partial.kind] ?? FIXTURE_DEFAULTS['led-par'];
+  const spec = partial.specId ? LIGHTING_CATALOG[partial.specId] : undefined;
   return {
     id: partial.id,
     name: partial.name,
@@ -45,8 +46,10 @@ export function hydrateStageFixture(
     target: { ...partial.target },
     colorHex: partial.colorHex ?? '#38bdf8',
     intensity: partial.intensity ?? 80,
-    beamAngleDeg: partial.beamAngleDeg ?? defs.beamAngleDeg,
-    powerWatts: partial.powerWatts ?? defs.powerWatts,
+    beamAngleDeg: partial.beamAngleDeg ?? spec?.beamAngleDeg.value ?? defs.beamAngleDeg,
+    powerWatts:
+      partial.powerWatts ??
+      (spec ? (spec.powerWattsMax.value ?? 0) : defs.powerWatts),
     castsShadow:
       partial.kind === 'fog-machine'
         ? (partial.castsShadow ?? false)
@@ -59,9 +62,9 @@ export function hydrateStageFixture(
     dmxUniverse: partial.dmxUniverse,
     specId: partial.specId,
     dmxModeName: partial.dmxModeName,
-    fieldAngleDeg: partial.fieldAngleDeg,
-    lumens: partial.lumens,
-    ipRequired: partial.ipRequired,
+    fieldAngleDeg: partial.fieldAngleDeg ?? spec?.fieldAngleDeg.value ?? undefined,
+    lumens: partial.lumens !== undefined ? partial.lumens : (spec ? spec.lumens.value : undefined),
+    ipRequired: partial.ipRequired ?? spec?.ipRequired,
     splDbAt1m: partial.splDbAt1m,
     coverageAngleDeg: partial.coverageAngleDeg,
   };

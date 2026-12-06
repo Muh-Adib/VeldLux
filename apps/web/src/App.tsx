@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   createMagicSplashPreset,
   createProjectFromPreset,
+  extractHandoffProjectSnapshot,
   getVenueMeshBuffers,
   importFlxJson,
   loadVenueFrom3DAsset,
@@ -389,15 +390,26 @@ export const App: React.FC = () => {
 
   const handleImportFlx = async (file: File) => {
     try {
-      const txt = await file.text();
-      const raw = JSON.parse(txt) as Record<string, unknown>;
+      let raw: Record<string, unknown>;
+      if (file.name.toLowerCase().endsWith('.zip')) {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        const extracted = extractHandoffProjectSnapshot(buf);
+        if (!extracted) {
+          flashNotice(`Invalid or missing project.json in "${file.name}"`);
+          return;
+        }
+        raw = extracted;
+      } else {
+        const txt = await file.text();
+        raw = JSON.parse(txt) as Record<string, unknown>;
+      }
       if (raw.version === '2.0' && raw.venue && raw.projectors) {
         dispatch({ type: 'REPLACE_PROJECT', project: raw as unknown as VeldLuxProject });
         flashNotice(`Opened VeldLux 2.0 project "${file.name}"`);
       } else {
         const converted = importFlxJson(raw, project.venue);
         dispatch({ type: 'REPLACE_PROJECT', project: converted });
-        flashNotice(`Imported FieldLux project (${converted.projectors.length} projectors)`);
+        flashNotice(`Imported project from "${file.name}" (${converted.projectors.length} projectors)`);
       }
     } catch (err) {
       flashNotice(`Import failed: ${String(err)}`);

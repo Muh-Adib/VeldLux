@@ -188,13 +188,52 @@ describe('Tahap 6 — F-09 Stage Datum, F-10 Recovery, & F-11 Coherent Single-Sn
 
     const extractedRaw = extractHandoffProjectSnapshot(zipBytes);
     expect(extractedRaw).not.toBeNull();
-    const reopened = importFlxJson(extractedRaw!, project.venue);
+    // Reopen against a completely fresh blank fallback venue (proving clean session recovery)
+    const freshFallbackVenue = createProjectFromPreset('blank-studio').venue;
+    const projectWithVenueMeta: VeldLuxProject = {
+      ...project,
+      displayUnit: 'm',
+      venue: {
+        ...project.venue,
+        name: 'Verified Custom Arena',
+        modelUrl: '/custom/arena.glb',
+        scaleVerified: true,
+        scaleReference: 'proscenium 14.0 m',
+      },
+      groups: project.groups.map((g, idx) =>
+        idx === 0 ? { ...g, fitMode: 'fill', blendEnabled: false } : g,
+      ),
+    };
+    const zipBytesWithMeta = buildHandoffZip({
+      project: projectWithVenueMeta,
+      inventory: inv,
+      meta: {
+        projectName: projectWithVenueMeta.name,
+        snapshotDate: '2026-12-06',
+        revision: 'r10',
+        projectRevision: 10,
+        generatedAtIso: '2026-12-06T07:00:00Z',
+      },
+    });
+    const extractedFull = extractHandoffProjectSnapshot(zipBytesWithMeta);
+    expect(extractedFull).not.toBeNull();
+    const reopened = importFlxJson(extractedFull!, freshFallbackVenue);
 
+    expect(reopened.displayUnit).toBe('m');
+    expect(reopened.venue.name).toBe('Verified Custom Arena');
+    expect(reopened.venue.modelUrl).toBe('/custom/arena.glb');
+    expect(reopened.venue.scaleVerified).toBe(true);
+    expect(reopened.venue.scaleReference).toBe('proscenium 14.0 m');
+    expect(reopened.groups[0].fitMode).toBe('fill');
+    expect(reopened.groups[0].blendEnabled).toBe(false);
     expect(reopened.fixtures.length).toBe(1);
     expect(reopened.fixtures[0].specId).toBe('generic-led-par-rgbw');
     expect(reopened.fixtures[0].dmxAddress).toBe(10);
     expect(reopened.ledWalls?.length).toBe(1);
     expect(resolveStageDatum(reopened).label).toBe('Main Datum');
+
+    // Truncated ZIP fails closed returning null (no crash)
+    expect(extractHandoffProjectSnapshot(zipBytes.slice(0, 18))).toBeNull();
 
     // F-10 missing-media check after offline reopen when local IndexedDB lacks the asset
     const missing = findMissingMediaGroups(reopened, new Set());
@@ -203,7 +242,7 @@ describe('Tahap 6 — F-09 Stage Datum, F-10 Recovery, & F-11 Coherent Single-Sn
 
     // Also direct exportFlxJson round-trip preserves stageDatum
     const rawDirect = exportFlxJson(project);
-    const reimportedDirect = importFlxJson(rawDirect, project.venue);
+    const reimportedDirect = importFlxJson(rawDirect, freshFallbackVenue);
     expect(reimportedDirect.stageDatum?.originM.x).toBeCloseTo(1.5, 5);
   });
 });

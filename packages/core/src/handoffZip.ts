@@ -171,10 +171,17 @@ export function extractHandoffProjectSnapshot(zipBytes: Uint8Array): Record<stri
     const extraLen = u16(offset + 28);
     const nameStart = offset + 30;
     const dataStart = nameStart + nameLen + extraLen;
+    if (nameStart + nameLen > zipBytes.length || dataStart + compSize > zipBytes.length) {
+      return null;
+    }
     const name = new TextDecoder().decode(zipBytes.slice(nameStart, nameStart + nameLen));
     if (name === HANDOFF_PROJECT_NAME && method === 0) {
-      const jsonText = new TextDecoder().decode(zipBytes.slice(dataStart, dataStart + compSize));
-      return JSON.parse(jsonText) as Record<string, unknown>;
+      try {
+        const jsonText = new TextDecoder().decode(zipBytes.slice(dataStart, dataStart + compSize));
+        return JSON.parse(jsonText) as Record<string, unknown>;
+      } catch {
+        return null;
+      }
     }
     offset = dataStart + compSize;
   }

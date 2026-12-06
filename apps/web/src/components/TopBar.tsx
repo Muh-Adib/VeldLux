@@ -435,7 +435,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <input
           ref={jsonFileRef}
           type="file"
-          accept=".json,.flx.json"
+          accept=".json,.flx.json,.zip"
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0];

@@ -122,9 +122,12 @@ export const EquipmentInventoryPanel: React.FC<{
         <div className="font-semibold uppercase tracking-wider text-slate-300">
           Equipment Inventory
         </div>
-        <div className="text-slate-400">
+        <div
+          className="text-slate-400"
+          title={`BOM est. ${fmtPower(inv.totalPowerWatts)} · P0 Installed ${fmtPower(powerNet.installedLoadW)} / Operating ${fmtPower(powerNet.operatingLoadW)}`}
+        >
           {inv.projectorCount} proj · {inv.fixtureCount} fx ·{' '}
-          <span className="font-mono text-amber-300">{fmtPower(inv.totalPowerWatts)}</span>
+          <span className="font-mono text-amber-300">{fmtPower(powerNet.installedLoadW)}</span>
         </div>
       </div>
 

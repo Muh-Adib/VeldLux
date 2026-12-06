@@ -283,7 +283,20 @@ export function validateDmxPatch(
   for (const fx of fixtures) {
     if (fx.kind === 'audio-speaker') continue;
     const spec = fx.specId ? lightingCatalog[fx.specId] : undefined;
-    const modeSpec = spec?.dmxModes?.find((m) => m.name === fx.dmxModeName) ?? spec?.dmxModes?.[0];
+    let modeSpec = fx.dmxModeName
+      ? spec?.dmxModes?.find((m) => m.name === fx.dmxModeName)
+      : spec?.dmxModes?.[0];
+    if (fx.dmxModeName && spec && !modeSpec) {
+      warnings.push({
+        code: 'dmx-unpatched',
+        severity: 'warning',
+        universe: fx.dmxUniverse,
+        fixtureId: fx.id,
+        fixtureName: fx.name,
+        message: `"${fx.name}" references unknown DMX mode "${fx.dmxModeName}" for spec "${spec.id}"`,
+      });
+      continue;
+    }
     const chCount = modeSpec?.channelCount ?? null;
 
     if (fx.dmxUniverse == null || fx.dmxAddress == null || chCount == null) {
@@ -294,6 +307,23 @@ export function validateDmxPatch(
         fixtureId: fx.id,
         fixtureName: fx.name,
         message: `"${fx.name}" is unpatched (missing universe, start address, or DMX mode channel footprint)`,
+      });
+      continue;
+    }
+
+    if (
+      !Number.isFinite(fx.dmxUniverse) ||
+      !Number.isInteger(fx.dmxUniverse) ||
+      !Number.isFinite(fx.dmxAddress) ||
+      !Number.isInteger(fx.dmxAddress)
+    ) {
+      errors.push({
+        code: 'dmx-out-of-range',
+        severity: 'error',
+        universe: Number.isFinite(fx.dmxUniverse) ? fx.dmxUniverse : undefined,
+        fixtureId: fx.id,
+        fixtureName: fx.name,
+        message: `"${fx.name}" DMX universe/address must be finite integers`,
       });
       continue;
     }
@@ -375,19 +405,28 @@ export function evaluateLedWallGroup(
   catalog: Record<string, LedWallSpec> = LED_WALL_CATALOG,
 ): LedWallEvaluation {
   const issues: string[] = [];
-  const cols = Math.max(0, Math.floor(group.cols));
-  const rows = Math.max(0, Math.floor(group.rows));
+  const validGridNums =
+    Number.isFinite(group.cols) &&
+    Number.isInteger(group.cols) &&
+    Number.isFinite(group.rows) &&
+    Number.isInteger(group.rows);
+  const cols = validGridNums ? Math.max(0, group.cols) : 0;
+  const rows = validGridNums ? Math.max(0, group.rows) : 0;
   const cabinetCount = cols * rows;
-  if (cabinetCount < 1) {
-    issues.push('LED wall requires cols * rows >= 1');
+  if (!validGridNums || cabinetCount < 1) {
+    issues.push('LED wall requires finite integer cols * rows >= 1');
   }
-  if (group.processorCount < 1) {
-    issues.push('LED wall requires at least 1 video processor');
+  if (!Number.isFinite(group.processorCount) || !Number.isInteger(group.processorCount) || group.processorCount < 1) {
+    issues.push('LED wall requires at least 1 finite integer video processor');
   }
   let mappingValid = true;
   if (group.mapping) {
     const { u0, v0, u1, v1 } = group.mapping;
     if (
+      !Number.isFinite(u0) ||
+      !Number.isFinite(v0) ||
+      !Number.isFinite(u1) ||
+      !Number.isFinite(v1) ||
       u0 < 0 ||
       u1 > 1 ||
       v0 < 0 ||
@@ -396,7 +435,7 @@ export function evaluateLedWallGroup(
       v1 <= v0
     ) {
       mappingValid = false;
-      issues.push('LED wall pixel-map UV region must satisfy 0 <= u0 < u1 <= 1 and 0 <= v0 < v1 <= 1');
+      issues.push('LED wall pixel-map UV region must satisfy finite 0 <= u0 < u1 <= 1 and 0 <= v0 < v1 <= 1');
     }
   }
 
@@ -532,10 +571,16 @@ export function computePowerAndNetworkSummary(
   for (const fx of fixtures) {
     const lightSpec = fx.specId ? LIGHTING_CATALOG[fx.specId] : undefined;
     const atmoSpec = fx.specId ? ATMOSPHERE_CATALOG[fx.specId] : undefined;
-    const resolvedWatts =
-      lightSpec?.powerWattsMax.value ??
-      atmoSpec?.powerWattsMax.value ??
-      (fx.powerWatts > 0 ? fx.powerWatts : null);
+    // Never mask an explicit catalog null (`Unknown`) with hydrated fallback defaults
+    const resolvedWatts = lightSpec
+      ? lightSpec.powerWattsMax.value
+      : atmoSpec
+        ? atmoSpec.powerWattsMax.value
+        : fx.specId
+          ? null
+          : fx.powerWatts > 0
+            ? fx.powerWatts
+            : null;
 
     if (resolvedWatts === null || !Number.isFinite(resolvedWatts) || resolvedWatts <= 0) {
       unknownLoadCount += 1;
