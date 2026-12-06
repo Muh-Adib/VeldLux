@@ -48,6 +48,55 @@ export const HANDOFF_BOM_XLSX_NAME = 'BOM.xlsx';
 export const HANDOFF_RIDER_NAME = 'RIDER.txt';
 export const HANDOFF_PLAN_NAME = 'PLAN-A3.svg';
 
+export type AssetDistributionClass = 'permitted-open' | 'user-local' | 'restricted-internal' | 'unknown';
+
+export function classifyAssetDistribution(urlOrPath: string | undefined): {
+  classification: AssetDistributionClass;
+  includeInDistributableZip: boolean;
+  reason: string;
+} {
+  const raw = (urlOrPath ?? '').trim();
+  if (!raw) {
+    return {
+      classification: 'unknown',
+      includeInDistributableZip: false,
+      reason: 'no asset path specified',
+    };
+  }
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes('/magic-splash/') ||
+    lower.includes('wahana') ||
+    lower.includes('/show-media/') ||
+    lower.includes('sample project test')
+  ) {
+    return {
+      classification: 'restricted-internal',
+      includeInDistributableZip: false,
+      reason: 'internal client/project asset without public redistribution license',
+    };
+  }
+  if (lower.startsWith('media-library://')) {
+    return {
+      classification: 'user-local',
+      includeInDistributableZip: true,
+      reason: 'operator-uploaded local library asset reference',
+    };
+  }
+  if (lower.includes('external/fox.glb') || lower.endsWith('.obj') || lower === 'embedded/procedural') {
+    return {
+      classification: 'permitted-open',
+      includeInDistributableZip: true,
+      reason: 'open/synthetic fixture or procedural scene',
+    };
+  }
+  return {
+    classification: 'unknown',
+    includeInDistributableZip: false,
+    reason: 'license/distribution status unverified — excluded by default',
+  };
+}
+
 export function handoffManifest(
   project: VeldLuxProject,
   inventory: EquipmentInventory,
@@ -80,13 +129,16 @@ export function handoffManifest(
     '',
     '## Asset Manifest',
     '',
-    `- venue geometry: ${project.venue.fileName} (source: ${project.venue.modelUrl ?? 'embedded/procedural'})`,
+    (() => {
+      const vClass = classifyAssetDistribution(project.venue.modelUrl ?? project.venue.fileName);
+      return `- venue geometry: ${project.venue.fileName} (source: ${project.venue.modelUrl ?? 'embedded/procedural'}, distribution: ${vClass.classification}, distributableZip: ${vClass.includeInDistributableZip ? 'yes' : 'no — ' + vClass.reason})`;
+    })(),
     ...project.groups
       .filter((g) => g.mediaUrl || g.mediaName)
-      .map(
-        (g) =>
-          `- group ${g.name} (${g.mediaKind ?? 'image'}): ${g.mediaName ?? 'unnamed'} -> ${g.mediaUrl ?? 'N/A'}`,
-      ),
+      .map((g) => {
+        const gClass = classifyAssetDistribution(g.mediaUrl);
+        return `- group ${g.name} (${g.mediaKind ?? 'image'}): ${g.mediaName ?? 'unnamed'} -> ${g.mediaUrl ?? 'N/A'} (distribution: ${gClass.classification}, distributableZip: ${gClass.includeInDistributableZip ? 'yes' : 'no'})`;
+      }),
     '',
     `## Disclaimer`,
     '',

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   buildHandoffZip,
+  classifyAssetDistribution,
   computeEquipmentInventory,
   createProjectFromPreset,
   datumToWorld,
@@ -244,5 +245,19 @@ describe('Tahap 6 — F-09 Stage Datum, F-10 Recovery, & F-11 Coherent Single-Sn
     const rawDirect = exportFlxJson(project);
     const reimportedDirect = importFlxJson(rawDirect, freshFallbackVenue);
     expect(reimportedDirect.stageDatum?.originM.x).toBeCloseTo(1.5, 5);
+  });
+
+  test('restricted internal assets are classified and excluded from distributable ZIP bundling', () => {
+    const restricted = classifyAssetDistribution('/magic-splash/WAHANA_1.fbx');
+    expect(restricted.classification).toBe('restricted-internal');
+    expect(restricted.includeInDistributableZip).toBe(false);
+
+    const open = classifyAssetDistribution('packages/core/test/fixtures/external/Fox.glb');
+    expect(open.classification).toBe('permitted-open');
+    expect(open.includeInDistributableZip).toBe(true);
+
+    const userLocal = classifyAssetDistribution('media-library://asset-123');
+    expect(userLocal.classification).toBe('user-local');
+    expect(userLocal.includeInDistributableZip).toBe(true);
   });
 });
