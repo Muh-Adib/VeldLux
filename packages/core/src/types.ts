@@ -6,13 +6,20 @@ export type LayerRole = 'receiver' | 'truss' | 'occluder' | 'excluded';
 
 export type SoftEdgeCurve = 'linear' | 'gamma22' | 's-curve';
 
+export type ViewportVisualMode = 'studio' | 'original' | 'simulation';
+
 export type PlayDockStep =
+  | 'venue'
+  | 'projectors'
+  | 'mapping'
+  | 'refine'
+  | 'groups'
+  | 'show'
   | 'outputs'
   | 'surfaces'
   | 'input'
   | 'soft-edge'
-  | 'masks'
-  | 'show';
+  | 'masks';
 
 export type CameraMode = 'free-3d' | 'top-ortho' | 'section' | 'walkthrough';
 
@@ -255,6 +262,20 @@ export interface ProjectorHead {
   cornerPin?: CornerPinWarp;
   slice?: SharedCanvasSlice;
   customMediaUrl?: string;
+  /** Independent projector media & target surface (default when groupId === ''). */
+  mediaMode?: 'calibration-1to1' | 'custom-media' | 'test-pattern';
+  mediaName?: string;
+  mediaKind?: 'image' | 'video';
+  fitMode?: 'fill' | 'fit' | 'stretch';
+  targetSurface?: string;
+  /** Preserves independent media/fit settings when temporarily joining a ScreenGroup. */
+  independentBackup?: {
+    mediaMode: 'calibration-1to1' | 'custom-media' | 'test-pattern';
+    customMediaUrl?: string;
+    mediaName?: string;
+    mediaKind?: 'image' | 'video';
+    fitMode?: 'fill' | 'fit' | 'stretch';
+  };
   masks: PolygonMask[];
 }
 
