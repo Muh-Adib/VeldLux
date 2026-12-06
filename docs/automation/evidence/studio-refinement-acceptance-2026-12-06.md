@@ -1,25 +1,35 @@
 # VeldLux Studio 2.0 Refinement — Acceptance Evidence (2026-12-06)
 
 - **Branch**: `feat/veldlux-p0-consolidation`
-- **Verified Code SHA**: `8431709` (commits from baseline `3014fc4`: `7aed703` → `6e1a3a2` → `f493648` → `042f443` → `8431709`)
+- **Verified Code SHA**: `84fb11e` (commits from baseline `3014fc4`: `7aed703` → `6e1a3a2` → `f493648` → `042f443` → `8431709` → `d8d0515` → `84fb11e`)
 - **Draft PR**: https://github.com/Muh-Adib/VeldLux/pull/2 (kept Draft, not merged to `main`, not deployed)
 - **ADR**: [ADR-002 Independent-First Projection Architecture](../../adr/ADR-002-independent-projectors-and-optional-grouping.md)
 
-## Release Quality Gates Executed on Exact Code SHA `8431709`
+## Release Quality Gates Executed on Exact Code SHA `84fb11e`
 
 | Gate | Command | Result |
 |---|---|---|
 | Frozen Lockfile | `bun install --frozen-lockfile` | Passed (0 changes, 244 installs checked across 319 packages) |
 | TypeScript Strict | `bun run typecheck` | Passed (0 errors across `core`, `mcp-server`, `web`) |
-| Headless Unit & Integration | `bun run test` | **234 pass, 0 fail** (1920 `expect()` assertions across 34 files) |
-| Production Bundle | `bun run build` | Passed (`✓ built in 10.94s`) |
-| Playwright Chromium E2E (`:5176`) | `VLX_E2E_PORT=5176 VLX_E2E_BASE=http://127.0.0.1:5176 bunx playwright test` | **22 pass, 0 fail** (`3.5m`) |
+| Headless Unit & Integration | `bun run test` | **234 pass, 0 fail** (1920 `expect()` assertions across 34 files, `[4.29s]`) |
+| Production Bundle | `bun run build` | Passed (`✓ built in 9.08s`) |
+| Playwright Chromium E2E (`:5176`) | `VLX_E2E_PORT=5176 VLX_E2E_BASE=http://127.0.0.1:5176 bunx playwright test` | **22 pass, 0 fail** (`2.9m`) |
 
-## Measured Browser Performance Telemetry (`8431709`)
+## Measured Browser Performance Telemetry (`84fb11e`)
 
-- **Scenarios A–F & H (`[PERF A-H]`)**: `initialLoadMs=177`, `importObjMs=935`, `webglFps=46.7` (0 WebGL/shader errors, 0 page errors)
-- **Responsive `1280×800` (`[PERF 1280x800]`)**: `loadMs=8498`, `switchMs=984`
-- **Responsive `1440×900` (`[PERF 1440x900]`)**: `loadMs=6622`, `switchMs=1027`
+- **Scenarios A–F & H (`[PERF A-H]`)**: `initialLoadMs=85`, `importObjMs=535`, `webglFps=31.1` (0 WebGL/shader errors, 0 page errors)
+- **Responsive `1280×800` (`[PERF 1280x800]`)**: `loadMs=6284`, `switchMs=1395`
+- **Responsive `1440×900` (`[PERF 1440x900]`)**: `loadMs=6873`, `switchMs=2082`
+
+## Defect-First Code Audit & Remediation Log
+
+- Independent `research` subagent (`a2fbb5d1-ae5f-422f-ab75-940e0552bb58`) failed with `RESOURCE_EXHAUSTED (429)` due to transient individual quota exhaustion.
+- Planning model executed the defect-first audit across `3014fc4..d8d0515`, finding **4 P1 + 1 P2**, all fixed in `84fb11e` and re-verified across the full release gate:
+  1. **P1-1 (`Viewport3D.tsx`)**: Scoped per-venue `ShaderMaterial` allocation via `useMemo` with clean disposal on venue replacement/unmount instead of mutating `useRef` during render.
+  2. **P1-2 (`App.tsx`)**: Replaced `setSettings` side-effects inside `setLayoutPrefs` updater with synchronous `layoutPrefsRef` + sibling state updates and `resizeCleanupRef` window listener cleanup on unmount.
+  3. **P1-3 (`App.tsx`, `TopBar.tsx`)**: Added fail-closed `workspaceMode === 'simulate'` guard in `handleImport3DModel` and disabled `topbar-import-3d-btn` during `Simulate`.
+  4. **P1-4 (`InspectorPanel.tsx`)**: Wrapped independent projector `saveMediaAsset` upload in `try/catch` with `meta.kind !== 'model'` validation and inline error alert.
+  5. **P2-1 (`AddProjectorPopover.tsx`)**: Exposed editable numeric `Z (m)` coordinate field alongside `X (m)` and `Y (m)`.
 
 ## Acceptance Scenarios Matrix (A–H)
 
