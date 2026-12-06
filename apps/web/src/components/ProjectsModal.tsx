@@ -126,6 +126,22 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
     }
   }, [open, refresh]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (renaming) {
+          setRenaming(null);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, renaming, onClose]);
+
   if (!open) return null;
 
   const runWithUnsavedGuard = (label: string, action: () => void) => {

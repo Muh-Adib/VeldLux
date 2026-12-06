@@ -455,8 +455,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={() => jsonFileRef.current?.click()}
-          className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800/70 px-2 py-1 text-slate-200 hover:border-slate-500"
-          title="Open FieldLux .flx.json or VeldLux JSON"
+          className="flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-700 bg-slate-800/70 px-1.5 py-1 text-slate-200 hover:border-slate-500"
+          title="Open FieldLux .flx.json or VeldLux JSON / Handoff ZIP"
         >
           <FileUp className="h-3.5 w-3.5" />
           Open
@@ -465,7 +465,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onExportFlxJson}
-          className="rounded-md border border-slate-700 bg-slate-800/70 px-2 py-1 text-slate-200 hover:border-slate-500"
+          className="whitespace-nowrap rounded-md border border-slate-700 bg-slate-800/70 px-1.5 py-1 text-slate-200 hover:border-slate-500"
           title="Export FieldLux v1.1 compatible .flx.json"
         >
           .FLX
@@ -478,7 +478,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             e.preventDefault();
             onExportTechRiderMd();
           }}
-          className="flex items-center gap-1 rounded-md bg-cyan-600 px-2.5 py-1 font-medium text-white hover:bg-cyan-500"
+          className="flex items-center gap-1 whitespace-nowrap rounded-md bg-cyan-600 px-2 py-1 font-medium text-white hover:bg-cyan-500"
           title="Export Tech Rider PDF (opens print dialog — Save as PDF)"
         >
           <Download className="h-3.5 w-3.5" />
@@ -489,7 +489,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           data-testid="topbar-export-rider-txt"
           onClick={onExportRiderTxt}
-          className="rounded-md border border-slate-700 bg-slate-800/70 px-2 py-1 text-slate-200 hover:border-slate-500"
+          className="whitespace-nowrap rounded-md border border-slate-700 bg-slate-800/70 px-1.5 py-1 text-slate-200 hover:border-slate-500"
           title="Export A4 Technical Rider (.txt)"
         >
           A4 TXT
@@ -499,7 +499,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           data-testid="topbar-export-plan-svg"
           onClick={onExportPlanSvg}
-          className="rounded-md border border-slate-700 bg-slate-800/70 px-2 py-1 text-slate-200 hover:border-slate-500"
+          className="whitespace-nowrap rounded-md border border-slate-700 bg-slate-800/70 px-1.5 py-1 text-slate-200 hover:border-slate-500"
           title="Export A3 Scaled Floor Plan (.svg)"
         >
           A3 SVG
@@ -510,7 +510,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             data-testid="topbar-export-rider-pdf"
             onClick={onExportRiderPdf}
-            className="rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 font-medium text-cyan-200 hover:bg-cyan-500/25"
+            className="whitespace-nowrap rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-1 font-medium text-cyan-200 hover:bg-cyan-500/25"
             title="Export A4 Technical Rider (Vector PDF 1.4)"
           >
             A4 PDF
@@ -522,7 +522,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             data-testid="topbar-export-plan-pdf"
             onClick={onExportPlanPdf}
-            className="rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 font-medium text-cyan-200 hover:bg-cyan-500/25"
+            className="whitespace-nowrap rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-1 font-medium text-cyan-200 hover:bg-cyan-500/25"
             title="Export A3 Scaled Engineering Plan (Vector PDF 1.4)"
           >
             A3 PDF
@@ -533,8 +533,8 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           data-testid="topbar-export-handoff-zip"
           onClick={onExportHandoffZip}
-          className="flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-1 font-medium text-amber-200 hover:bg-amber-500/25"
-          title="Export Offline Handoff Package (.zip: project, BOM CSV/XLSX, Rider TXT, Plan A3 SVG)"
+          className="flex items-center gap-1 whitespace-nowrap rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-1 font-medium text-amber-200 hover:bg-amber-500/25"
+          title="Export Offline Handoff Package (.zip: project, BOM CSV/XLSX, Rider TXT/PDF, Plan A3 SVG/PDF)"
         >
           <Download className="h-3.5 w-3.5" />
           ZIP
@@ -545,7 +545,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             data-testid="open-settings-btn"
             onClick={onOpenSettings}
-            className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800/70 px-2 py-1 text-slate-200 hover:border-cyan-500/60"
+            className="flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-700 bg-slate-800/70 px-1.5 py-1 text-slate-200 hover:border-cyan-500/60"
             title={`Account & Studio Settings (${activeProfileLabel ?? 'Local Profile'})`}
           >
             <Settings className="h-3.5 w-3.5 text-cyan-300" />
