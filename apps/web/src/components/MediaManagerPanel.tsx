@@ -561,6 +561,11 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
 
           {assigning && tab === 'active' && (
             <div className="mt-3 rounded-lg border border-cyan-500/30 bg-cyan-950/20 p-3 space-y-2">
+              {(!onAssignProjector || projectors.length === 0) && groups.length === 0 && (
+                <p className="text-[11px] text-amber-200">
+                  Belum ada proyektor atau grup target — tambahkan proyektor terlebih dahulu.
+                </p>
+              )}
               {onAssignProjector && projectors.length > 0 && (
                 <div>
                   <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-cyan-300">

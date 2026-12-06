@@ -78,9 +78,9 @@ interface TopBarProps {
 
 const CAMERA_MODES: Array<{ id: CameraMode; label: string }> = [
   { id: 'free-3d', label: '3D' },
-  { id: 'top-ortho', label: 'Top 1:1' },
-  { id: 'section', label: 'Section' },
-  { id: 'walkthrough', label: 'Walk 1.65m' },
+  { id: 'top-ortho', label: 'Top' },
+  { id: 'section', label: 'Sec' },
+  { id: 'walkthrough', label: 'Walk' },
 ];
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -151,7 +151,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   }, [exportMenuOpen]);
 
   return (
-    <header className="relative z-30 flex h-11 shrink-0 items-center justify-between gap-1 border-b border-slate-800 bg-[#0f141e] px-2 text-[11px]">
+    <header className="relative z-30 flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-1 border-b border-slate-800 bg-[#0f141e] px-2 py-1 text-[11px]">
       {/* Brand, Preset Switcher & Undo/Redo */}
       <div className="flex shrink-0 items-center gap-1">
         <div className="flex items-center gap-1">
@@ -177,7 +177,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="flex items-center gap-1.5 rounded border border-slate-700 bg-[#090d14] px-2 py-1 text-xs font-medium text-slate-200 hover:border-cyan-600 hover:text-white"
           title="Open Projects — switch, manage, or start a project"
         >
-          <span className="max-w-[165px] truncate">{project.name}</span>
+          <span className="max-w-[125px] truncate">{project.name}</span>
           {saveStatus === 'unsaved' && (
             <span className="h-1.5 w-1.5 rounded-full bg-amber-400" title="Belum disimpan" />
           )}
@@ -360,10 +360,10 @@ export const TopBar: React.FC<TopBarProps> = ({
             data-testid="topbar-add-projector-btn"
             onClick={onOpenAddProjector}
             title="Add Independent Projector (no group required)"
-            className="flex items-center gap-1 rounded-md bg-cyan-600 px-2 py-1 font-semibold text-white hover:bg-cyan-500 disabled:opacity-40"
+            className="flex items-center gap-1 whitespace-nowrap rounded-md bg-cyan-600 px-2 py-1 font-semibold text-white hover:bg-cyan-500 disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" />
-            + Projector
+            Projector
           </button>
         )}
         <button
@@ -371,40 +371,40 @@ export const TopBar: React.FC<TopBarProps> = ({
           data-testid="topbar-import-3d-btn"
           onClick={() => meshFileRef.current?.click()}
           title="Import 3D Venue model (.fbx, .glb, .gltf, .obj, .dxf)"
-          className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800/70 px-2 py-1 font-medium text-slate-200 hover:border-cyan-500/50"
+          className="flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-700 bg-slate-800/70 px-1.5 py-1 font-medium text-slate-200 hover:border-cyan-500/50"
         >
           <Box className="h-3.5 w-3.5 text-violet-400" />
-          Import 3D
+          3D
         </button>
 
         <button
           type="button"
           onClick={onOpenFloorPlanStudio}
           title="2D Floor Plan Calibration & 3D Wall Extrusion Studio"
-          className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800/70 px-2 py-1 font-medium text-slate-200 hover:border-cyan-500/50"
+          className="flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-700 bg-slate-800/70 px-1.5 py-1 font-medium text-slate-200 hover:border-cyan-500/50"
         >
           <Ruler className="h-3.5 w-3.5 text-cyan-400" />
-          2D Plan
+          2D
         </button>
 
         <button
           type="button"
           onClick={onOpenPlacementTool}
           title="Automated Floor Grid & Cross-Room Wall Array Solver"
-          className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800/70 px-2 py-1 font-medium text-slate-200 hover:border-cyan-500/50"
+          className="flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-700 bg-slate-800/70 px-1.5 py-1 font-medium text-slate-200 hover:border-cyan-500/50"
         >
           <PlusSquare className="h-3.5 w-3.5 text-emerald-400" />
-          + Array
+          Array
         </button>
 
         <button
           type="button"
           onClick={onEnable1to1}
-          title="Switch all Screen Groups to true 1:1 square metric calibration grids"
-          className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800/70 px-2 py-1 font-medium text-slate-200 hover:border-cyan-500/50"
+          title="Switch all Projectors & Groups to true 1:1 square metric calibration grids"
+          className="flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-700 bg-slate-800/70 px-1.5 py-1 font-medium text-slate-200 hover:border-cyan-500/50"
         >
           <Grid3X3 className="h-3.5 w-3.5 text-cyan-300" />
-          1:1 Grid
+          1:1
         </button>
 
         <button
@@ -412,14 +412,14 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={onToggleHeatmap}
           aria-pressed={heatmapOpen || (project.heatmapMode ?? 'off') !== 'off'}
           title="Photometric Heatmap (Surface Lux, Nit, mm/px, Contrast Ratio)"
-          className={`flex items-center gap-1 rounded-md border px-2 py-1 font-medium ${
+          className={`flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-1 font-medium ${
             heatmapOpen || (project.heatmapMode ?? 'off') !== 'off'
               ? 'border-amber-500/50 bg-amber-500/20 text-amber-200'
               : 'border-slate-700 bg-slate-800/70 text-slate-200 hover:border-amber-500/40'
           }`}
         >
           <Flame className="h-3.5 w-3.5 text-amber-400" />
-          Heatmap
+          Heat
         </button>
 
         <button
@@ -427,13 +427,13 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={onToggleMeasure}
           aria-pressed={measureMode}
           title="Interactive 3D 2-Point Distance Ruler"
-          className={`rounded-md border px-2 py-1 font-medium ${
+          className={`whitespace-nowrap rounded-md border px-1.5 py-1 font-medium ${
             measureMode
               ? 'border-rose-500/50 bg-rose-500/20 text-rose-200'
               : 'border-slate-700 bg-slate-800/70 text-slate-200 hover:border-slate-500'
           }`}
         >
-          Measure
+          Ruler
         </button>
 
         <button
