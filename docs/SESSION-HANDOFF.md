@@ -51,3 +51,12 @@
   - Menyelesaikan A04 slice 9 UI handoff wiring (`apps/web/src/lib/handoffExport.ts`, `EquipmentInventoryPanel.tsx`, `TopBar.tsx`, `App.tsx`, `docs/specs/HANDOFF-UI-AND-MERGE-SPEC.md`): tombol ekspor **BOM CSV**, **BOM XLSX**, **A4 TXT**, **A3 SVG**, dan **Handoff ZIP** yang mendelegasikan kontrak data 100% ke `@veldlux/core`.
 - **Gate sebelum merge ke `main`**: `bun run typecheck && bun run test && bun run build` lulus (exit 0, 170 pass / 0 fail, 1235 assertions di 24 file test).
 - **Item tetap nonaktif / tertunda**: `TRASH_AUTO_DELETE_ENABLED` tetap `false` (A03 belum ada eksekutor hard-delete); `F-09`, `F-10`, `A05` belum diimplementasikan.
+
+## Update Senior Dev Execution (`feat/senior-dev-execution-2026-12-06`) — 6 Des 2026
+
+- **Branch kerja**: `feat/senior-dev-execution-2026-12-06` (SHA kode terverifikasi `af91afe`, belum di-merge ke `main` `c4e7727` & belum di-deploy ulang ke Coolify menunggu persetujuan owner).
+- **Tahap 0–2**: Verifikasi staging hidup (`https://staging-veldlux.udp.co.id/` pada `c4e7727`, bukti di `docs/automation/evidence/staging-verification-2026-12-06.md`), penambahan `/version.json` + UI `build-revision-badge`, pembatasan auto-connect LiveSync ke `localhost`/`?mcp=1`, dan verifikasi 11 E2E Batch 2 + F-05 di port terisolasi `5176`.
+- **Tahap 3**: Matriks simulasi 5 kategori venue non-Magic-Splash (`box-interior.obj`, `column-room.obj`, `blackbox-stage.obj`, `l-wrap-gallery.obj`, `complex-stepped-rotunda.obj`) + aset terbuka `Fox.glb` (`CC0-1.0`/`CC-BY-4.0`) terdokumentasi di `docs/research/NON-MAGIC-SPLASH-ASSET-REGISTRY.md`.
+- **Tahap 4–6**: Kontrak Equipment P0 (`packages/core/src/equipmentP0.ts`: provenance, DMX patch validator, LED wall hierarchy, fog/haze planning notes, power installed/operating/unknown + headroom, network summary), simulasi analitik lighting panggung (`simulateStageLightingScenario`), `StageDatum` (`F-09`), A3 Elevation/Section/Datum/Legend + A4 Rider P0 + 1-click `.zip`/`.flx.json` offline reopen (`F-10`/`F-11`).
+- **Gate & Review (`af91afe`)**: `bun run typecheck && bun run test && bun run build` exit 0 (**191 pass, 0 fail**, 1666 assertions di 28 file), **13 Playwright E2E pass (0 fail)** di `5176`, dan *independent review* mengonfirmasi **0 P0 / 0 P1 tersisa**.
+- **Batas tetap berlaku**: `A01` Troupe automation tetap **SUSPENDED**; `A03` hard-delete tetap **NONAKTIF**.
