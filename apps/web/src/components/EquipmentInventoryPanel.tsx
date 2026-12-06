@@ -8,13 +8,14 @@
  * never be mistaken for measured field results.
  */
 import React from 'react';
-import { computeEquipmentInventory, inventoryToCsv, type EquipmentInventoryLine } from '@veldlux/core';
+import { computeEquipmentInventory, computeBomQc, buildHandoffZip, inventoryToCsv, type VeldLuxProject, type EquipmentInventoryLine } from '@veldlux/core';
 
 export const EQUIP_TESTIDS = {
   root: 'equipment-inventory',
   line: (key: string) => `equip-line-${key}`,
   disclaimer: 'equipment-inventory-disclaimer',
   exportCsv: 'equipment-inventory-export-csv',
+  exportHandoffZip: 'equipment-inventory-export-handoff-zip',
 } as const;
 
 const PROVENANCE_STYLES: Record<string, string> = {
@@ -29,28 +30,52 @@ function fmtPower(w: number): string {
 export const EquipmentInventoryPanel: React.FC<{
   fixtures: unknown[];
   projectors: unknown[];
+  /** Approved project snapshot for the offline handoff ZIP. */
+  project: VeldLuxProject;
   /** Revision label stamped into the CSV meta rows for traceability. */
   revision?: string;
-}> = ({ fixtures, projectors, revision = 'r1' }) => {
+}> = ({ fixtures, projectors, project, revision = 'r1' }) => {
   const inv = computeEquipmentInventory(
     fixtures as never,
     projectors as never,
   );
 
+  const snapshotDate = new Date().toISOString().slice(0, 10);
+  const download = (data: Uint8Array | string, filename: string, mime: string) => {
+    const blob = new Blob([data as BlobPart], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleExportCsv = () => {
     // Presentation-only: serializes the already-aggregated pure-core contract.
     const csv = inventoryToCsv(inv, {
       projectName: 'VeldLux Project',
-      snapshotDate: new Date().toISOString().slice(0, 10),
+      snapshotDate,
       revision,
     });
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `equipment-bom-${revision}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    download(csv, `equipment-bom-${revision}.csv`, 'text/csv;charset=utf-8');
+  };
+
+  const handleExportHandoffZip = () => {
+    // Presentation-only: bundles the pure-core offline handoff package.
+    const qc = computeBomQc(projectors as never, project.venue);
+    const zip = buildHandoffZip({
+      project: project,
+      inventory: inv,
+      meta: {
+        projectName: project.name,
+        snapshotDate,
+        revision,
+        generatedAtIso: new Date().toISOString(),
+      },
+      qc,
+    });
+    download(zip, `handoff-${revision}.zip`, 'application/zip');
   };
 
   return (
@@ -114,6 +139,15 @@ export const EquipmentInventoryPanel: React.FC<{
         className="w-full rounded border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 text-[10px] font-medium text-cyan-200 hover:bg-cyan-500/20"
       >
         Export BOM CSV
+      </button>
+
+      <button
+        type="button"
+        data-testid={EQUIP_TESTIDS.exportHandoffZip}
+        onClick={handleExportHandoffZip}
+        className="w-full rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-medium text-amber-200 hover:bg-amber-500/20"
+      >
+        Export Handoff ZIP
       </button>
 
       <p

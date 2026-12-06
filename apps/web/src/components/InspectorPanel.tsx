@@ -122,6 +122,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         <EquipmentInventoryPanel
           fixtures={project.fixtures}
           projectors={project.projectors}
+          project={project}
         />
 
         {/* Ambient Light & Contrast Settings */}
