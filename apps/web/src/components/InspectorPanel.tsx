@@ -21,6 +21,7 @@ import {
   PROJECTOR_CATALOG,
   resolveStageDatum,
   simulateStageLightingScenario,
+  toMediaLibraryRef,
   validateDmxPatch,
   type AmbientPreset,
   type EnvironmentPatch,
@@ -33,6 +34,7 @@ import {
   type VeldLuxProject,
 } from '@veldlux/core';
 import { snapToGrid } from '../lib/localSettings';
+import { saveMediaAsset } from '../lib/mediaLibrary';
 
 interface InspectorPanelProps {
   project: VeldLuxProject;
@@ -49,7 +51,18 @@ interface InspectorPanelProps {
   onSetStageDatum?: (datum: StageDatum) => void;
   onUpsertLedWalls?: (walls: LedWallGroup[]) => void;
   onDeleteLedWall?: (id: string) => void;
+  onSetProjectorMedia?: (
+    projectorId: string,
+    mediaMode: NonNullable<ProjectorHead['mediaMode']>,
+    mediaUrl?: string,
+    mediaName?: string,
+    fitMode?: ProjectorHead['fitMode'],
+    mediaKind?: ProjectorHead['mediaKind'],
+  ) => void;
+  onUngroupProjectors?: (projectorIds: string[]) => void;
+  onOpenMediaManager?: () => void;
   gridSnapM?: number;
+  widthPx?: number;
 }
 
 const AMBIENT_PRESETS: Array<{ id: AmbientPreset; label: string; lux: number }> = [
@@ -74,10 +87,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onSetStageDatum,
   onUpsertLedWalls,
   onDeleteLedWall,
+  onSetProjectorMedia,
+  onUngroupProjectors,
+  onOpenMediaManager,
   gridSnapM = 0,
+  widthPx,
 }) => {
   const isSimulate = project.workspaceMode === 'simulate';
   const maybeSnap = (m: number) => (gridSnapM > 0 ? snapToGrid(m, gridSnapM as 0 | 0.1 | 0.25 | 0.5 | 1.0) : m);
+  const asideStyle = widthPx ? { width: `${widthPx}px` } : undefined;
   const unitMult = project.displayUnit === 'mm' ? 1000 : 1;
   const fmt = (m: number) =>
     project.displayUnit === 'mm' ? String(Math.round(m * 1000)) : m.toFixed(2);
@@ -96,6 +114,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     return (
       <aside
         aria-label="Venue and Environment Inspector"
+        style={asideStyle}
         className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs text-slate-300 space-y-3"
       >
         {project.workspaceMode === 'simulate' && (
@@ -540,10 +559,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   if (pj) {
     const tel = measureHead(pj, project.venue, project.ambientLux);
     const spec = PROJECTOR_CATALOG[pj.specId];
+    const activeGroup = pj.groupId ? project.groups.find((g) => g.id === pj.groupId) : undefined;
+    const isIndependent = !activeGroup;
 
     return (
       <aside
         aria-label="Projector inspector"
+        style={asideStyle}
         className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs space-y-3"
       >
         {project.workspaceMode === 'simulate' && (
@@ -558,8 +580,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         <div className="flex items-center justify-between border-b border-slate-800 pb-2">
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold text-white">{pj.name}</div>
-            <div className="text-[11px] text-slate-400">
-              {pj.mountMode === 'nadir' ? 'Nadir Floor Rig (Tilt-Locked 0°)' : 'Cross-Room Wall Rig'}
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+              <span>{pj.mountMode === 'nadir' ? 'Nadir Floor Rig' : 'Cross-Room Wall Rig'}</span>
+              <span
+                data-testid="inspector-projector-mode-badge"
+                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                  isIndependent
+                    ? 'bg-cyan-500/20 text-cyan-200'
+                    : 'bg-purple-500/20 text-purple-200'
+                }`}
+              >
+                {isIndependent ? 'Independent' : `Group: ${activeGroup.name}`}
+              </span>
+              {!isIndependent && onUngroupProjectors && (
+                <button
+                  type="button"
+                  disabled={isSimulate}
+                  data-testid="inspector-ungroup-btn"
+                  onClick={() => onUngroupProjectors([pj.id])}
+                  className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200 disabled:opacity-40"
+                >
+                  Ungroup
+                </button>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-1">
@@ -760,13 +803,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
           <div className="grid grid-cols-2 gap-2">
             <label className="block">
-              <span className="text-[11px] text-slate-400">Screen Group</span>
+              <span className="text-[11px] text-slate-400">Grouping (Optional)</span>
               <select
                 disabled={isSimulate}
-                value={pj.groupId}
-                onChange={(e) => onUpdateProjector({ ...pj, groupId: e.target.value })}
+                value={activeGroup ? activeGroup.id : ''}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (!val && onUngroupProjectors) {
+                    onUngroupProjectors([pj.id]);
+                  } else {
+                    onUpdateProjector({ ...pj, groupId: val });
+                  }
+                }}
                 className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100 disabled:opacity-50"
               >
+                <option value="">Independent (No Group)</option>
                 {project.groups.map((g) => (
                   <option key={g.id} value={g.id}>
                     {g.name}
@@ -795,6 +846,110 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </label>
           </div>
         </div>
+
+        {/* Independent Projector Media & Fit Controls */}
+        {isIndependent && onSetProjectorMedia && (
+          <div
+            data-testid="inspector-independent-media"
+            className="space-y-2 rounded-md border border-cyan-500/30 bg-[#090d14] p-2.5"
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-semibold uppercase tracking-wider text-cyan-300">
+                Individual Media & Fit
+              </span>
+              {onOpenMediaManager && (
+                <button
+                  type="button"
+                  onClick={onOpenMediaManager}
+                  className="text-[10px] text-cyan-300 hover:underline"
+                >
+                  Open Library
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {([
+                ['calibration-1to1', 'Grid 1:1'],
+                ['test-pattern', 'Pattern'],
+                ['custom-media', 'Media'],
+              ] as const).map(([modeId, label]) => (
+                <button
+                  key={modeId}
+                  type="button"
+                  disabled={isSimulate}
+                  data-testid={`inspector-media-mode-${modeId}`}
+                  onClick={() =>
+                    onSetProjectorMedia(
+                      pj.id,
+                      modeId,
+                      modeId === 'custom-media' ? pj.customMediaUrl : undefined,
+                      modeId === 'custom-media' ? pj.mediaName : undefined,
+                      pj.fitMode ?? 'stretch',
+                      modeId === 'custom-media' ? pj.mediaKind : undefined,
+                    )
+                  }
+                  className={`rounded py-1 text-[10px] font-semibold disabled:opacity-40 ${
+                    (pj.mediaMode ?? 'calibration-1to1') === modeId
+                      ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/50'
+                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[10px] font-medium text-cyan-200 hover:bg-slate-700">
+                Upload Image / Video
+                <input
+                  type="file"
+                  accept="image/*,video/*"
+                  disabled={isSimulate}
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    const meta = await saveMediaAsset(file);
+                    onSetProjectorMedia(
+                      pj.id,
+                      'custom-media',
+                      toMediaLibraryRef(meta.id),
+                      meta.name,
+                      pj.fitMode ?? 'stretch',
+                      meta.kind === 'video' ? 'video' : 'image',
+                    );
+                  }}
+                />
+              </label>
+              <select
+                aria-label="Media aspect fit mode"
+                disabled={isSimulate}
+                value={pj.fitMode ?? 'stretch'}
+                onChange={(e) =>
+                  onSetProjectorMedia(
+                    pj.id,
+                    pj.mediaMode ?? 'calibration-1to1',
+                    pj.customMediaUrl,
+                    pj.mediaName,
+                    e.target.value as 'fill' | 'fit' | 'stretch',
+                    pj.mediaKind,
+                  )
+                }
+                className="rounded border border-slate-700 bg-[#0d121b] px-1.5 py-1 text-[10px] text-slate-200"
+              >
+                <option value="stretch">Stretch</option>
+                <option value="fit">Fit (Letterbox)</option>
+                <option value="fill">Fill (Crop)</option>
+              </select>
+            </div>
+            {pj.mediaName && pj.mediaMode === 'custom-media' && (
+              <div className="truncate text-[10px] text-slate-400">
+                Active: <span className="text-slate-200">{pj.mediaName}</span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Screen Group Surface Editing (free surface definition) */}
         {(() => {
@@ -996,6 +1151,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       position: { ...pj.position, [axis]: parse(e.target.value) },
                     })
                   }
+                  onBlur={(e) => {
+                    if (gridSnapM <= 0) return;
+                    const snapped = maybeSnap(parse(e.target.value));
+                    if (Math.abs(snapped - pj.position[axis]) > 1e-4) {
+                      onUpdateProjector({
+                        ...pj,
+                        position: { ...pj.position, [axis]: snapped },
+                      });
+                    }
+                  }}
                   className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
                 />
               </label>
@@ -1047,6 +1212,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   return (
     <aside
       aria-label="Stage fixture inspector"
+      style={asideStyle}
       className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs space-y-3"
     >
       {isSimulate && (
@@ -1105,6 +1271,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     position: { ...fx!.position, [axis]: parse(e.target.value) },
                   })
                 }
+                onBlur={(e) => {
+                  if (gridSnapM <= 0) return;
+                  const snapped = maybeSnap(parse(e.target.value));
+                  if (Math.abs(snapped - fx!.position[axis]) > 1e-4) {
+                    onUpdateFixture({
+                      ...fx!,
+                      position: { ...fx!.position, [axis]: snapped },
+                    });
+                  }
+                }}
                 className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
               />
             </label>

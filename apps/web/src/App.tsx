@@ -3,9 +3,11 @@ import {
   createMagicSplashPreset,
   createProjectFromPreset,
   extractHandoffProjectSnapshot,
+  extrudeVenueFromFloorPlan,
   getVenueMeshBuffers,
   importFlxJson,
   loadVenueFrom3DAsset,
+  parseDxfToFloorPlan,
   ProjectStore,
   registerVenueMeshBuffers,
   toMediaLibraryRef,
@@ -19,6 +21,7 @@ import {
   type Vec3,
   type VeldLuxProject,
   type Venue,
+  type ViewportVisualMode,
 } from '@veldlux/core';
 import { InspectorPanel } from './components/InspectorPanel';
 import { LayersPanel } from './components/LayersPanel';
@@ -55,7 +58,8 @@ import {
   rehydrateProjectAssets,
   type MissingProjectAsset,
 } from './lib/projectRehydration';
-import { Viewport3D, type MeasurePoints } from './components/Viewport3D';
+import { Viewport3D, type Import3DBannerState, type MeasurePoints } from './components/Viewport3D';
+import { AddProjectorPopover } from './components/AddProjectorPopover';
 import { connectLiveSync, type LiveSyncClient } from './lib/liveSync';
 import {
   downloadBinary,
@@ -76,8 +80,9 @@ export const App: React.FC = () => {
 
   const storeRef = useRef<ProjectStore | null>(null);
   if (!storeRef.current) {
-    const initial = createProjectFromPreset('blank-studio');
+    const initial = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
     initial.displayUnit = settings.displayUnit;
+    initial.workspaceMode = settings.workspaceDefault;
     initial.ambientLux = settings.projectDefaults.ambientLux;
     initial.venue = {
       ...initial.venue,
@@ -94,6 +99,12 @@ export const App: React.FC = () => {
   const [showBeams, setShowBeams] = useState(() => settings.viewportPrefs.showBeams);
   const [showTrusses, setShowTrusses] = useState(() => settings.viewportPrefs.showTrusses);
   const [showSoffits, setShowSoffits] = useState(() => settings.viewportPrefs.showSoffits);
+  const [visualMode, setVisualMode] = useState<ViewportVisualMode>(() => settings.viewportPrefs.visualMode);
+  const [viewportBrightness, setViewportBrightness] = useState<number>(() => settings.viewportPrefs.viewportBrightness);
+  const [fitCameraTick, setFitCameraTick] = useState(0);
+  const [addProjectorOpen, setAddProjectorOpen] = useState(false);
+  const [importBanner, setImportBanner] = useState<Import3DBannerState | null>(null);
+  const lastImportRef = useRef<{ bytes: ArrayBuffer; fileName: string; modelUrl?: string } | null>(null);
   const [measureMode, setMeasureMode] = useState(false);
   const [measurePts, setMeasurePts] = useState<MeasurePoints>({ p1: null, p2: null });
   const [heatmapOpen, setHeatmapOpen] = useState(false);
@@ -305,15 +316,51 @@ export const App: React.FC = () => {
       setShowTrusses(next.viewportPrefs.showTrusses);
       setShowSoffits(next.viewportPrefs.showSoffits);
       setShowBeams(next.viewportPrefs.showBeams);
-      if (store.getState().displayUnit !== next.displayUnit) {
+      setVisualMode(next.viewportPrefs.visualMode);
+      setViewportBrightness(next.viewportPrefs.viewportBrightness);
+      const curState = store.getState();
+      if (curState.displayUnit !== next.displayUnit) {
         dispatch({ type: 'SET_DISPLAY_UNIT', unit: next.displayUnit });
       }
-      dispatch({
-        type: 'SET_ENVIRONMENT',
-        patch: { humanReferenceVisible: next.viewportPrefs.humanReferenceVisible },
-      });
+      if (curState.humanReferenceVisible !== next.viewportPrefs.humanReferenceVisible) {
+        dispatch({
+          type: 'SET_ENVIRONMENT',
+          patch: { humanReferenceVisible: next.viewportPrefs.humanReferenceVisible },
+        });
+      }
     },
     [dispatch, store],
+  );
+
+  const handleVisualModeChange = useCallback(
+    (mode: ViewportVisualMode) => {
+      setVisualMode(mode);
+      setSettings((prev) => {
+        const next: VeldLuxSettings = {
+          ...prev,
+          viewportPrefs: { ...prev.viewportPrefs, visualMode: mode },
+        };
+        saveLocalSettings(next);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const handleViewportBrightnessChange = useCallback(
+    (val: number) => {
+      const clamped = Math.max(0.4, Math.min(1.8, Math.round(val * 100) / 100));
+      setViewportBrightness(clamped);
+      setSettings((prev) => {
+        const next: VeldLuxSettings = {
+          ...prev,
+          viewportPrefs: { ...prev.viewportPrefs, viewportBrightness: clamped },
+        };
+        saveLocalSettings(next);
+        return next;
+      });
+    },
+    [],
   );
 
   // Periodic Autosave when enabled in A05 Settings
@@ -409,6 +456,27 @@ export const App: React.FC = () => {
    * missing asset never silently replaces the venue the user just opened.
    */
   const handleImport3DModel = async (file: File, relinkVenueId?: string): Promise<boolean> => {
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+    if (ext === 'dwg') {
+      const msg =
+        'Binary .dwg requires conversion to .dxf (ASCII CAD) or .glb / .obj before browser import (e.g. LibreCAD / ODA Converter).';
+      setImportBanner({
+        status: 'warning',
+        fileName: file.name,
+        message: msg,
+        onDismiss: () => setImportBanner(null),
+      });
+      flashNotice(msg);
+      return false;
+    }
+
+    setImportBanner({
+      status: 'loading',
+      fileName: file.name,
+      message: `Parsing "${file.name}" into 1:1 Y-up meter venue…`,
+      onDismiss: () => setImportBanner(null),
+    });
+
     try {
       const buf = await file.arrayBuffer();
       let modelUrl: string | undefined;
@@ -418,7 +486,27 @@ export const App: React.FC = () => {
       } catch {
         // Fallback to RAM-only if media DB is unavailable
       }
-      const parsed = await loadVenueFrom3DAsset(buf, file.name, { modelUrl });
+
+      const buildParsedVenue = async (forceScale?: number): Promise<Venue> => {
+        if (ext === 'dxf') {
+          const text = new TextDecoder().decode(buf);
+          const spec = parseDxfToFloorPlan(text, {
+            unitScaleM: forceScale ?? 1,
+          });
+          return extrudeVenueFromFloorPlan(spec, {
+            venueId: `venue-dxf-${Date.now().toString(36)}`,
+            venueName: file.name.replace(/\.[^.]+$/, ''),
+          });
+        }
+        return loadVenueFrom3DAsset(buf, file.name, {
+          modelUrl,
+          ...(forceScale !== undefined ? { forceScale } : {}),
+        });
+      };
+
+      const parsed = await buildParsedVenue();
+      lastImportRef.current = { bytes: buf, fileName: file.name, modelUrl };
+
       if (relinkVenueId) {
         const cur = store.getState().venue;
         if (cur.id === relinkVenueId) {
@@ -431,21 +519,70 @@ export const App: React.FC = () => {
             modelUrl: modelUrl ?? cur.modelUrl,
           };
           dispatch({ type: 'SET_VENUE', venue: mergedVenue });
+          setImportBanner(null);
+          setFitCameraTick((n) => n + 1);
           flashNotice(
             `Venue "${cur.name}" berhasil direlink ke "${file.name}" — floorPlan, truss, dan pengaturan tetap dipertahankan`,
           );
           return true;
         }
+        setImportBanner(null);
         flashNotice(
           `Venue aktif berubah saat relink (LiveSync/edit). Model tersimpan di Media Library; buka proyek lagi lalu Relink ulang.`,
         );
         return false;
       }
+
       dispatch({ type: 'SET_VENUE', venue: parsed });
+      setFitCameraTick((n) => n + 1);
+      const sx = (parsed.bounds.max.x - parsed.bounds.min.x).toFixed(1);
+      const sy = (parsed.bounds.max.y - parsed.bounds.min.y).toFixed(1);
+      const sz = (parsed.bounds.max.z - parsed.bounds.min.z).toFixed(1);
+      const bannerMsg = `Loaded Y-up venue (${sx}×${sz}×${sy} m, scale ${parsed.scaleFactor}× ${parsed.sourceUnit}).`;
+      setImportBanner({
+        status: 'success',
+        fileName: file.name,
+        message: bannerMsg,
+        scaleFactor: parsed.scaleFactor,
+        sourceUnit: parsed.sourceUnit,
+        onAdjustScale: async (scaleFactor, sourceUnit) => {
+          try {
+            const reParsed = await buildParsedVenue(scaleFactor);
+            dispatch({
+              type: 'SET_VENUE',
+              venue: { ...reParsed, sourceUnit, scaleFactor },
+            });
+            setFitCameraTick((n) => n + 1);
+            const rx = (reParsed.bounds.max.x - reParsed.bounds.min.x).toFixed(1);
+            const ry = (reParsed.bounds.max.y - reParsed.bounds.min.y).toFixed(1);
+            const rz = (reParsed.bounds.max.z - reParsed.bounds.min.z).toFixed(1);
+            setImportBanner((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    scaleFactor,
+                    sourceUnit,
+                    message: `Re-scaled to ${sourceUnit} (${scaleFactor}×): ${rx}×${rz}×${ry} m.`,
+                  }
+                : null,
+            );
+          } catch (err) {
+            flashNotice(`Re-scale failed: ${String(err)}`);
+          }
+        },
+        onDismiss: () => setImportBanner(null),
+      });
       flashNotice(`Loaded 3D Venue "${file.name}" (scale ${parsed.scaleFactor}×)`);
       return true;
     } catch (err) {
-      flashNotice(`Failed to parse 3D model: ${String(err)}`);
+      const msg = `Failed to parse 3D model "${file.name}": ${err instanceof Error ? err.message : String(err)}`;
+      setImportBanner({
+        status: 'error',
+        fileName: file.name,
+        message: msg,
+        onDismiss: () => setImportBanner(null),
+      });
+      flashNotice(msg);
       return false;
     }
   };
@@ -885,6 +1022,15 @@ export const App: React.FC = () => {
             onMeasurePoint={handleMeasurePoint}
             walkthroughProgress={walkthroughProgress}
             renderQuality={settings.renderQuality}
+            visualMode={visualMode}
+            viewportBrightness={viewportBrightness}
+            onVisualModeChange={handleVisualModeChange}
+            onViewportBrightnessChange={handleViewportBrightnessChange}
+            fitCameraTick={fitCameraTick}
+            onFitCamera={() => setFitCameraTick((n) => n + 1)}
+            gridSnapM={settings.gridSnapM}
+            onDrop3DFile={(file) => void handleImport3DModel(file)}
+            importBanner={importBanner}
             onUpdateProjector={(head) =>
               dispatch({
                 type: 'UPSERT_PROJECTORS',
@@ -911,10 +1057,21 @@ export const App: React.FC = () => {
           })}
           localDraftKey={LOCAL_DRAFT_KEY}
           groups={project.groups}
+          projectors={project.projectors}
           onAssign={(groupId, url, name, kind) =>
             dispatch({
               type: 'SET_GROUP_MEDIA',
               groupId,
+              mediaMode: 'custom-media',
+              mediaUrl: url,
+              mediaName: name,
+              mediaKind: kind,
+            })
+          }
+          onAssignProjector={(projectorId, url, name, kind) =>
+            dispatch({
+              type: 'SET_PROJECTOR_MEDIA',
+              projectorId,
               mediaMode: 'custom-media',
               mediaUrl: url,
               mediaName: name,
@@ -973,7 +1130,7 @@ export const App: React.FC = () => {
             void handleOpenValidatedSnapshot(snapshot, 'Project opened from Projects library');
           }}
           onNewProject={() => {
-            const next = createProjectFromPreset('blank-studio');
+            const next = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
             next.displayUnit = settings.displayUnit;
             next.ambientLux = settings.projectDefaults.ambientLux;
             next.venue = {
@@ -1100,6 +1257,19 @@ export const App: React.FC = () => {
           onSetStageDatum={(stageDatum) => dispatch({ type: 'SET_STAGE_DATUM', stageDatum })}
           onUpsertLedWalls={(ledWalls) => dispatch({ type: 'UPSERT_LED_WALLS', ledWalls })}
           onDeleteLedWall={(id) => dispatch({ type: 'DELETE_LED_WALL', id })}
+          onSetProjectorMedia={(projectorId, mediaMode, mediaUrl, mediaName, fitMode, mediaKind) =>
+            dispatch({
+              type: 'SET_PROJECTOR_MEDIA',
+              projectorId,
+              mediaMode,
+              mediaUrl,
+              mediaName,
+              fitMode,
+              mediaKind,
+            })
+          }
+          onUngroupProjectors={(projectorIds) => dispatch({ type: 'UNGROUP_PROJECTORS', projectorIds })}
+          onOpenMediaManager={() => setMediaManagerOpen(true)}
           gridSnapM={settings.gridSnapM}
         />
       </div>
@@ -1198,12 +1368,36 @@ export const App: React.FC = () => {
         <PlacementToolModal
           project={project}
           onApplyHeads={(heads) => {
-            dispatch({ type: 'UPSERT_PROJECTORS', projectors: heads });
-            flashNotice(`Added ${heads.length} calibrated Projector Heads`);
+            dispatch({ type: 'ADD_PROJECTOR', projectors: heads });
+            if (heads[0]?.id) setSelectedId(heads[0].id);
+            flashNotice(`Added ${heads.length} independent calibrated Projector Heads`);
           }}
           onClose={() => setPlacementModalOpen(false)}
         />
       )}
+
+      <AddProjectorPopover
+        open={addProjectorOpen}
+        onClose={() => setAddProjectorOpen(false)}
+        venue={project.venue}
+        recentSpecs={settings.recentProjectorSpecs}
+        gridSnapM={settings.gridSnapM}
+        disabled={project.workspaceMode === 'simulate'}
+        onAddProjectors={(heads, usedSpecId) => {
+          dispatch({ type: 'ADD_PROJECTOR', projectors: heads });
+          if (heads[0]?.id) setSelectedId(heads[0].id);
+          setSettings((prev) => {
+            const nextRecent = [
+              usedSpecId,
+              ...prev.recentProjectorSpecs.filter((id) => id !== usedSpecId),
+            ].slice(0, 6);
+            const next: VeldLuxSettings = { ...prev, recentProjectorSpecs: nextRecent };
+            saveLocalSettings(next);
+            return next;
+          });
+          flashNotice(`Added ${heads.length} independent projector${heads.length > 1 ? 's' : ''}`);
+        }}
+      />
 
       {qcModalOpen && (
         <QcAuditModal

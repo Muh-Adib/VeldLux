@@ -4,13 +4,16 @@ import { Grid, Line, OrbitControls, OrthographicCamera, PerspectiveCamera } from
 import * as THREE from 'three';
 import {
   buildCalibrationSpec,
+  buildHeadCalibrationSpec,
   createVenueReceiverMaterial,
   ensureDefaultMagicSplashMesh,
   evaluateSurfacePhotometrics,
   getVenueMeshBuffers,
   headForwardVector,
+  MAX_GPU_TEXTURE_SLOTS,
   measureHead,
   packProjectorsForGpu,
+  resolveProjectorMediaSlots,
   resolveStageDatum,
   updateVenueReceiverUniforms,
   type CameraMode,
@@ -20,6 +23,7 @@ import {
   type StageFixture,
   type Vec3,
   type VeldLuxProject,
+  type ViewportVisualMode,
 } from '@veldlux/core';
 import {
   createCalibrationTexture,
@@ -37,6 +41,16 @@ export interface MeasurePoints {
   p2: Vec3 | null;
 }
 
+export interface Import3DBannerState {
+  status: 'loading' | 'success' | 'warning' | 'error';
+  message: string;
+  fileName?: string;
+  scaleFactor?: number;
+  sourceUnit?: string;
+  onAdjustScale?: (scaleFactor: number, sourceUnit: 'm' | 'cm' | 'mm') => void;
+  onDismiss: () => void;
+}
+
 interface Viewport3DProps {
   project: VeldLuxProject;
   selectedId: string | null;
@@ -51,6 +65,15 @@ interface Viewport3DProps {
   onMeasurePoint: (pt: Vec3) => void;
   walkthroughProgress: number;
   renderQuality?: 'standard' | 'high';
+  visualMode?: ViewportVisualMode;
+  viewportBrightness?: number;
+  onVisualModeChange?: (mode: ViewportVisualMode) => void;
+  onViewportBrightnessChange?: (brightness: number) => void;
+  fitCameraTick?: number;
+  onFitCamera?: () => void;
+  gridSnapM?: number;
+  onDrop3DFile?: (file: File) => void;
+  importBanner?: Import3DBannerState | null;
 }
 
 const SHADOW_ATLAS_SIZE = 2048;
@@ -104,6 +127,8 @@ function VenueMeshRenderer({
   measureMode,
   onPickSurfacePoint,
   contextEpoch,
+  visualMode,
+  viewportBrightness,
 }: {
   project: VeldLuxProject;
   showTrusses: boolean;
@@ -111,6 +136,8 @@ function VenueMeshRenderer({
   measureMode: boolean;
   onPickSurfacePoint: (pt: Vec3) => void;
   contextEpoch: number;
+  visualMode: ViewportVisualMode;
+  viewportBrightness: number;
 }) {
   const { gl } = useThree();
   const [texTick, setTexTick] = useState(0);
@@ -124,13 +151,19 @@ function VenueMeshRenderer({
   ensureDefaultMagicSplashMesh(project.venue);
   const rawBuffers = getVenueMeshBuffers(project.venue.id) ?? [];
 
-  // Build BufferGeometries for all registered Venue layers
+  // Build BufferGeometries for all registered Venue layers (preserving UVs for Original Material mode)
   const layerGeometries = useMemo(() => {
     const map = new Map<string, THREE.BufferGeometry>();
     for (const buf of rawBuffers) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(buf.positions, 3));
       geo.setAttribute('normal', new THREE.BufferAttribute(buf.normals, 3));
+      const vertCount = Math.floor(buf.positions.length / 3);
+      const uvs =
+        buf.uvs && buf.uvs.length >= vertCount * 2
+          ? buf.uvs
+          : new Float32Array(vertCount * 2);
+      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
       if (buf.indices) {
         geo.setIndex(new THREE.BufferAttribute(buf.indices, 1));
       }
@@ -146,27 +179,44 @@ function VenueMeshRenderer({
     };
   }, [layerGeometries]);
 
-  // Build per-ScreenGroup textures (1:1 Calibration Grid, Show Art, Tech Pattern,
-  // or real looping MP4/WebM VideoTexture). `texTick` refreshes when async media-library:// resolves.
+  const { slots, headSlotMap } = useMemo(() => resolveProjectorMediaSlots(project), [project]);
+  const headMap = useMemo(
+    () => new Map(project.projectors.map((p) => [p.id, p])),
+    [project.projectors],
+  );
+  const groupLookup = useMemo(
+    () => new Map(project.groups.map((g) => [g.id, g])),
+    [project.groups],
+  );
+
+  // Unified 12-slot texture table covering BOTH explicit ScreenGroups AND independent ProjectorHeads
   const groupTextures = useMemo(() => {
     void texTick;
-    return project.groups.slice(0, 8).map((g) => {
-      if (g.mediaMode === 'custom-media' && g.mediaUrl) {
+    return slots.slice(0, MAX_GPU_TEXTURE_SLOTS).map((slot, idx) => {
+      if (slot.mediaMode === 'custom-media' && slot.mediaUrl) {
         return getOrLoadMediaTexture(
-          g.mediaUrl,
+          slot.mediaUrl,
           () => setTexTick((t) => t + 1),
           undefined,
-          g.mediaKind,
+          slot.mediaKind,
         );
       }
-      if (g.mediaMode === 'test-pattern') {
-        return createTechnicalPatternTexture(g.name, g.color);
+      if (slot.mediaMode === 'test-pattern') {
+        return createTechnicalPatternTexture(slot.label, slot.color);
       }
-      return createCalibrationTexture(buildCalibrationSpec(g));
+      if (slot.kind === 'group') {
+        const g = groupLookup.get(slot.ownerId);
+        if (g) return createCalibrationTexture(buildCalibrationSpec(g));
+      }
+      const head = headMap.get(slot.ownerId);
+      if (head) {
+        return createCalibrationTexture(buildHeadCalibrationSpec(head, idx));
+      }
+      return createTechnicalPatternTexture(slot.label, slot.color);
     });
-  }, [project.groups, contextEpoch, texTick]);
+  }, [slots, groupLookup, headMap, contextEpoch, texTick]);
 
-  // Release cached media textures & object URLs when no ScreenGroup references them anymore
+  // Release cached media textures & object URLs when neither groups nor independent projectors reference them
   useEffect(() => {
     const activeUrls = new Set<string>();
     for (const g of project.groups) {
@@ -174,8 +224,13 @@ function VenueMeshRenderer({
         activeUrls.add(g.mediaUrl);
       }
     }
+    for (const p of project.projectors) {
+      if (p.mediaMode === 'custom-media' && p.customMediaUrl) {
+        activeUrls.add(p.customMediaUrl);
+      }
+    }
     releaseUnusedMediaTextures(activeUrls);
-  }, [project.groups, project.id]);
+  }, [project.groups, project.projectors, project.id]);
 
   useEffect(() => {
     return () => {
@@ -186,10 +241,11 @@ function VenueMeshRenderer({
   // Pack active projectors into GPU DataTextures
   const packedRef = useRef<PackedProjectorGpuData | undefined>(undefined);
   const packed = useMemo(() => {
+    void headSlotMap;
     const next = packProjectorsForGpu(project, packedRef.current);
     packedRef.current = next;
     return next;
-  }, [project, contextEpoch]);
+  }, [project, headSlotMap, contextEpoch]);
 
   // 8x8 Depth Shadow Atlas RenderTarget (rendered cleanly on state change, not every idle frame!)
   const shadowAtlasRT = useMemo(() => {
@@ -288,54 +344,61 @@ function VenueMeshRenderer({
     showTrusses,
   ]);
 
-  const wallReceiverMat = useMemo(
-    () =>
-      createVenueReceiverMaterial({
-        packed,
-        groupTextures,
-        shadowAtlas: shadowAtlasRT.texture,
-        project,
-        isFloorLayer: false,
-      }),
-    [contextEpoch],
+  const rawBufferMap = useMemo(
+    () => new Map(rawBuffers.map((b) => [b.layerId, b])),
+    [rawBuffers],
   );
 
-  const floorReceiverMat = useMemo(
-    () =>
-      createVenueReceiverMaterial({
+  // Per-layer ShaderMaterials so each imported mesh preserves its own source albedo + texture
+  const layerMaterialsRef = useRef<Map<string, THREE.ShaderMaterial>>(new Map());
+  useEffect(() => {
+    const map = layerMaterialsRef.current;
+    return () => {
+      for (const mat of map.values()) mat.dispose();
+      map.clear();
+    };
+  }, [contextEpoch, project.venue.id]);
+
+  const getLayerReceiverMat = (layerId: string, isFloor: boolean) => {
+    const map = layerMaterialsRef.current;
+    let mat = map.get(layerId);
+    const buf = rawBufferMap.get(layerId);
+    if (!mat) {
+      mat = createVenueReceiverMaterial({
         packed,
         groupTextures,
         shadowAtlas: shadowAtlasRT.texture,
         project,
-        isFloorLayer: true,
-      }),
-    [contextEpoch],
-  );
+        isFloorLayer: isFloor,
+        visualMode,
+        viewportBrightness,
+        sourceColorHex: buf?.sourceMaterial?.baseColorHex,
+        sourceTexture: buf?.sourceTexture,
+      });
+      map.set(layerId, mat);
+    }
+    return mat;
+  };
 
   useEffect(() => {
-    updateVenueReceiverUniforms(
-      wallReceiverMat,
-      packed,
-      project,
-      groupTextures,
-      shadowAtlasRT.texture,
-    );
-    updateVenueReceiverUniforms(
-      floorReceiverMat,
-      packed,
-      project,
-      groupTextures,
-      shadowAtlasRT.texture,
-    );
-    wallReceiverMat.wireframe = Boolean(project.wireframeOverlay);
-    floorReceiverMat.wireframe = Boolean(project.wireframeOverlay);
+    for (const [layerId, mat] of layerMaterialsRef.current.entries()) {
+      const buf = rawBufferMap.get(layerId);
+      updateVenueReceiverUniforms(mat, packed, project, groupTextures, shadowAtlasRT.texture, {
+        visualMode,
+        viewportBrightness,
+        sourceColorHex: buf?.sourceMaterial?.baseColorHex,
+        sourceTexture: buf?.sourceTexture,
+      });
+      mat.wireframe = Boolean(project.wireframeOverlay);
+    }
   }, [
-    wallReceiverMat,
-    floorReceiverMat,
     packed,
     project,
     groupTextures,
     shadowAtlasRT,
+    rawBufferMap,
+    visualMode,
+    viewportBrightness,
     texTick,
   ]);
 
@@ -367,7 +430,7 @@ function VenueMeshRenderer({
             <mesh
               key={layer.id}
               geometry={geo}
-              material={isFloor ? floorReceiverMat : wallReceiverMat}
+              material={getLayerReceiverMat(layer.id, isFloor)}
               onClick={handleMeshClick}
             />
           );
@@ -377,8 +440,8 @@ function VenueMeshRenderer({
           return (
             <mesh key={layer.id} geometry={geo}>
               <meshStandardMaterial
-                color="#475569"
-                metalness={0.65}
+                color={visualMode === 'simulation' ? '#334155' : '#64748b'}
+                metalness={0.55}
                 roughness={0.35}
                 wireframe={Boolean(project.wireframeOverlay)}
               />
@@ -391,7 +454,7 @@ function VenueMeshRenderer({
           <mesh
             key={layer.id}
             geometry={geo}
-            material={wallReceiverMat}
+            material={getLayerReceiverMat(layer.id, false)}
             onClick={handleMeshClick}
           />
         );
@@ -407,7 +470,7 @@ function VenueMeshRenderer({
             <mesh
               key={b.layerId}
               geometry={geo}
-              material={floorReceiverMat}
+              material={getLayerReceiverMat(b.layerId, true)}
               onClick={handleMeshClick}
             />
           );
@@ -657,20 +720,46 @@ function HumanScaleReference({ cx, cz, floorY }: { cx: number; cz: number; floor
  */
 function CameraRig({
   mode,
+  venueId,
   venueBounds,
   walkthroughProgress,
+  fitCameraTick,
   onContextRestored,
 }: {
   mode: CameraMode;
+  venueId: string;
   venueBounds: VeldLuxProject['venue']['bounds'];
   walkthroughProgress: number;
+  fitCameraTick: number;
   onContextRestored: () => void;
 }) {
   const { gl, camera } = useThree();
   const keysRef = useRef<Set<string>>(new Set());
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const controlsRef = useRef<any>(null);
   const cx = (venueBounds.min.x + venueBounds.max.x) / 2;
+  const cy = (venueBounds.min.y + venueBounds.max.y) / 2;
   const cz = (venueBounds.min.z + venueBounds.max.z) / 2;
+  const spanX = Math.max(4, venueBounds.max.x - venueBounds.min.x);
+  const spanY = Math.max(2, venueBounds.max.y - venueBounds.min.y);
+  const spanZ = Math.max(4, venueBounds.max.z - venueBounds.min.z);
+  const radius = Math.max(4, Math.hypot(spanX, spanY, spanZ) * 0.5);
   const isWahana = venueBounds.min.z < -40;
+
+  // Auto-fit camera cleanly on venue switch or explicit Fit click without fighting user drag
+  useEffect(() => {
+    if (mode !== 'free-3d') return;
+    if (isWahana && fitCameraTick === 0) {
+      camera.position.set(68, 34, -36);
+      controlsRef.current?.target.set(cx, 1.5, cz);
+    } else {
+      const dist = Math.max(10, radius * 1.45);
+      camera.position.set(cx + dist * 0.72, venueBounds.min.y + Math.max(6, dist * 0.58), cz + dist * 0.78);
+      controlsRef.current?.target.set(cx, Math.max(venueBounds.min.y + 1.2, cy * 0.6), cz);
+    }
+    controlsRef.current?.update?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [venueId, fitCameraTick, mode]);
 
   useEffect(() => {
     const canvas = gl.domElement;
@@ -746,10 +835,11 @@ function CameraRig({
   }, [walkthroughProgress, isWahana, venueBounds, cz]);
 
   if (mode === 'top-ortho') {
+    const topoZoom = Math.max(4, Math.min(36, 480 / Math.max(spanX, spanZ)));
     return (
       <>
-        <OrthographicCamera makeDefault position={[cx, 68, cz]} zoom={isWahana ? 11 : 24} near={0.1} far={300} />
-        <OrbitControls makeDefault enableRotate={false} target={[cx, 0, cz]} />
+        <OrthographicCamera makeDefault position={[cx, Math.max(45, radius * 2), cz]} zoom={isWahana ? 11 : topoZoom} near={0.1} far={400} />
+        <OrbitControls ref={controlsRef} makeDefault enableRotate={false} target={[cx, venueBounds.min.y, cz]} />
       </>
     );
   }
@@ -757,8 +847,8 @@ function CameraRig({
   if (mode === 'section') {
     return (
       <>
-        <OrthographicCamera makeDefault position={[cx + 55, 4, cz]} zoom={14} near={0.1} far={300} />
-        <OrbitControls makeDefault target={[cx, 2.2, cz]} />
+        <OrthographicCamera makeDefault position={[cx + Math.max(35, radius * 1.8), cy, cz]} zoom={14} near={0.1} far={400} />
+        <OrbitControls ref={controlsRef} makeDefault target={[cx, cy, cz]} />
       </>
     );
   }
@@ -767,7 +857,7 @@ function CameraRig({
     return (
       <>
         <PerspectiveCamera makeDefault position={walkPos} fov={62} near={0.1} far={250} />
-        <OrbitControls makeDefault target={walkTarget} enablePan={false} />
+        <OrbitControls ref={controlsRef} makeDefault target={walkTarget} enablePan={false} />
       </>
     );
   }
@@ -776,12 +866,12 @@ function CameraRig({
     <>
       <PerspectiveCamera
         makeDefault
-        position={isWahana ? [68, 34, -36] : [cx + 16, 14, cz + 18]}
+        position={isWahana ? [68, 34, -36] : [cx + radius * 1.05, venueBounds.min.y + Math.max(6, radius * 0.85), cz + radius * 1.12]}
         fov={46}
         near={0.1}
-        far={500}
+        far={600}
       />
-      <OrbitControls makeDefault target={[cx, 1.5, cz]} />
+      <OrbitControls ref={controlsRef} makeDefault target={[cx, Math.max(venueBounds.min.y + 1.2, cy * 0.6), cz]} />
     </>
   );
 }
@@ -800,8 +890,18 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onUpdateProjector,
   onUpdateFixture,
   renderQuality = 'high',
+  visualMode = 'studio',
+  viewportBrightness = 1.0,
+  onVisualModeChange,
+  onViewportBrightnessChange,
+  fitCameraTick = 0,
+  onFitCamera,
+  gridSnapM = 0.25,
+  onDrop3DFile,
+  importBanner,
 }) => {
   const [contextEpoch, setContextEpoch] = useState(0);
+  const [dragOver, setDragOver] = useState(false);
 
   const groupMap = useMemo(
     () => new Map(project.groups.map((g) => [g.id, g])),
@@ -827,23 +927,52 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     );
   }, [measurePts]);
 
+  const lightScale =
+    visualMode === 'simulation'
+      ? Math.max(0.2, (0.35 + project.layoutBrightness * 0.45) * viewportBrightness)
+      : Math.max(0.5, viewportBrightness * 1.15);
+
   return (
-    <div className={`relative h-full w-full bg-[#090d14] ${measureMode ? 'cursor-crosshair' : ''}`}>
+    <div
+      className={`relative h-full w-full bg-[#0c1220] ${measureMode ? 'cursor-crosshair' : ''}`}
+      onDragOver={(e) => {
+        if (!onDrop3DFile) return;
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => {
+        setDragOver(false);
+        if (!onDrop3DFile) return;
+        const file = e.dataTransfer.files?.[0];
+        if (!file) return;
+        e.preventDefault();
+        onDrop3DFile(file);
+      }}
+    >
       <Canvas
         dpr={renderQuality === 'standard' ? [1, 1.25] : [1, 2]}
-        gl={{ antialias: true, powerPreference: 'high-performance' }}
+        gl={{
+          antialias: true,
+          powerPreference: 'high-performance',
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: visualMode === 'simulation' ? 0.95 : 1.08,
+        }}
         onPointerMissed={() => {
           if (!measureMode) onSelect(null);
         }}
       >
-        <color attach="background" args={['#090d14']} />
-        <ambientLight intensity={0.42 + project.layoutBrightness * 0.65} />
-        <directionalLight position={[cx + 25, 45, cz + 35]} intensity={0.72} />
+        <color attach="background" args={[visualMode === 'simulation' ? '#070b12' : '#111827']} />
+        <hemisphereLight args={['#e2e8f0', '#334155', 0.85 * lightScale]} />
+        <directionalLight position={[cx + 28, 46, cz + 36]} intensity={0.95 * lightScale} />
+        <directionalLight position={[cx - 26, 22, cz - 28]} intensity={0.45 * lightScale} />
 
         <CameraRig
           mode={project.cameraMode}
+          venueId={project.venue.id}
           venueBounds={b}
           walkthroughProgress={walkthroughProgress}
+          fitCameraTick={fitCameraTick}
           onContextRestored={() => setContextEpoch((n) => n + 1)}
         />
 
@@ -864,6 +993,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           measureMode={measureMode}
           onPickSurfacePoint={onMeasurePoint}
           contextEpoch={contextEpoch}
+          visualMode={visualMode}
+          viewportBrightness={viewportBrightness}
         />
 
         {project.humanReferenceVisible !== false && (
@@ -918,6 +1049,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               ? null
               : selectedId
           }
+          gridSnapM={gridSnapM}
           onUpdateProjector={onUpdateProjector}
           onUpdateFixture={onUpdateFixture}
         />
@@ -986,6 +1118,135 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           Surface {probeReport.mode.toUpperCase()} · Min {probeReport.minVal} · Avg{' '}
           {probeReport.avgVal} · Max {probeReport.maxVal} · U={Math.round(probeReport.uniformity * 100)}% · CR{' '}
           {probeReport.avgContrastRatio}:1 · estimated:simulation
+        </div>
+      )}
+
+      {/* Compact Viewport Visual Mode + Brightness + Camera Fit Controls */}
+      <div
+        data-testid="viewport-visual-controls"
+        className="pointer-events-auto absolute right-3 top-3 z-10 flex flex-wrap items-center gap-1.5 rounded-md border border-slate-700/80 bg-[#0d121b]/92 px-2 py-1 text-[11px] shadow-lg backdrop-blur"
+      >
+        <div className="flex overflow-hidden rounded border border-slate-700">
+          {([
+            ['studio', 'Studio'],
+            ['original', 'Original'],
+            ['simulation', 'Sim'],
+          ] as const).map(([m, label]) => (
+            <button
+              key={m}
+              type="button"
+              data-testid={`visual-mode-${m}`}
+              onClick={() => onVisualModeChange?.(m)}
+              className={`px-2 py-0.5 font-medium transition ${
+                visualMode === m
+                  ? 'bg-cyan-500/25 text-cyan-200'
+                  : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <label className="flex items-center gap-1 pl-1 text-slate-300" title="Viewport display brightness (does not affect physical lux calibration)">
+          <span className="text-[10px] text-slate-400">Light</span>
+          <input
+            type="range"
+            aria-label="Viewport brightness"
+            data-testid="viewport-brightness-slider"
+            min={0.4}
+            max={1.8}
+            step={0.05}
+            value={viewportBrightness}
+            onChange={(e) => onViewportBrightnessChange?.(Number(e.target.value))}
+            className="h-1 w-16 accent-cyan-400"
+          />
+        </label>
+        <button
+          type="button"
+          data-testid="viewport-fit-btn"
+          onClick={() => onFitCamera?.()}
+          title="Fit venue to viewport"
+          className="rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200"
+        >
+          Fit
+        </button>
+      </div>
+
+      {/* Drag & Drop 3D Overlay */}
+      {dragOver && (
+        <div
+          data-testid="drop-3d-overlay"
+          className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-cyan-400 bg-cyan-950/60 text-center backdrop-blur-sm"
+        >
+          <div className="text-sm font-semibold text-cyan-100">
+            Drop 3D Model to Import Venue
+          </div>
+          <div className="mt-1 text-xs text-cyan-300">
+            Supports .fbx · .glb · .gltf · .obj · .dxf (Y-up 1:1 m auto-scaled)
+          </div>
+        </div>
+      )}
+
+      {/* 3D Import Status & Scale Confirmation Banner */}
+      {importBanner && (
+        <div
+          data-testid="import-3d-banner"
+          role="status"
+          className={`pointer-events-auto absolute right-3 top-12 z-20 max-w-sm rounded-lg border px-3 py-2 text-xs shadow-xl backdrop-blur ${
+            importBanner.status === 'error'
+              ? 'border-rose-500/50 bg-rose-950/90 text-rose-100'
+              : importBanner.status === 'warning'
+                ? 'border-amber-500/50 bg-amber-950/90 text-amber-100'
+                : 'border-cyan-500/50 bg-[#0d121b]/95 text-slate-100'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="font-semibold">
+                {importBanner.fileName ? `3D Import · ${importBanner.fileName}` : '3D Import'}
+              </div>
+              <p className="mt-0.5 text-[11px] leading-snug opacity-90">{importBanner.message}</p>
+            </div>
+            <button
+              type="button"
+              onClick={importBanner.onDismiss}
+              className="rounded px-1.5 py-0.5 text-[10px] opacity-80 hover:bg-white/10"
+            >
+              ✕
+            </button>
+          </div>
+          {importBanner.status === 'success' && importBanner.onAdjustScale && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-1.5">
+              <span className="text-[10px] text-slate-400">Unit confirm:</span>
+              {([
+                [1, 'm'],
+                [0.01, 'cm'],
+                [0.001, 'mm'],
+              ] as const).map(([scaleVal, unitLabel]) => (
+                <button
+                  key={unitLabel}
+                  type="button"
+                  onClick={() => importBanner.onAdjustScale?.(scaleVal, unitLabel)}
+                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                    Math.abs((importBanner.scaleFactor ?? 1) - scaleVal) < 0.0005
+                      ? 'bg-cyan-500/30 text-cyan-200 ring-1 ring-cyan-400/50'
+                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                  }`}
+                >
+                  {unitLabel} ({scaleVal}×)
+                </button>
+              ))}
+              {onFitCamera && (
+                <button
+                  type="button"
+                  onClick={onFitCamera}
+                  className="ml-auto rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-cyan-200 hover:bg-slate-700"
+                >
+                  Fit View
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

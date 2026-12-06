@@ -444,7 +444,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                   ['showBeams', isEn ? 'Show Beam Cones' : 'Tampilkan Kerucut Beam'],
                   ['humanReferenceVisible', isEn ? 'Show Human Scale (1.65m)' : 'Tampilkan Skala Manusia'],
                 ].map(([key, label]) => {
-                  const k = key as keyof VeldLuxSettings['viewportPrefs'];
+                  const k = key as 'showTrusses' | 'showSoffits' | 'showBeams' | 'humanReferenceVisible';
                   return (
                     <label key={k} className="flex cursor-pointer items-center gap-2 text-slate-200">
                       <input

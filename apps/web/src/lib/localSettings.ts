@@ -1,8 +1,19 @@
+import type { ViewportVisualMode } from '@veldlux/core';
+
 export type ThemeMode = 'dark' | 'high-contrast';
 export type UiLanguage = 'id' | 'en';
 export type LayoutDensity = 'comfortable' | 'compact';
 export type RenderQuality = 'standard' | 'high';
 export type GridSnapStep = 0 | 0.1 | 0.25 | 0.5 | 1.0;
+
+export interface LayoutPrefs {
+  leftWidthPx: number;
+  rightWidthPx: number;
+  dockHeightPx: number;
+  leftCollapsed: boolean;
+  rightCollapsed: boolean;
+  dockCollapsed: boolean;
+}
 
 export interface LocalAccountProfile {
   id: string;
@@ -29,7 +40,11 @@ export interface VeldLuxSettings {
     showSoffits: boolean;
     showBeams: boolean;
     humanReferenceVisible: boolean;
+    visualMode: ViewportVisualMode;
+    viewportBrightness: number;
   };
+  layoutPrefs: LayoutPrefs;
+  recentProjectorSpecs: string[];
   projectDefaults: {
     ambientLux: number;
     reflectance: number;
@@ -92,7 +107,18 @@ export function createDefaultSettings(): VeldLuxSettings {
       showSoffits: true,
       showBeams: false,
       humanReferenceVisible: true,
+      visualMode: 'studio',
+      viewportBrightness: 1.0,
     },
+    layoutPrefs: {
+      leftWidthPx: 272,
+      rightWidthPx: 320,
+      dockHeightPx: 250,
+      leftCollapsed: false,
+      rightCollapsed: false,
+      dockCollapsed: false,
+    },
+    recentProjectorSpecs: ['epson-eb-l630su', 'epson-eb-pu1007b-elplu03s'],
     projectDefaults: {
       ambientLux: 10,
       reflectance: 0.6,
@@ -143,7 +169,42 @@ export function loadLocalSettings(storage?: SettingsStorageLike | null): VeldLux
         showBeams: parsed.viewportPrefs?.showBeams ?? def.viewportPrefs.showBeams,
         humanReferenceVisible:
           parsed.viewportPrefs?.humanReferenceVisible ?? def.viewportPrefs.humanReferenceVisible,
+        visualMode:
+          parsed.viewportPrefs?.visualMode === 'original' ||
+          parsed.viewportPrefs?.visualMode === 'simulation'
+            ? parsed.viewportPrefs.visualMode
+            : 'studio',
+        viewportBrightness:
+          typeof parsed.viewportPrefs?.viewportBrightness === 'number' &&
+          Number.isFinite(parsed.viewportPrefs.viewportBrightness)
+            ? Math.max(0.4, Math.min(1.8, parsed.viewportPrefs.viewportBrightness))
+            : def.viewportPrefs.viewportBrightness,
       },
+      layoutPrefs: {
+        leftWidthPx:
+          typeof parsed.layoutPrefs?.leftWidthPx === 'number' &&
+          Number.isFinite(parsed.layoutPrefs.leftWidthPx)
+            ? Math.max(220, Math.min(440, Math.round(parsed.layoutPrefs.leftWidthPx)))
+            : def.layoutPrefs.leftWidthPx,
+        rightWidthPx:
+          typeof parsed.layoutPrefs?.rightWidthPx === 'number' &&
+          Number.isFinite(parsed.layoutPrefs.rightWidthPx)
+            ? Math.max(260, Math.min(480, Math.round(parsed.layoutPrefs.rightWidthPx)))
+            : def.layoutPrefs.rightWidthPx,
+        dockHeightPx:
+          typeof parsed.layoutPrefs?.dockHeightPx === 'number' &&
+          Number.isFinite(parsed.layoutPrefs.dockHeightPx)
+            ? Math.max(180, Math.min(460, Math.round(parsed.layoutPrefs.dockHeightPx)))
+            : def.layoutPrefs.dockHeightPx,
+        leftCollapsed: Boolean(parsed.layoutPrefs?.leftCollapsed),
+        rightCollapsed: Boolean(parsed.layoutPrefs?.rightCollapsed),
+        dockCollapsed: Boolean(parsed.layoutPrefs?.dockCollapsed),
+      },
+      recentProjectorSpecs: Array.isArray(parsed.recentProjectorSpecs)
+        ? parsed.recentProjectorSpecs
+            .filter((x): x is string => typeof x === 'string' && x.length > 0)
+            .slice(0, 6)
+        : [...def.recentProjectorSpecs],
       projectDefaults: {
         ambientLux:
           typeof parsed.projectDefaults?.ambientLux === 'number' &&

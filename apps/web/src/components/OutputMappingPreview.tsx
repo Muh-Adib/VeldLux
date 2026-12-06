@@ -195,6 +195,18 @@ export const OutputMappingPreview: React.FC<OutputMappingPreviewProps> = ({
   project,
   onSelectHead,
 }) => {
+  const groupIds = useMemo(
+    () => new Set(project.groups.map((g: ScreenGroup) => g.id)),
+    [project.groups],
+  );
+  const independentHeads = useMemo(
+    () =>
+      project.projectors.filter(
+        (p: ProjectorHead) => !p.groupId || !groupIds.has(p.groupId),
+      ),
+    [project.projectors, groupIds],
+  );
+
   const rows = useMemo(() => {
     return project.groups
       .map((grp: ScreenGroup) => {
@@ -206,11 +218,10 @@ export const OutputMappingPreview: React.FC<OutputMappingPreviewProps> = ({
       .filter((r) => r.members.length > 0);
   }, [project.groups, project.projectors]);
 
-  if (rows.length === 0) {
+  if (independentHeads.length === 0 && rows.length === 0) {
     return (
       <div className="rounded border border-slate-800 bg-[#090d14] p-4 text-center text-xs text-slate-500">
-        No projector outputs yet. Add projectors via the Array Placement Tool to
-        see their output rasters here.
+        No projector outputs yet. Click + Add Projector to add standalone projectors cleanly.
       </div>
     );
   }
@@ -219,8 +230,39 @@ export const OutputMappingPreview: React.FC<OutputMappingPreviewProps> = ({
     <div className="w-full space-y-3 overflow-y-auto rounded border border-slate-800 bg-[#090d14] p-3">
       <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-wide text-slate-400">
         <MonitorPlay className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-        Output Mapping — raster per projector head, sized by projected surface width
+        Output Mapping — individual projector frames and optional group slices
       </p>
+      {independentHeads.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-semibold text-cyan-300">
+            Independent Projectors · {independentHeads.length} head{independentHeads.length > 1 ? 's' : ''}
+          </p>
+          <div className="flex flex-wrap items-start gap-2">
+            {independentHeads.map((pj) => {
+              const aspect = pj.resX / Math.max(1, pj.resY);
+              const mediaUrl = pj.customMediaUrl ?? '';
+              const hasMedia = pj.mediaMode === 'custom-media' && mediaUrl.length > 0;
+              return (
+                <button
+                  key={pj.id}
+                  type="button"
+                  onClick={() => onSelectHead(pj.id)}
+                  className="text-left"
+                  title={`Select ${pj.name}`}
+                >
+                  <SlicePreview
+                    url={hasMedia ? mediaUrl : '__none__'}
+                    mediaKind={pj.mediaKind}
+                    slice={{ uMin: 0, uMax: 1, vMin: 0, vMax: 1 }}
+                    aspect={aspect}
+                    label={`${pj.name} (${pj.mediaMode ?? 'calibration-1to1'})`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {rows.map(({ grp, members }) => {
         const surfaceW = grp.surface?.widthM ?? members[0].resX / 100;
         const surfaceH = grp.surface?.heightM ?? surfaceW * 0.6;
