@@ -350,38 +350,60 @@ function VenueMeshRenderer({
   );
 
   // Per-layer ShaderMaterials so each imported mesh preserves its own source albedo + texture
-  const layerMaterialsRef = useRef<Map<string, THREE.ShaderMaterial>>(new Map());
-  useEffect(() => {
-    const map = layerMaterialsRef.current;
-    return () => {
-      for (const mat of map.values()) mat.dispose();
-      map.clear();
-    };
-  }, [contextEpoch, project.venue.id]);
-
-  const getLayerReceiverMat = (layerId: string, isFloor: boolean) => {
-    const map = layerMaterialsRef.current;
-    let mat = map.get(layerId);
-    const buf = rawBufferMap.get(layerId);
-    if (!mat) {
-      mat = createVenueReceiverMaterial({
-        packed,
-        groupTextures,
-        shadowAtlas: shadowAtlasRT.texture,
-        project,
-        isFloorLayer: isFloor,
-        visualMode,
-        viewportBrightness,
-        sourceColorHex: buf?.sourceMaterial?.baseColorHex,
-        sourceTexture: buf?.sourceTexture,
-      });
-      map.set(layerId, mat);
+  // Built cleanly per-venue and disposed when replaced/unmounted (zero active-material use-after-dispose!)
+  const layerMaterials = useMemo(() => {
+    const map = new Map<string, THREE.ShaderMaterial>();
+    for (const layer of project.venue.layers) {
+      if (layer.role === 'truss' || layer.role === 'excluded') continue;
+      const isFloor =
+        layer.id.includes('floor') ||
+        layer.bounds.max.y - layer.bounds.min.y < 0.25;
+      const buf = rawBufferMap.get(layer.id);
+      map.set(
+        layer.id,
+        createVenueReceiverMaterial({
+          packed,
+          groupTextures,
+          shadowAtlas: shadowAtlasRT.texture,
+          project,
+          isFloorLayer: isFloor,
+          visualMode,
+          viewportBrightness,
+          sourceColorHex: buf?.sourceMaterial?.baseColorHex,
+          sourceTexture: buf?.sourceTexture,
+        }),
+      );
     }
-    return mat;
-  };
+    for (const buf of rawBuffers) {
+      if (buf.layerId === 'layer-interior-floor' && !map.has(buf.layerId)) {
+        map.set(
+          buf.layerId,
+          createVenueReceiverMaterial({
+            packed,
+            groupTextures,
+            shadowAtlas: shadowAtlasRT.texture,
+            project,
+            isFloorLayer: true,
+            visualMode,
+            viewportBrightness,
+            sourceColorHex: buf.sourceMaterial?.baseColorHex,
+            sourceTexture: buf.sourceTexture,
+          }),
+        );
+      }
+    }
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawBuffers, project.venue.id, project.venue.layers, contextEpoch]);
 
   useEffect(() => {
-    for (const [layerId, mat] of layerMaterialsRef.current.entries()) {
+    return () => {
+      for (const mat of layerMaterials.values()) mat.dispose();
+    };
+  }, [layerMaterials]);
+
+  useEffect(() => {
+    for (const [layerId, mat] of layerMaterials.entries()) {
       const buf = rawBufferMap.get(layerId);
       updateVenueReceiverUniforms(mat, packed, project, groupTextures, shadowAtlasRT.texture, {
         visualMode,
@@ -392,6 +414,7 @@ function VenueMeshRenderer({
       mat.wireframe = Boolean(project.wireframeOverlay);
     }
   }, [
+    layerMaterials,
     packed,
     project,
     groupTextures,
@@ -423,14 +446,13 @@ function VenueMeshRenderer({
         renderedLayerIds.add(layer.id);
 
         if (layer.role === 'receiver') {
-          const isFloor =
-            layer.id.includes('floor') ||
-            layer.bounds.max.y - layer.bounds.min.y < 0.25;
+          const mat = layerMaterials.get(layer.id);
+          if (!mat) return null;
           return (
             <mesh
               key={layer.id}
               geometry={geo}
-              material={getLayerReceiverMat(layer.id, isFloor)}
+              material={mat}
               onClick={handleMeshClick}
             />
           );
@@ -450,11 +472,13 @@ function VenueMeshRenderer({
         }
 
         // Occluder columns (KOL1..KOL5 / Extruded Pillars) also receive projective shader!
+        const occMat = layerMaterials.get(layer.id);
+        if (!occMat) return null;
         return (
           <mesh
             key={layer.id}
             geometry={geo}
-            material={getLayerReceiverMat(layer.id, false)}
+            material={occMat}
             onClick={handleMeshClick}
           />
         );
@@ -465,12 +489,13 @@ function VenueMeshRenderer({
         .filter((b) => !renderedLayerIds.has(b.layerId) && b.layerId === 'layer-interior-floor')
         .map((b) => {
           const geo = layerGeometries.get(b.layerId);
-          if (!geo) return null;
+          const floorMat = layerMaterials.get(b.layerId);
+          if (!geo || !floorMat) return null;
           return (
             <mesh
               key={b.layerId}
               geometry={geo}
-              material={getLayerReceiverMat(b.layerId, true)}
+              material={floorMat}
               onClick={handleMeshClick}
             />
           );

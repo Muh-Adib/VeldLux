@@ -124,37 +124,48 @@ export const App: React.FC = () => {
   const savedRevisionRef = useRef<number>(store.getState().revision);
   const [dockExpanded, setDockExpanded] = useState(false);
   const [layoutPrefs, setLayoutPrefs] = useState<LayoutPrefs>(() => settings.layoutPrefs);
+  const layoutPrefsRef = useRef<LayoutPrefs>(layoutPrefs);
+  layoutPrefsRef.current = layoutPrefs;
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [walkthroughProgress, setWalkthroughProgress] = useState(0.28);
   const syncRef = useRef<LiveSyncClient | null>(null);
   const realWahanaRef = useRef<{ venue: Venue; buffers: LayerMeshBuffer[] } | null>(null);
 
   const updateLayoutPrefs = useCallback((patch: Partial<LayoutPrefs>) => {
-    setLayoutPrefs((prev) => {
-      const next: LayoutPrefs = {
-        ...prev,
-        ...patch,
-        leftWidthPx: Math.max(220, Math.min(440, Math.round(patch.leftWidthPx ?? prev.leftWidthPx))),
-        rightWidthPx: Math.max(260, Math.min(480, Math.round(patch.rightWidthPx ?? prev.rightWidthPx))),
-        dockHeightPx: Math.max(180, Math.min(460, Math.round(patch.dockHeightPx ?? prev.dockHeightPx))),
-      };
-      setSettings((s) => {
-        const updated: VeldLuxSettings = { ...s, layoutPrefs: next };
-        saveLocalSettings(updated);
-        return updated;
-      });
-      return next;
+    const prev = layoutPrefsRef.current;
+    const next: LayoutPrefs = {
+      ...prev,
+      ...patch,
+      leftWidthPx: Math.max(220, Math.min(440, Math.round(patch.leftWidthPx ?? prev.leftWidthPx))),
+      rightWidthPx: Math.max(260, Math.min(480, Math.round(patch.rightWidthPx ?? prev.rightWidthPx))),
+      dockHeightPx: Math.max(180, Math.min(460, Math.round(patch.dockHeightPx ?? prev.dockHeightPx))),
+    };
+    layoutPrefsRef.current = next;
+    setLayoutPrefs(next);
+    setSettings((s) => {
+      const updated: VeldLuxSettings = { ...s, layoutPrefs: next };
+      saveLocalSettings(updated);
+      return updated;
     });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+      resizeCleanupRef.current = null;
+    };
   }, []);
 
   const startPanelResize = useCallback(
     (panel: 'left' | 'right' | 'dock', e: React.MouseEvent) => {
       e.preventDefault();
+      resizeCleanupRef.current?.();
       const startX = e.clientX;
       const startY = e.clientY;
-      const initLeft = layoutPrefs.leftWidthPx;
-      const initRight = layoutPrefs.rightWidthPx;
-      const initDock = layoutPrefs.dockHeightPx;
+      const initLeft = layoutPrefsRef.current.leftWidthPx;
+      const initRight = layoutPrefsRef.current.rightWidthPx;
+      const initDock = layoutPrefsRef.current.dockHeightPx;
 
       const onMove = (ev: MouseEvent) => {
         if (panel === 'left') {
@@ -165,14 +176,19 @@ export const App: React.FC = () => {
           updateLayoutPrefs({ dockHeightPx: initDock - (ev.clientY - startY) });
         }
       };
-      const onUp = () => {
+      const cleanup = () => {
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
+        if (resizeCleanupRef.current === cleanup) {
+          resizeCleanupRef.current = null;
+        }
       };
+      const onUp = () => cleanup();
+      resizeCleanupRef.current = cleanup;
       window.addEventListener('mousemove', onMove);
       window.addEventListener('mouseup', onUp);
     },
-    [layoutPrefs.dockHeightPx, layoutPrefs.leftWidthPx, layoutPrefs.rightWidthPx, updateLayoutPrefs],
+    [updateLayoutPrefs],
   );
 
   const flashNotice = useCallback((msg: string) => {
@@ -504,6 +520,10 @@ export const App: React.FC = () => {
    * missing asset never silently replaces the venue the user just opened.
    */
   const handleImport3DModel = async (file: File, relinkVenueId?: string): Promise<boolean> => {
+    if (store.getState().workspaceMode === 'simulate') {
+      flashNotice('Simulate mode — switch to Design to import 3D venues');
+      return false;
+    }
     const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
     if (ext === 'dwg') {
       const msg =

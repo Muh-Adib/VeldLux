@@ -368,10 +368,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         )}
         <button
           type="button"
+          disabled={project.workspaceMode === 'simulate'}
           data-testid="topbar-import-3d-btn"
           onClick={() => meshFileRef.current?.click()}
           title="Import 3D Venue model (.fbx, .glb, .gltf, .obj, .dxf)"
-          className="flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-700 bg-slate-800/70 px-1.5 py-1 font-medium text-slate-200 hover:border-cyan-500/50"
+          className="flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-700 bg-slate-800/70 px-1.5 py-1 font-medium text-slate-200 hover:border-cyan-500/50 disabled:opacity-40"
         >
           <Box className="h-3.5 w-3.5 text-violet-400" />
           3D

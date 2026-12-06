@@ -410,7 +410,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
           </label>
         </div>
 
-        <div className="grid grid-cols-5 gap-2">
+        <div className="grid grid-cols-6 gap-2">
           <label className="col-span-2 block">
             <span className="text-[10px] text-slate-400">Name (optional)</span>
             <input
@@ -451,6 +451,16 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
               step={gridSnapM > 0 ? gridSnapM : 0.1}
               value={posY}
               onChange={(e) => setPosY(Number(e.target.value))}
+              className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+            />
+          </label>
+          <label className="block">
+            <span className="text-[10px] text-slate-400">Z (m)</span>
+            <input
+              type="number"
+              step={gridSnapM > 0 ? gridSnapM : 0.1}
+              value={posZ}
+              onChange={(e) => setPosZ(Number(e.target.value))}
               className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
             />
           </label>

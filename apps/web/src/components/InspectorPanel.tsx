@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   Anchor,
@@ -93,6 +93,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   gridSnapM = 0,
   widthPx,
 }) => {
+  const [mediaUploadError, setMediaUploadError] = useState<string | null>(null);
   const isSimulate = project.workspaceMode === 'simulate';
   const maybeSnap = (m: number) => (gridSnapM > 0 ? snapToGrid(m, gridSnapM as 0 | 0.1 | 0.25 | 0.5 | 1.0) : m);
   const asideStyle = widthPx ? { width: `${widthPx}px` } : undefined;
@@ -910,15 +911,28 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     const file = e.target.files?.[0];
                     e.target.value = '';
                     if (!file) return;
-                    const meta = await saveMediaAsset(file);
-                    onSetProjectorMedia(
-                      pj.id,
-                      'custom-media',
-                      toMediaLibraryRef(meta.id),
-                      meta.name,
-                      pj.fitMode ?? 'stretch',
-                      meta.kind === 'video' ? 'video' : 'image',
-                    );
+                    setMediaUploadError(null);
+                    try {
+                      const meta = await saveMediaAsset(file);
+                      if (meta.kind === 'model') {
+                        setMediaUploadError(
+                          `"${file.name}" is a 3D model — only images or videos can be assigned to a projector.`,
+                        );
+                        return;
+                      }
+                      onSetProjectorMedia(
+                        pj.id,
+                        'custom-media',
+                        toMediaLibraryRef(meta.id),
+                        meta.name,
+                        pj.fitMode ?? 'stretch',
+                        meta.kind,
+                      );
+                    } catch (err) {
+                      setMediaUploadError(
+                        `Upload failed for "${file.name}": ${err instanceof Error ? err.message : String(err)}`,
+                      );
+                    }
                   }}
                 />
               </label>
@@ -947,6 +961,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <div className="truncate text-[10px] text-slate-400">
                 Active: <span className="text-slate-200">{pj.mediaName}</span>
               </div>
+            )}
+            {mediaUploadError && (
+              <p role="alert" className="text-[10px] text-rose-400">
+                {mediaUploadError}
+              </p>
             )}
           </div>
         )}
