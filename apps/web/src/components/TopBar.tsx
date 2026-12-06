@@ -1,8 +1,9 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Box,
   Camera,
   CheckCircle2,
+  ChevronDown,
   CopyPlus,
   Download,
   FileUp,
@@ -12,6 +13,7 @@ import {
   Grid3X3,
   HardDriveDownload,
   Layers,
+  Plus,
   PlusSquare,
   Radio,
   Redo2,
@@ -46,6 +48,7 @@ interface TopBarProps {
   onToggleHeatmap: () => void;
   onOpenFloorPlanStudio: () => void;
   onOpenPlacementTool: () => void;
+  onOpenAddProjector?: () => void;
   onOpenQcModal: () => void;
   onOpenMediaManager: () => void;
   onOpenProjects: () => void;
@@ -103,6 +106,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   lastSavedAt,
   saveError,
   onOpenPlacementTool,
+  onOpenAddProjector,
   onOpenQcModal,
   onImport3DModel,
   onImportFlx,
@@ -124,10 +128,30 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   const jsonFileRef = useRef<HTMLInputElement>(null);
   const meshFileRef = useRef<HTMLInputElement>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const buildInfo = getBuildInfo();
 
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportMenuOpen(false);
+    };
+    const onClick = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousedown', onClick);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', onClick);
+    };
+  }, [exportMenuOpen]);
+
   return (
-    <header className="flex h-11 shrink-0 items-center justify-between gap-1 overflow-x-auto border-b border-slate-800 bg-[#0f141e] px-2 text-[11px]">
+    <header className="relative z-30 flex h-11 shrink-0 items-center justify-between gap-1 border-b border-slate-800 bg-[#0f141e] px-2 text-[11px]">
       {/* Brand, Preset Switcher & Undo/Redo */}
       <div className="flex shrink-0 items-center gap-1">
         <div className="flex items-center gap-1">
@@ -321,7 +345,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <input
           ref={meshFileRef}
           type="file"
-          accept=".fbx,.glb,.gltf,.obj"
+          accept=".fbx,.glb,.gltf,.obj,.dxf,.dwg"
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -329,14 +353,28 @@ export const TopBar: React.FC<TopBarProps> = ({
             e.target.value = '';
           }}
         />
+        {onOpenAddProjector && (
+          <button
+            type="button"
+            disabled={project.workspaceMode === 'simulate'}
+            data-testid="topbar-add-projector-btn"
+            onClick={onOpenAddProjector}
+            title="Add Independent Projector (no group required)"
+            className="flex items-center gap-1 rounded-md bg-cyan-600 px-2 py-1 font-semibold text-white hover:bg-cyan-500 disabled:opacity-40"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            + Projector
+          </button>
+        )}
         <button
           type="button"
+          data-testid="topbar-import-3d-btn"
           onClick={() => meshFileRef.current?.click()}
-          title="Import real 3D Venue model (.fbx, .glb, .obj)"
+          title="Import 3D Venue model (.fbx, .glb, .gltf, .obj, .dxf)"
           className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800/70 px-2 py-1 font-medium text-slate-200 hover:border-cyan-500/50"
         >
           <Box className="h-3.5 w-3.5 text-violet-400" />
-          3D Mesh
+          Import 3D
         </button>
 
         <button
@@ -462,83 +500,135 @@ export const TopBar: React.FC<TopBarProps> = ({
           Open
         </button>
 
-        <button
-          type="button"
-          onClick={onExportFlxJson}
-          className="whitespace-nowrap rounded-md border border-slate-700 bg-slate-800/70 px-1.5 py-1 text-slate-200 hover:border-slate-500"
-          title="Export FieldLux v1.1 compatible .flx.json"
-        >
-          .FLX
-        </button>
-
-        <button
-          type="button"
-          onClick={onExportTechRiderPdf}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            onExportTechRiderMd();
-          }}
-          className="flex items-center gap-1 whitespace-nowrap rounded-md bg-cyan-600 px-2 py-1 font-medium text-white hover:bg-cyan-500"
-          title="Export Tech Rider PDF (opens print dialog — Save as PDF)"
-        >
-          <Download className="h-3.5 w-3.5" />
-          Rider
-        </button>
-
-        <button
-          type="button"
-          data-testid="topbar-export-rider-txt"
-          onClick={onExportRiderTxt}
-          className="whitespace-nowrap rounded-md border border-slate-700 bg-slate-800/70 px-1.5 py-1 text-slate-200 hover:border-slate-500"
-          title="Export A4 Technical Rider (.txt)"
-        >
-          A4 TXT
-        </button>
-
-        <button
-          type="button"
-          data-testid="topbar-export-plan-svg"
-          onClick={onExportPlanSvg}
-          className="whitespace-nowrap rounded-md border border-slate-700 bg-slate-800/70 px-1.5 py-1 text-slate-200 hover:border-slate-500"
-          title="Export A3 Scaled Floor Plan (.svg)"
-        >
-          A3 SVG
-        </button>
-
-        {onExportRiderPdf && (
+        <div ref={exportMenuRef} className="relative">
           <button
             type="button"
-            data-testid="topbar-export-rider-pdf"
-            onClick={onExportRiderPdf}
-            className="whitespace-nowrap rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-1 font-medium text-cyan-200 hover:bg-cyan-500/25"
-            title="Export A4 Technical Rider (Vector PDF 1.4)"
+            data-testid="topbar-export-menu-btn"
+            aria-expanded={exportMenuOpen}
+            aria-haspopup="menu"
+            onClick={() => setExportMenuOpen((o) => !o)}
+            className="flex items-center gap-1 whitespace-nowrap rounded-md border border-cyan-500/45 bg-cyan-600/20 px-2 py-1 font-semibold text-cyan-200 hover:bg-cyan-600/35"
+            title="Export project documents (.ZIP, A4/A3 PDF, SVG, TXT, .FLX)"
           >
-            A4 PDF
+            <Download className="h-3.5 w-3.5" />
+            Export
+            <ChevronDown className="h-3 w-3 opacity-80" />
           </button>
-        )}
 
-        {onExportPlanPdf && (
-          <button
-            type="button"
-            data-testid="topbar-export-plan-pdf"
-            onClick={onExportPlanPdf}
-            className="whitespace-nowrap rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-1 font-medium text-cyan-200 hover:bg-cyan-500/25"
-            title="Export A3 Scaled Engineering Plan (Vector PDF 1.4)"
-          >
-            A3 PDF
-          </button>
-        )}
-
-        <button
-          type="button"
-          data-testid="topbar-export-handoff-zip"
-          onClick={onExportHandoffZip}
-          className="flex items-center gap-1 whitespace-nowrap rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-1 font-medium text-amber-200 hover:bg-amber-500/25"
-          title="Export Offline Handoff Package (.zip: project, BOM CSV/XLSX, Rider TXT/PDF, Plan A3 SVG/PDF)"
-        >
-          <Download className="h-3.5 w-3.5" />
-          ZIP
-        </button>
+          {exportMenuOpen && (
+            <div
+              role="menu"
+              data-testid="topbar-export-menu"
+              className="absolute right-0 top-full z-50 mt-1 w-56 rounded-lg border border-slate-700 bg-[#0d121b] p-1.5 text-xs shadow-2xl space-y-0.5"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="topbar-export-handoff-zip"
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  onExportHandoffZip();
+                }}
+                className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left font-semibold text-amber-200 hover:bg-amber-500/15"
+              >
+                <span>Offline Handoff Package</span>
+                <span className="font-mono text-[10px]">.ZIP</span>
+              </button>
+              {onExportRiderPdf && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="topbar-export-rider-pdf"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExportRiderPdf();
+                  }}
+                  className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-cyan-200 hover:bg-slate-800"
+                >
+                  <span>Technical Rider</span>
+                  <span className="font-mono text-[10px]">A4 PDF</span>
+                </button>
+              )}
+              {onExportPlanPdf && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="topbar-export-plan-pdf"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExportPlanPdf();
+                  }}
+                  className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-cyan-200 hover:bg-slate-800"
+                >
+                  <span>Engineering Plan</span>
+                  <span className="font-mono text-[10px]">A3 PDF</span>
+                </button>
+              )}
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="topbar-export-rider-txt"
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  onExportRiderTxt();
+                }}
+                className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-slate-200 hover:bg-slate-800"
+              >
+                <span>Technical Rider</span>
+                <span className="font-mono text-[10px]">A4 TXT</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="topbar-export-plan-svg"
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  onExportPlanSvg();
+                }}
+                className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-slate-200 hover:bg-slate-800"
+              >
+                <span>Scaled Floor Plan</span>
+                <span className="font-mono text-[10px]">A3 SVG</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  onExportFlxJson();
+                }}
+                className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-slate-200 hover:bg-slate-800"
+              >
+                <span>FieldLux Snapshot</span>
+                <span className="font-mono text-[10px]">.FLX</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  onExportTechRiderPdf();
+                }}
+                className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-slate-300 hover:bg-slate-800"
+              >
+                <span>Print HTML Rider</span>
+                <span className="font-mono text-[10px]">PRINT</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  onExportTechRiderMd();
+                }}
+                className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-slate-300 hover:bg-slate-800"
+              >
+                <span>Markdown Rider</span>
+                <span className="font-mono text-[10px]">.MD</span>
+              </button>
+            </div>
+          )}
+        </div>
 
         {onOpenSettings && (
           <button

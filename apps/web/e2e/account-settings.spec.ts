@@ -43,6 +43,7 @@ test('opens offline Account & Settings modal, switches profile/theme/scale, pers
   await expect(pageA.getByTestId('open-settings-btn')).toContainText('Technical');
 
   // Exported A3 SVG reflects 1:50 setting (target 1:50)
+  await pageA.getByTestId('topbar-export-menu-btn').click();
   const [dl] = await Promise.all([
     pageA.waitForEvent('download'),
     pageA.getByTestId('topbar-export-plan-svg').click(),
