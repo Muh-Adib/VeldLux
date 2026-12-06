@@ -3,6 +3,7 @@ import {
   Box,
   Camera,
   CheckCircle2,
+  CopyPlus,
   Download,
   FileUp,
   Film,
@@ -47,6 +48,10 @@ interface TopBarProps {
   onOpenMediaManager: () => void;
   onOpenProjects: () => void;
   onSaveToProjects: () => void;
+  onSaveAs: () => void;
+  saveStatus: 'unsaved' | 'saving' | 'saved' | 'error';
+  lastSavedAt: number | null;
+  saveError?: string | null;
   onImport3DModel: (file: File) => void;
   onImportFlx: (file: File) => void;
   onSaveLocal: () => void;
@@ -55,7 +60,11 @@ interface TopBarProps {
   onExportTechRiderHtml: () => void;
   onExportTechRiderPdf: () => void;
   onExportFlxJson: () => void;
+  onExportHandoffZip: () => void;
+  onExportPlanSvg: () => void;
+  onExportRiderTxt: () => void;
   onEnable1to1: () => void;
+  onWorkspaceMode: (mode: 'design' | 'simulate') => void;
 }
 
 const CAMERA_MODES: Array<{ id: CameraMode; label: string }> = [
@@ -83,6 +92,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenMediaManager,
   onOpenProjects,
   onSaveToProjects,
+  onSaveAs,
+  saveStatus,
+  lastSavedAt,
+  saveError,
   onOpenPlacementTool,
   onOpenQcModal,
   onImport3DModel,
@@ -93,13 +106,17 @@ export const TopBar: React.FC<TopBarProps> = ({
   onExportTechRiderPdf,
   onExportTechRiderHtml,
   onExportFlxJson,
+  onExportHandoffZip,
+  onExportPlanSvg,
+  onExportRiderTxt,
   onEnable1to1,
+  onWorkspaceMode,
 }) => {
   const jsonFileRef = useRef<HTMLInputElement>(null);
   const meshFileRef = useRef<HTMLInputElement>(null);
 
   return (
-    <header className="flex h-11 shrink-0 items-center justify-between gap-1.5 border-b border-slate-800 bg-[#0f141e] px-2.5 text-[11px]">
+    <header className="flex h-11 shrink-0 items-center justify-between gap-1.5 overflow-x-auto border-b border-slate-800 bg-[#0f141e] px-2.5 text-[11px]">
       {/* Brand, Preset Switcher & Undo/Redo */}
       <div className="flex shrink-0 items-center gap-1.5">
         <div className="flex items-center gap-1">
@@ -118,7 +135,26 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="flex items-center gap-1.5 rounded border border-slate-700 bg-[#090d14] px-2 py-1 text-xs font-medium text-slate-200 hover:border-cyan-600 hover:text-white"
           title="Open Projects — switch, manage, or start a project"
         >
-          <span className="max-w-[185px] truncate">{project.name}</span>
+          <span className="max-w-[165px] truncate">{project.name}</span>
+          {saveStatus === 'unsaved' && (
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" title="Belum disimpan" />
+          )}
+          {saveStatus === 'saving' && (
+            <span className="text-[9px] text-cyan-400">Menyimpan…</span>
+          )}
+          {saveStatus === 'saved' && lastSavedAt && (
+            <span
+              className="text-[9px] text-emerald-400"
+              title={`Tersimpan ${new Date(lastSavedAt).toLocaleTimeString('id-ID')}`}
+            >
+              ✓
+            </span>
+          )}
+          {saveStatus === 'error' && (
+            <span className="text-[9px] text-rose-400" title={saveError ?? 'Gagal menyimpan'}>
+              !
+            </span>
+          )}
           <span className="text-[9px] text-slate-500">▼</span>
         </button>
 
@@ -156,10 +192,19 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={onSaveToProjects}
             aria-label="Save project to library"
-            title="Save to Projects library"
+            title="Save project & version (Ctrl+S)"
             className="rounded p-1.5 text-slate-300 hover:bg-slate-800"
           >
             <HardDriveDownload className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onSaveAs}
+            aria-label="Save project as copy"
+            title="Save As new project (Ctrl+Shift+S)"
+            className="rounded p-1.5 text-slate-300 hover:bg-slate-800"
+          >
+            <CopyPlus className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
@@ -214,6 +259,43 @@ export const TopBar: React.FC<TopBarProps> = ({
             {m.label}
           </button>
         ))}
+      </div>
+
+      {/* F-05 Design/Simulate workspace toggle (independent of camera modes) */}
+      <div
+        role="group"
+        aria-label="Workspace mode"
+        data-testid="workspace-toggle"
+        className="flex shrink-0 items-center gap-0.5 rounded-md border border-slate-800 bg-[#090d14] p-0.5"
+      >
+        <button
+          type="button"
+          onClick={() => onWorkspaceMode('design')}
+          aria-pressed={project.workspaceMode === 'design'}
+          data-testid="workspace-mode-design"
+          title="Design Workspace — editing enabled"
+          className={`min-h-[24px] rounded px-2 py-1 font-medium transition ${
+            project.workspaceMode === 'design'
+              ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          Design
+        </button>
+        <button
+          type="button"
+          onClick={() => onWorkspaceMode('simulate')}
+          aria-pressed={project.workspaceMode === 'simulate'}
+          data-testid="workspace-mode-simulate"
+          title="Simulate Workspace — playback & verification, design edits locked"
+          className={`min-h-[24px] rounded px-2 py-1 font-medium transition ${
+            project.workspaceMode === 'simulate'
+              ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          Simulate
+        </button>
       </div>
 
       {/* Modeling, Optics, Heatmap, QC & Export Tools */}
@@ -383,6 +465,37 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <Download className="h-3.5 w-3.5" />
           Rider
+        </button>
+
+        <button
+          type="button"
+          data-testid="topbar-export-rider-txt"
+          onClick={onExportRiderTxt}
+          className="rounded-md border border-slate-700 bg-slate-800/70 px-2 py-1 text-slate-200 hover:border-slate-500"
+          title="Export A4 Technical Rider (.txt)"
+        >
+          A4 TXT
+        </button>
+
+        <button
+          type="button"
+          data-testid="topbar-export-plan-svg"
+          onClick={onExportPlanSvg}
+          className="rounded-md border border-slate-700 bg-slate-800/70 px-2 py-1 text-slate-200 hover:border-slate-500"
+          title="Export A3 Scaled Floor Plan (.svg)"
+        >
+          A3 SVG
+        </button>
+
+        <button
+          type="button"
+          data-testid="topbar-export-handoff-zip"
+          onClick={onExportHandoffZip}
+          className="flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-1 font-medium text-amber-200 hover:bg-amber-500/25"
+          title="Export Offline Handoff Package (.zip: project, BOM CSV/XLSX, Rider TXT, Plan A3 SVG)"
+        >
+          <Download className="h-3.5 w-3.5" />
+          ZIP
         </button>
       </div>
     </header>

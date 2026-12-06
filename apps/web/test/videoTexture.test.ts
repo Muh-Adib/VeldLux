@@ -9,7 +9,10 @@ let resolveQueue: Array<{
 const revokedUrls: string[] = [];
 let createdUrlCounter = 0;
 
+const actualMediaLibrary = await import('../src/lib/mediaLibrary?actual');
+
 mock.module('../src/lib/mediaLibrary', () => ({
+  ...actualMediaLibrary,
   resolveMediaAsset: (assetId: string) =>
     new Promise((resolve, reject) => {
       resolveQueue.push({ assetId, resolve, reject });

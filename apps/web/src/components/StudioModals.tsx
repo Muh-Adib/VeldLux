@@ -159,6 +159,12 @@ export const HeatmapOverlayPanel: React.FC<{
           </div>
         </div>
 
+        {/* Estimated-value provenance notice — F-08: estimated vs measured separation */}
+        <p className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-[10px] leading-snug text-amber-200">
+          All heatmap values are <span className="font-semibold">estimated:simulation</span> — computed
+          from reflectance / screenGain / ambientLux assumptions, not measured on site.
+        </p>
+
         <label className="flex cursor-pointer items-center justify-between pt-0.5 text-slate-200">
           <span>Show 3D Numeric Probes</span>
           <input
@@ -242,6 +248,12 @@ export const LensViewModal: React.FC<{
             </div>
           </div>
         </div>
+
+        {/* Estimated-value provenance notice — F-08: estimated vs measured separation */}
+        <p className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-[10px] leading-snug text-amber-200">
+          All 13-point values are <span className="font-semibold">estimated:simulation</span> — computed
+          from reflectance / screenGain assumptions, not measured on site.
+        </p>
 
         {/* Optical Raster Reticle */}
         <div className="relative mt-3 aspect-[16/10] w-full rounded-lg border-2 border-cyan-500/40 bg-[#070b11] p-4">
@@ -1037,6 +1049,12 @@ export const QcAuditModal: React.FC<{
             </div>
           </div>
         </div>
+
+        {/* F-08: provenance notice — QC photometric values are simulation estimates */}
+        <p className="mt-2 rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-[10px] leading-snug text-amber-200">
+          All photometric values are <span className="font-semibold">estimated:simulation</span> — not
+          measured on site. Assumptions: {qc.assumptions.join('; ')}
+        </p>
 
         {qc.blockedHeads.length > 0 && (
           <div className="mt-3 space-y-1">

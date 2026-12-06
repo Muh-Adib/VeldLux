@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Film, Image as ImageIcon, Trash2, X, HardDrive } from 'lucide-react';
+import {
+  AlertTriangle,
+  Box,
+  Film,
+  HardDrive,
+  Image as ImageIcon,
+  RotateCcw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   collectAllMediaReferences,
   findMissingMediaGroups,
@@ -8,21 +18,24 @@ import {
   type VeldLuxProject,
 } from '@veldlux/core';
 import {
-  listMediaAssets,
-  saveMediaAsset,
   deleteMediaAsset,
+  listMediaAssets,
+  listTrashedMediaAssets,
   restoreMediaAsset,
+  saveMediaAsset,
   type MediaAssetMeta,
 } from '../lib/mediaLibrary';
-import { listSavedProjectSnapshots } from '../lib/projectLibrary';
+import { listAllProjectVersionSnapshots, listSavedProjectSnapshots } from '../lib/projectLibrary';
 import { readLocalDraftStatus, verifyAndDeleteMediaAsset } from '../lib/mediaDeleteGuard';
+import { readActiveOtherTabs, subscribeCrossTabEvents } from '../lib/crossTabCoordinator';
 import { invalidateMediaTexture } from '../lib/videoTexture';
 
 /**
  * MediaManagerPanel — centralized media library for VeldLux Studio.
  * Stores uploads in IndexedDB (persistent local storage across reloads),
- * checks project/draft/history/saved-project references before deletion,
- * and surfaces missing-asset recovery.
+ * checks project/draft/history/saved-project references before soft-delete,
+ * provides Active/Trash tabs with restore (retaining ID + Blob), and
+ * surfaces quota/storage errors with retry without clobbering assignments.
  */
 
 interface MediaManagerPanelProps {
@@ -43,6 +56,9 @@ interface MediaManagerPanelProps {
 const fmtSize = (b: number) =>
   b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 
+const fmtDate = (ts: number) =>
+  new Date(ts).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' });
+
 export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
   open,
   onClose,
@@ -54,24 +70,38 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
   onAssign,
   onResetGroupMedia,
 }) => {
+  const [tab, setTab] = useState<'active' | 'trash'>('active');
+  const [searchQuery, setSearchQuery] = useState('');
   const [assets, setAssets] = useState<MediaAssetMeta[]>([]);
+  const [trashedAssets, setTrashedAssets] = useState<MediaAssetMeta[]>([]);
   const [savedProjects, setSavedProjects] = useState<
     Array<{ id: string; name: string; snapshot: unknown }>
+  >([]);
+  const [versionSnapshots, setVersionSnapshots] = useState<
+    Array<{ id: string; projectId: string; label?: string; snapshot: unknown }>
   >([]);
   const [loadingAssets, setLoadingAssets] = useState(false);
   const [hasLoadedAssets, setHasLoadedAssets] = useState(false);
   const [libraryLoadError, setLibraryLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmTrashId, setConfirmTrashId] = useState<string | null>(null);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
   const [assigning, setAssigning] = useState<string | null>(null);
   const [quota, setQuota] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [failedFiles, setFailedFiles] = useState<File[]>([]);
   const mutatingRef = useRef(false);
 
   const refresh = useCallback(() => {
     setLoadingAssets(true);
     setLibraryLoadError(null);
-    Promise.allSettled([listMediaAssets(), listSavedProjectSnapshots()]).then(([assetsRes, savedRes]) => {
+    Promise.allSettled([
+      listMediaAssets(),
+      listTrashedMediaAssets(),
+      listSavedProjectSnapshots(),
+      listAllProjectVersionSnapshots(),
+    ]).then(([assetsRes, trashRes, savedRes, versionsRes]) => {
       if (assetsRes.status === 'fulfilled') {
         setAssets(assetsRes.value);
         setHasLoadedAssets(true);
@@ -82,8 +112,14 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
           `Gagal memuat Media Library: ${assetsRes.reason instanceof Error ? assetsRes.reason.message : String(assetsRes.reason)}`,
         );
       }
+      if (trashRes.status === 'fulfilled') {
+        setTrashedAssets(trashRes.value);
+      }
       if (savedRes.status === 'fulfilled') {
         setSavedProjects(savedRes.value);
+      }
+      if (versionsRes.status === 'fulfilled') {
+        setVersionSnapshots(versionsRes.value);
       }
       setLoadingAssets(false);
     });
@@ -96,7 +132,14 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
     if (open) {
       setErrorMsg(null);
       setAssigning(null);
+      setConfirmTrashId(null);
       refresh();
+      return subscribeCrossTabEvents((ev) => {
+        if (ev.kind === 'media-changed' && ev.assetId) {
+          invalidateMediaTexture(toMediaLibraryRef(ev.assetId));
+        }
+        refresh();
+      });
     } else {
       setHasLoadedAssets(false);
     }
@@ -107,14 +150,24 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
       typeof window !== 'undefined' ? window.localStorage : null,
       localDraftKey,
     );
+    const otherTabs = readActiveOtherTabs();
     const refs = collectAllMediaReferences({
       currentProject,
       undoSnapshots,
       savedProjects,
+      versionSnapshots,
+      otherTabProjects: otherTabs.ok
+        ? otherTabs.tabs.map((t) => ({
+            tabId: t.tabId,
+            projectId: t.projectId,
+            projectName: t.projectName,
+            snapshot: t.snapshot,
+          }))
+        : [],
       localDraft: draftRes.status === 'ok' ? draftRes.draft : null,
     });
     return new Set(refs.map((r) => r.assetId));
-  }, [open, currentProject, undoSnapshots, savedProjects, localDraftKey]);
+  }, [open, currentProject, undoSnapshots, savedProjects, versionSnapshots, localDraftKey]);
 
   const missingGroups = useMemo(
     () => findMissingMediaGroups(currentProject, new Set(assets.map((a) => a.id))),
@@ -125,30 +178,47 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
     [currentProject, assets],
   );
 
+  const filteredList = useMemo(() => {
+    const list = tab === 'active' ? assets : trashedAssets;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((a) => a.name.toLowerCase().includes(q) || a.kind.toLowerCase().includes(q));
+  }, [tab, assets, trashedAssets, searchQuery]);
+
   if (!open) return null;
 
-  const handleFiles = async (files: FileList | null) => {
-    if (!files?.length) return;
+  const uploadFileList = async (files: File[]) => {
+    if (!files.length) return;
     setBusy(true);
     setErrorMsg(null);
-    for (const f of Array.from(files)) {
+    const stillFailed: File[] = [];
+    const errors: string[] = [];
+    for (const f of files) {
       try {
         await saveMediaAsset(f);
       } catch (err) {
-        console.error('Failed to store media asset', err);
-        setErrorMsg(
-          `Gagal menyimpan "${f.name}": ${err instanceof Error ? err.message : String(err)}`,
-        );
+        stillFailed.push(f);
+        errors.push(`"${f.name}": ${err instanceof Error ? err.message : String(err)}`);
       }
+    }
+    setFailedFiles(stillFailed);
+    if (errors.length > 0) {
+      setErrorMsg(`Gagal menyimpan media (${errors.join('; ')})`);
     }
     setBusy(false);
     refresh();
+  };
+
+  const handleFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    await uploadFileList(Array.from(files));
   };
 
   const handleDelete = async (asset: MediaAssetMeta) => {
     if (mutatingRef.current) return;
     mutatingRef.current = true;
     setDeletingId(asset.id);
+    setConfirmTrashId(null);
     setAssigning(null);
     setErrorMsg(null);
     try {
@@ -161,22 +231,49 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
             ? getLatestProjectState()
             : { currentProject, undoSnapshots },
         listSavedProjects: listSavedProjectSnapshots,
+        listProjectVersions: listAllProjectVersionSnapshots,
         deleteAsset: deleteMediaAsset,
         restoreAsset: restoreMediaAsset,
         onInvalidated: invalidateMediaTexture,
       });
       if (!res.deleted) {
-        setErrorMsg(res.reason ?? 'Aset masih direferensikan dan tidak dapat dihapus.');
+        setErrorMsg(res.reason ?? 'Aset masih direferensikan dan tidak dapat dipindah ke Sampah.');
         return;
       }
       refresh();
     } catch (err) {
       setErrorMsg(
-        `Gagal menghapus "${asset.name}": ${err instanceof Error ? err.message : String(err)}`,
+        `Gagal memindahkan "${asset.name}" ke Sampah: ${err instanceof Error ? err.message : String(err)}`,
       );
     } finally {
       mutatingRef.current = false;
       setDeletingId(null);
+    }
+  };
+
+  const handleRestore = async (asset: MediaAssetMeta) => {
+    if (mutatingRef.current) return;
+    mutatingRef.current = true;
+    setRestoringId(asset.id);
+    setErrorMsg(null);
+    try {
+      const ok = await restoreMediaAsset(asset.id);
+      if (!ok) {
+        setErrorMsg(
+          `Aset "${asset.name}" tidak ditemukan di Sampah atau Blob sudah hilang. Gunakan Relink pada proyek jika diperlukan.`,
+        );
+        return;
+      }
+      // Clear cached missing/error state so Viewport3D and OutputMappingPreview recover without reload
+      invalidateMediaTexture(toMediaLibraryRef(asset.id));
+      refresh();
+    } catch (err) {
+      setErrorMsg(
+        `Gagal memulihkan "${asset.name}": ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      mutatingRef.current = false;
+      setRestoringId(null);
     }
   };
 
@@ -192,9 +289,9 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
           <div>
             <h2 className="text-sm font-semibold text-white">Media Manager</h2>
             <p className="text-[11px] text-slate-400">
-              Media tersimpan lokal di browser (IndexedDB, persisten antar-reload; tunduk pada kuota &amp; pembersihan data browser).
+              Media tersimpan lokal di IndexedDB. Soft delete di Sampah belum mengurangi ruang penyimpanan.
               {quota && (
-                <span className="ml-2 inline-flex items-center gap-1">
+                <span className="ml-2 inline-flex items-center gap-1 text-slate-300">
                   <HardDrive className="inline h-3 w-3" /> {quota}
                 </span>
               )}
@@ -211,64 +308,118 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
         </div>
 
         <div className="border-b border-slate-800 px-4 py-3">
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-cyan-600/90 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-500">
-            <Film className="h-4 w-4" />
-            {busy ? 'Menyimpan…' : 'Upload Media (video/gambar)'}
-            <input
-              type="file"
-              accept="video/*,image/*"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                handleFiles(e.target.files);
-                e.target.value = '';
-              }}
-            />
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-cyan-600/90 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-500">
+                <Film className="h-4 w-4" />
+                {busy ? 'Menyimpan…' : 'Upload Media (video/gambar)'}
+                <input
+                  type="file"
+                  accept="video/*,image/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <div className="flex rounded-md border border-slate-800 bg-[#090d14] p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setTab('active')}
+                  className={`rounded px-2.5 py-1 font-medium ${
+                    tab === 'active'
+                      ? 'bg-cyan-500/20 text-cyan-300'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Aktif ({assets.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('trash')}
+                  className={`rounded px-2.5 py-1 font-medium ${
+                    tab === 'trash'
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Sampah ({trashedAssets.length})
+                </button>
+              </div>
+            </div>
+
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari aset…"
+                aria-label="Search media assets"
+                className="w-44 rounded-md border border-slate-700 bg-[#090d14] py-1.5 pl-7 pr-2 text-xs text-white placeholder:text-slate-500"
+              />
+            </div>
+          </div>
+
           {errorMsg && (
             <div
               role="alert"
-              className="mt-2 flex items-start gap-2 rounded-md border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs text-rose-200"
+              className="mt-2 flex items-start justify-between gap-2 rounded-md border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs text-rose-200"
             >
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
-              <span>{errorMsg}</span>
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                <span>{errorMsg}</span>
+              </div>
+              {failedFiles.length > 0 && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void uploadFileList(failedFiles)}
+                  className="shrink-0 rounded bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-500 disabled:opacity-40"
+                >
+                  Coba Lagi ({failedFiles.length})
+                </button>
+              )}
             </div>
           )}
+
           {hasLoadedAssets &&
             !loadingAssets &&
             !libraryLoadError &&
             (missingGroups.length > 0 || missingProjectors.length > 0) && (
-            <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
-              <p className="font-semibold">
-                Missing Media Asset pada proyek aktif ({missingGroups.length + missingProjectors.length} item):
-              </p>
-              <ul className="mt-1 space-y-1">
-                {missingGroups.map((m) => (
-                  <li key={m.groupId} className="flex items-center justify-between gap-2">
-                    <span className="truncate">
-                      {m.groupName}: {m.mediaName ?? m.assetId}
-                    </span>
-                    {onResetGroupMedia && (
-                      <button
-                        type="button"
-                        onClick={() => onResetGroupMedia(m.groupId)}
-                        className="shrink-0 rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-100 hover:bg-amber-500/30"
-                      >
-                        Reset 1:1 Grid
-                      </button>
-                    )}
-                  </li>
-                ))}
-                {missingProjectors.map((p) => (
-                  <li key={p.headId} className="flex items-center justify-between gap-2">
-                    <span className="truncate">
-                      Projector {p.headName}: {p.assetId}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+              <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+                <p className="font-semibold">
+                  Missing Media Asset pada proyek aktif ({missingGroups.length + missingProjectors.length} item):
+                </p>
+                <ul className="mt-1 space-y-1">
+                  {missingGroups.map((m) => (
+                    <li key={m.groupId} className="flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        {m.groupName}: {m.mediaName ?? m.assetId}
+                      </span>
+                      {onResetGroupMedia && (
+                        <button
+                          type="button"
+                          onClick={() => onResetGroupMedia(m.groupId)}
+                          className="shrink-0 rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-100 hover:bg-amber-500/30"
+                        >
+                          Reset 1:1 Grid
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                  {missingProjectors.map((p) => (
+                    <li key={p.headId} className="flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        Projector {p.headName}: {p.assetId}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
@@ -282,19 +433,21 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
             </div>
           )}
           {loadingAssets && (
-            <p className="py-8 text-center text-sm text-slate-400">
-              Memuat Media Library…
-            </p>
+            <p className="py-8 text-center text-sm text-slate-400">Memuat Media Library…</p>
           )}
-          {!loadingAssets && !libraryLoadError && assets.length === 0 && (
+          {!loadingAssets && !libraryLoadError && filteredList.length === 0 && (
             <p className="py-8 text-center text-sm text-slate-500">
-              Belum ada media. Upload video atau gambar untuk memulai.
+              {tab === 'active'
+                ? 'Belum ada media aktif. Upload video atau gambar untuk memulai.'
+                : 'Sampah kosong. Hapus permanen belum diaktifkan demi keamanan data.'}
             </p>
           )}
+
           <ul className="space-y-2">
-            {assets.map((a) => {
+            {filteredList.map((a) => {
               const inUse = activeAndSavedRefs.has(a.id);
               const isDeletingThis = deletingId === a.id;
+              const isRestoringThis = restoringId === a.id;
               return (
                 <li
                   key={a.id}
@@ -303,6 +456,8 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
                   <div className="flex min-w-0 items-center gap-2">
                     {a.kind === 'video' ? (
                       <Film className="h-4 w-4 shrink-0 text-cyan-400" aria-hidden="true" />
+                    ) : a.kind === 'model' ? (
+                      <Box className="h-4 w-4 shrink-0 text-violet-400" aria-hidden="true" />
                     ) : (
                       <ImageIcon className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
                     )}
@@ -311,44 +466,96 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
                         {a.name}{' '}
                         {inUse && (
                           <span className="ml-1 rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-cyan-300">
-                            In Use
+                            Dipakai
                           </span>
                         )}
                       </p>
                       <p className="text-[10px] text-slate-400">
-                        {a.kind === 'video' ? 'Video' : 'Gambar'} · {fmtSize(a.sizeBytes)}
+                        {a.kind === 'video' ? 'Video' : a.kind === 'model' ? 'Model 3D' : 'Gambar'} ·{' '}
+                        {fmtSize(a.sizeBytes)}
+                        {a.deletedAt != null ? ` · Dihapus ${fmtDate(a.deletedAt)}` : ''}
                       </p>
                     </div>
                   </div>
+
                   <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={deletingId !== null}
-                      aria-label={`Assign ${a.name} to screen group`}
-                      className="rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-cyan-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
-                      onClick={() => {
-                        if (mutatingRef.current) return;
-                        setAssigning(assigning === a.id ? null : a.id);
-                      }}
-                    >
-                      Assign
-                    </button>
-                    <button
-                      type="button"
-                      disabled={deletingId !== null}
-                      aria-label={`Delete ${a.name}`}
-                      className="rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400 disabled:cursor-not-allowed disabled:opacity-40"
-                      onClick={() => handleDelete(a)}
-                    >
-                      <Trash2 className={`h-3.5 w-3.5 ${isDeletingThis ? 'animate-pulse text-rose-400' : ''}`} />
-                    </button>
+                    {tab === 'active' ? (
+                      <>
+                        {a.kind !== 'model' && (
+                          <button
+                            type="button"
+                            disabled={deletingId !== null}
+                            aria-label={`Assign ${a.name} to screen group`}
+                            className="rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-cyan-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                            onClick={() => {
+                              if (mutatingRef.current) return;
+                              setAssigning(assigning === a.id ? null : a.id);
+                            }}
+                          >
+                            Assign
+                          </button>
+                        )}
+                        {confirmTrashId === a.id ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void handleDelete(a)}
+                              className="rounded bg-rose-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-rose-500"
+                            >
+                              Ke Sampah
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmTrashId(null)}
+                              className="rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-300"
+                            >
+                              Batal
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={deletingId !== null}
+                            aria-label={`Delete ${a.name}`}
+                            title={
+                              inUse
+                                ? 'Aset sedang dipakai proyek/versi — dilindungi'
+                                : 'Pindahkan ke Sampah'
+                            }
+                            className="rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400 disabled:cursor-not-allowed disabled:opacity-40"
+                            onClick={() => {
+                              if (inUse) {
+                                void handleDelete(a);
+                              } else {
+                                setConfirmTrashId(a.id);
+                              }
+                            }}
+                          >
+                            <Trash2
+                              className={`h-3.5 w-3.5 ${isDeletingThis ? 'animate-pulse text-rose-400' : ''}`}
+                            />
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={restoringId !== null}
+                        aria-label={`Restore ${a.name}`}
+                        className="inline-flex items-center gap-1 rounded bg-emerald-600/90 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
+                        onClick={() => void handleRestore(a)}
+                      >
+                        <RotateCcw className={`h-3 w-3 ${isRestoringThis ? 'animate-spin' : ''}`} />
+                        Pulihkan
+                      </button>
+                    )}
                   </div>
                 </li>
               );
             })}
           </ul>
 
-          {assigning && (
+          {assigning && tab === 'active' && (
             <div className="mt-3 rounded-lg border border-cyan-500/30 bg-cyan-950/20 p-3">
               <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-cyan-300">
                 Assign ke Screen Group
@@ -363,7 +570,7 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
                     onClick={() => {
                       if (mutatingRef.current) return;
                       const a = assets.find((x) => x.id === assigning);
-                      if (a) onAssign(g.id, toMediaLibraryRef(a.id), a.name, a.kind);
+                      if (a && a.kind !== 'model') onAssign(g.id, toMediaLibraryRef(a.id), a.name, a.kind);
                       setAssigning(null);
                     }}
                   >

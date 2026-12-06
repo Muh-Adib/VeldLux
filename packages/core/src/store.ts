@@ -28,6 +28,7 @@ import type {
   ProjectorHead,
   QcAuditReport,
   ScreenGroup,
+  WorkspaceMode,
   SoftEdgeCurve,
   StageFixture,
   VeldLuxProject,
@@ -63,6 +64,7 @@ export type ProjectCommand =
   | { type: 'SET_PROJECT_NAME'; name: string }
   | { type: 'SET_DISPLAY_UNIT'; unit: DisplayUnit }
   | { type: 'SET_CAMERA_MODE'; mode: CameraMode }
+  | { type: 'SET_WORKSPACE_MODE'; mode: WorkspaceMode }
   | { type: 'SET_PLAY_STEP'; step: PlayDockStep }
   | { type: 'SET_AMBIENT_LUX'; lux: number }
   | { type: 'SET_LAYOUT_BRIGHTNESS'; brightness: number }
@@ -239,6 +241,8 @@ export class ProjectStore {
       floorCoveragePct: cov.coveragePct,
       wallCoveragePct: wallCov.coveragePct,
       avgContrastRatio: photo.avgContrastRatio,
+    provenance: 'estimated:simulation',
+    assumptions: photo.assumptions,
       floorGaps: cov.gaps.slice(0, 40),
       summary: passed
         ? `QC PASS: ${projectors.length} projectors, ${fixtures.length} fixtures, ${cov.coveragePct}% floor coverage, ${wallCov.coveragePct}% wall alignment, CR ${photo.avgContrastRatio}:1, 0 blocked heads.`
@@ -256,7 +260,8 @@ export class ProjectStore {
       `# VeldLux Tech Rider — ${p.name}`,
       ``,
       `- **Venue**: ${p.venue.name} (\`${p.venue.fileName}\`, scale \`${p.venue.scaleFactor}x\`, reflectance \`${Math.round((p.venue.reflectance ?? 0.6) * 100)}%\`, gain \`${(p.venue.screenGain ?? 1.0).toFixed(1)}\`)`,
-      `- **Ambient Light**: \`${p.ambientLux} lx\` | **Avg Contrast Ratio**: \`${qc.avgContrastRatio ?? 10}:1\``,
+      `- **Ambient Light**: \`${p.ambientLux} lx\` | **Avg Contrast Ratio**: \`${qc.avgContrastRatio ?? 10}:1\` (estimated:simulation — not measured on site)`,
+      `- **Photometry Provenance**: \`estimated:simulation\` — all lux/contrast values assume: ${qc.assumptions.join('; ')}`,
       `- **Projectors**: ${p.projectors.length} units | **Stage Fixtures**: ${p.fixtures.length} units`,
       `- **QC Status**: ${qc.passed ? 'PASS' : 'NEEDS ATTENTION'} (${qc.summary})`,
       ``,
@@ -350,9 +355,10 @@ export class ProjectStore {
     <div><strong>Projectors / Fixtures:</strong> ${p.projectors.length} PJ / ${p.fixtures.length} FX</div>
     <div><strong>QC Verdict:</strong> <span class="${qc.passed ? 'pass' : 'warn'}">${qc.passed ? 'PASS' : 'ATTENTION'} (${qc.floorCoveragePct}% floor)</span></div>
     <div><strong>Ambient Light:</strong> ${p.ambientLux} lx</div>
-    <div><strong>Avg Contrast Ratio:</strong> ${qc.avgContrastRatio ?? 10}:1</div>
+    <div><strong>Avg Contrast Ratio:</strong> ${qc.avgContrastRatio ?? 10}:1 (estimated)</div>
     <div><strong>Reflectance / Gain:</strong> ${Math.round((p.venue.reflectance ?? 0.6) * 100)}% / ${(p.venue.screenGain ?? 1.0).toFixed(1)}</div>
   </div>
+  <p><strong>Provenance:</strong> All photometric values in this report are <em>estimated:simulation</em> — not measured on site. Assumptions: ${qc.assumptions.join('; ')}.</p>
   <h2>Projector Rigging & Optical Schedule</h2>
   <table>
     <thead><tr><th>Projector</th><th>Mount</th><th>Pos (X, Y, Z) m</th><th>Pitch / Yaw</th><th>TR</th><th>V-Shift</th><th>Throw</th><th>Center Lux</th><th>Density</th></tr></thead>
@@ -380,7 +386,42 @@ function recomputeSurfacesInState(state: VeldLuxProject): VeldLuxProject {
   return { ...state, groups, projectors };
 }
 
+/**
+ * F-05 (owner decision A02, redesigned): commands that mutate the scene
+ * (projectors, groups, fixtures, venue geometry, media assignment). These are
+ * blocked fail-closed while workspaceMode === 'simulate': simulate is a
+ * playback/verification mode — design edits happen in 'design'. Camera,
+ * playback step, ambient/brightness display knobs and the mode switch itself
+ * stay available so verification workflows keep working.
+ */
+const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
+  'UPSERT_PROJECTORS',
+  'SNAP_PROJECTOR_TO_TRUSS',
+  'UPDATE_HEAD_WARP_AND_MASKS',
+  'DELETE_PROJECTOR',
+  'UPSERT_GROUPS',
+  'DELETE_GROUP',
+  'CREATE_GROUP_FROM_SELECTION',
+  'SET_GROUP_MEDIA',
+  'SET_GROUP_BLEND',
+  'APPLY_SURFACE_AND_BLEND',
+  'ENABLE_CALIBRATION_1TO1',
+  'DETECT_ALL_SURFACES',
+  'UPSERT_FIXTURES',
+  'DELETE_FIXTURE',
+  'TOGGLE_LAYER_VISIBILITY',
+  'ISOLATE_LAYER',
+  'SET_LAYER_ROLE',
+  'SET_VENUE',
+  'VERIFY_VENUE_SCALE',
+  'EXTRUDE_FLOOR_PLAN',
+]);
+
 function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProject {
+  // Fail-closed: scene-mutating commands are no-ops in simulate mode.
+  if (state.workspaceMode === 'simulate' && SIMULATE_BLOCKED_COMMANDS.has(cmd.type)) {
+    return state;
+  }
   switch (cmd.type) {
     case 'SET_PROJECT_NAME':
       return { ...state, name: cmd.name };
@@ -388,6 +429,8 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       return { ...state, displayUnit: cmd.unit };
     case 'SET_CAMERA_MODE':
       return { ...state, cameraMode: cmd.mode };
+    case 'SET_WORKSPACE_MODE':
+      return { ...state, workspaceMode: cmd.mode === 'simulate' ? 'simulate' : 'design' };
     case 'SET_PLAY_STEP':
       return { ...state, activeStep: cmd.step };
     case 'SET_AMBIENT_LUX':
@@ -750,6 +793,11 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
         power: o.isPoweredOn !== false && o.power !== false,
         beamPreview: o.beamVisible !== false,
         locked: Boolean(o.isLocked),
+        minThrowClearanceM:
+          o.minThrowClearanceM === undefined
+            ? undefined
+            : Number(o.minThrowClearanceM),
+        lockedAxes: (o.lockedAxes as ProjectorHead['lockedAxes']) ?? undefined,
         position: { x: Number(p.x ?? 0), y: Number(p.y ?? 3.4), z: Number(p.z ?? 0) },
         mountMode: isNadir ? 'nadir' : 'wall',
         pitchDeg: isNadir ? -90 : pitchDeg,
@@ -805,6 +853,7 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     heatmapMaxLux: Number(settings.heatmapMaxLux ?? 300),
     heatmapTargetLux: Number(settings.heatmapReferenceLux ?? 220),
     cameraMode: 'free-3d',
+    workspaceMode: 'design',
     activeStep: 'surfaces',
     venue,
     groups: detected.groups,
@@ -893,6 +942,10 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
             },
           }
         : undefined,
+      // VeldLux extension (review P1 fix): per-head clearance + axis locks must
+      // survive a .flx round-trip. Unknown to FieldLux consumers, ignored there.
+      minThrowClearanceM: h.minThrowClearanceM,
+      lockedAxes: h.lockedAxes,
     };
   }
 
@@ -1198,6 +1251,7 @@ export function createMagicSplashPreset(): VeldLuxProject {
     ventilationAch: 6,
     humanReferenceVisible: true,
     cameraMode: 'free-3d',
+    workspaceMode: 'design',
     activeStep: 'surfaces',
     venue,
     groups: detected.groups,
@@ -1383,6 +1437,7 @@ export function createProjectFromPreset(presetId: PresetId): VeldLuxProject {
     heatmapMaxLux: 350,
     humanReferenceVisible: true,
     cameraMode: 'free-3d',
+    workspaceMode: 'design',
     activeStep: 'surfaces',
     venue,
     groups: detected.groups,

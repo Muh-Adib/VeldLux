@@ -10,6 +10,7 @@ import {
   Trash2,
   Unlock,
 } from 'lucide-react';
+import { EquipmentInventoryPanel } from './EquipmentInventoryPanel';
 import {
   measureHead,
   PROJECTOR_CATALOG,
@@ -76,6 +77,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         aria-label="Venue and Environment Inspector"
         className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs text-slate-300 space-y-3"
       >
+        {project.workspaceMode === 'simulate' && (
+          <p
+            data-testid="inspector-simulate-notice"
+            className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-[11px] leading-snug text-amber-200"
+          >
+            <span className="font-semibold">Simulate mode</span> — design edits are locked.
+            Switch back to Design to edit (Shift+1 or the TopBar toggle).
+          </p>
+        )}
         <div className="border-b border-slate-800 pb-2">
           <div className="font-semibold uppercase tracking-wider text-white">
             Venue & Lighting Studio
@@ -107,6 +117,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </span>
           </div>
         </div>
+
+        {/* A04 Equipment Inventory (read-only aggregation, estimated:* provenance) */}
+        <EquipmentInventoryPanel
+          fixtures={project.fixtures}
+          projectors={project.projectors}
+          project={project}
+        />
 
         {/* Ambient Light & Contrast Settings */}
         <div className="rounded-md border border-slate-800 bg-[#090d14] p-2.5 space-y-2">
@@ -256,6 +273,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         aria-label="Projector inspector"
         className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs space-y-3"
       >
+        {project.workspaceMode === 'simulate' && (
+          <p
+            data-testid="inspector-simulate-notice"
+            className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-[11px] leading-snug text-amber-200"
+          >
+            <span className="font-semibold">Simulate mode</span> — design edits are locked.
+            Switch back to Design to edit (Shift+1 or the TopBar toggle).
+          </p>
+        )}
         <div className="flex items-center justify-between border-b border-slate-800 pb-2">
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold text-white">{pj.name}</div>
@@ -329,6 +355,41 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </button>
         </div>
 
+        {/* Per-axis locks (F-07 slice 2): mirrors store UPSERT_PROJECTORS enforcement */}
+        <div className="space-y-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold uppercase tracking-wider text-slate-300">Axis Locks</span>
+            <span className="text-[10px] text-slate-500">locked axes ignore position/rotation edits</span>
+          </div>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+            {(
+              [
+                ['px', 'Pos X'],
+                ['py', 'Pos Y'],
+                ['pz', 'Pos Z'],
+                ['rx', 'Pitch'],
+                ['ry', 'Yaw'],
+                ['rz', 'Roll'],
+              ] as const
+            ).map(([axis, label]) => (
+              <label key={axis} className="flex items-center gap-1.5 text-[10px] text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={Boolean(pj.lockedAxes?.[axis])}
+                  onChange={(e) =>
+                    onUpdateProjector({
+                      ...pj,
+                      lockedAxes: { ...(pj.lockedAxes ?? {}), [axis]: e.target.checked },
+                    })
+                  }
+                  className="accent-cyan-400"
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </div>
+
         {/* Clearance & Spec Banner */}
         <div
           className={`flex items-start gap-2 rounded-md p-2 ${
@@ -353,6 +414,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
 
         {/* Real-Time Optical Telemetry */}
+        <p className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1 text-[10px] leading-snug text-amber-200">
+          Telemetry <span className="font-semibold">estimated:simulation</span> — not measured on site.
+        </p>
         <div className="grid grid-cols-2 gap-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
           <div>
             <div className="text-[10px] uppercase text-slate-400">Axial Throw</div>
@@ -630,7 +694,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <span className="text-[10px] font-bold uppercase text-slate-400">{axis}</span>
                 <input
                   type="number"
-                  disabled={pj.locked}
+                  disabled={pj.locked || project.workspaceMode === 'simulate'}
                   step={project.displayUnit === 'mm' ? 50 : 0.05}
                   value={fmt(pj.position[axis])}
                   onChange={(e) =>
@@ -650,7 +714,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <span className="text-[10px] text-slate-400">Pitch (°)</span>
               <input
                 type="number"
-                disabled={pj.mountMode === 'nadir' || pj.locked}
+                disabled={pj.mountMode === 'nadir' || pj.locked || project.workspaceMode === 'simulate'}
                 value={pj.mountMode === 'nadir' ? -90 : pj.pitchDeg}
                 onChange={(e) => onUpdateProjector({ ...pj, pitchDeg: Number(e.target.value) })}
                 className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
@@ -662,7 +726,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </span>
               <input
                 type="number"
-                disabled={pj.locked}
+                disabled={pj.locked || project.workspaceMode === 'simulate'}
                 value={pj.yawDeg}
                 onChange={(e) => onUpdateProjector({ ...pj, yawDeg: Number(e.target.value) })}
                 className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
@@ -672,7 +736,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <span className="text-[10px] text-slate-400">Roll (°)</span>
               <input
                 type="number"
-                disabled={pj.mountMode === 'nadir' || pj.locked}
+                disabled={pj.mountMode === 'nadir' || pj.locked || project.workspaceMode === 'simulate'}
                 value={pj.rollDeg}
                 onChange={(e) => onUpdateProjector({ ...pj, rollDeg: Number(e.target.value) })}
                 className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"

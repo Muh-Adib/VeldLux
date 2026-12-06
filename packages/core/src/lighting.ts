@@ -3,7 +3,7 @@ import type { FixtureAudit, FixtureKind, StageFixture, Vec3, Venue } from './typ
 
 const MAX_SHADOW_CASTING_FIXTURES = 8;
 
-const FIXTURE_DEFAULTS: Record<
+export const FIXTURE_DEFAULTS: Record<
   FixtureKind,
   { powerWatts: number; castsShadow: boolean; beamAngleDeg: number }
 > = {

@@ -310,6 +310,10 @@ export function hydrateProjectorHead(
     slice: partial.slice,
     customMediaUrl: partial.customMediaUrl,
     masks: partial.masks ?? [],
+    // F-07 slice 1 (review P1): hydrate must carry the per-head minimum throw
+    // clearance through persist/import/UPSERT paths — dropping it silently
+    // reverted configured clearance values back to the 1.5 m default.
+    minThrowClearanceM: partial.minThrowClearanceM,
   };
 }
 

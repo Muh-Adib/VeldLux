@@ -16,6 +16,13 @@ export type PlayDockStep =
 
 export type CameraMode = 'free-3d' | 'top-ortho' | 'section' | 'walkthrough';
 
+/**
+ * F-05 Workspace Mode — independent of CameraMode.
+ * `design` allows scene mutations; `simulate` (Ctrl+2) is read-only: gizmo
+ * hidden and UI mutators locked, while camera navigation stays functional.
+ */
+export type WorkspaceMode = 'design' | 'simulate';
+
 export type DisplayUnit = 'm' | 'mm';
 
 export type HeatmapMode = 'off' | 'lux' | 'nit' | 'mm-per-px' | 'contrast-ratio';
@@ -235,6 +242,8 @@ export interface ProjectorHead {
   rollDeg: number;
   isPortrait?: boolean;
   throwRatio: number;
+  /** Configurable minimum throw clearance in meters; default 1.5 m (F-07 slice 1) */
+  minThrowClearanceM?: number;
   vShiftPct: number;
   hShiftPct: number;
   lumens: number;
@@ -290,6 +299,10 @@ export interface LensDistribution13Pt {
   maxLux: number;
   uniformity: number;
   offFaceCount: number;
+  /** Explicit provenance: all 13-point values are simulation estimates, never measured. */
+  provenance: 'estimated:simulation';
+  /** Venue/surface assumptions these 13-point numbers depend on. */
+  assumptions: string[];
   samples: LensSamplePoint[];
 }
 
@@ -423,6 +436,10 @@ export interface PhotometricCell {
   nit: number;
   mmPerPx: number;
   contrastRatio: number;
+  /** Explicit provenance: these are simulation estimates, never measured values. */
+  provenance: 'estimated:simulation';
+  /** Surface assumptions this cell's numbers depend on (reflectance, gain, ambient). */
+  assumptions: string[];
 }
 
 export interface PhotometricGridReport {
@@ -434,6 +451,10 @@ export interface PhotometricGridReport {
   uniformity: number;
   ambientLux: number;
   avgContrastRatio: number;
+  /** Explicit provenance: all values are simulation estimates, never measured. */
+  provenance: 'estimated:simulation';
+  /** Venue/surface assumptions the whole report depends on. */
+  assumptions: string[];
   cells: PhotometricCell[];
 }
 
@@ -450,6 +471,10 @@ export interface QcAuditReport {
   floorCoveragePct: number;
   wallCoveragePct?: number;
   avgContrastRatio?: number;
+  /** Explicit provenance: QC photometric values are simulation estimates, never measured. */
+  provenance: 'estimated:simulation';
+  /** Venue/surface assumptions the QC photometric values depend on. */
+  assumptions: string[];
   floorGaps: CoverageGap[];
   summary: string;
 }
@@ -474,6 +499,8 @@ export interface VeldLuxProject {
   faceNormalOverlay?: boolean;
   humanReferenceVisible?: boolean;
   cameraMode: CameraMode;
+  /** F-05: design (mutable) vs simulate (read-only). Default 'design'. */
+  workspaceMode: WorkspaceMode;
   activeStep: PlayDockStep;
   venue: Venue;
   groups: ScreenGroup[];

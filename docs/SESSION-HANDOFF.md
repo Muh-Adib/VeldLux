@@ -30,3 +30,24 @@
 | **PDF Tech Rider (`exportTechRiderHtml`/`Md` + `window.print()`)** | Partial (no A3 2D/XLSX/CSV/MVR yet) | Covered in `core.test.ts` | Partial | On `main` |
 | **Dual Workspace (`Ctrl+1`/`Ctrl+2`)** | Partial (switches `cameraMode` only; editing lock queued in Batch 3 `F-05`) | Not yet | Partial | On `main` |
 | **Batch 2 Backlog (`F-04` & Media Follow-ups)** | Not started | — | — | Queued: Version History (`veldlux-projects` v2), `QuotaExceededError` handling, Trash/Restore UI, permanent deletion & GC, cross-tab reference safety, and real `.webm` E2E |
+
+---
+
+## Update manual delivery — 5 Des 2026 (owner decisions A01–A08)
+
+- **A01**: Troupe automation SUSPENDED. Execution mode = MANUAL. Writer lock re-acquired for manual session (`writer.lock` in `~/.veldlux-automation/`); stale dead-pid lock recovered via script rules only.
+- **Keputusan**: tercatat di `docs/automation/OWNER-DECISIONS-2026-12-05.md` (dibuat oleh sesi rekonsiliasi sebelumnya) + komentar board pada kartu terkait.
+- **F-05 (A02)**: redesign selesai & di-merge ([b397917](https://github.com/Muh-Adib/VeldLux/commit/b397917)) — gate core fail-closed + toggle UI independen dari kamera + E2E 3 test. Status board: Review & QA (menunggu review independen sebelum Done).
+- **A03**: hard delete TETAP nonaktif — approval ≠ implementasi; dry-run/konfirmasi bertahap/retensi 30 hari masih harus dibangun + diuji (data sintetis).
+- **A04**: equipment P0 disetujui; kontrak data (fixture/LED/fog/DMX/power) harus diriset & disepakati sebelum implementasi.
+- Gate terakhir: typecheck 0, 85 unit tests, build 0, 11 Playwright E2E di SHA b397917.
+- Berikutnya: kontrak data equipment P0 (A04) → F-09 Stage Datum → F-10/F-11 → A05 account/settings → A03 safety gates (setelah dependensi).
+
+## Update integrasi staging & A04 slice 9 — 6 Des 2026
+
+- **Staging Coolify tanpa sandi**: `https://staging-veldlux.udp.co.id` (`Dockerfile` multi-stage `oven/bun:1` -> `nginx:alpine`, `nginx.conf` dengan `/healthz` dan SPA fallback, `is_http_basic_auth_enabled: false`). Tunnel `cloudflared` VeldLux dimatikan; tunnel Troupe (`localhost:60540`) dan branch `automation/veldlux-mvp` dibiarkan tetap aktif tanpa konflik.
+- **Branch integrasi (`feat/staging-and-mvp-integration`)**:
+  - Menggabungkan `origin/automation/veldlux-mvp`, `main` (`9a5bc65`), dan cherry-pick `docs/specs/EQUIPMENT-P0-DATA-CONTRACT.md` (`432b757`).
+  - Menyelesaikan A04 slice 9 UI handoff wiring (`apps/web/src/lib/handoffExport.ts`, `EquipmentInventoryPanel.tsx`, `TopBar.tsx`, `App.tsx`, `docs/specs/HANDOFF-UI-AND-MERGE-SPEC.md`): tombol ekspor **BOM CSV**, **BOM XLSX**, **A4 TXT**, **A3 SVG**, dan **Handoff ZIP** yang mendelegasikan kontrak data 100% ke `@veldlux/core`.
+- **Gate sebelum merge ke `main`**: `bun run typecheck && bun run test && bun run build` lulus (exit 0, 170 pass / 0 fail, 1235 assertions di 24 file test).
+- **Item tetap nonaktif / tertunda**: `TRASH_AUTO_DELETE_ENABLED` tetap `false` (A03 belum ada eksekutor hard-delete); `F-09`, `F-10`, `A05` belum diimplementasikan.

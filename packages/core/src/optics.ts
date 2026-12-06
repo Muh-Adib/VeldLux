@@ -157,7 +157,18 @@ export function measureHead(
 ): ThrowTelemetry {
   const basis = computeProjectorBasis(head);
   const shiftedRay = projectorRasterRay(head, 0.5, 0.5);
-  const clearanceCheck = checkClearance(head.position, basis.forward, venue, 1.5);
+  const minThrowClearance =
+    typeof head.minThrowClearanceM === 'number' &&
+    Number.isFinite(head.minThrowClearanceM) &&
+    head.minThrowClearanceM >= 0
+      ? head.minThrowClearanceM
+      : 1.5;
+  const clearanceCheck = checkClearance(
+    head.position,
+    basis.forward,
+    venue,
+    minThrowClearance,
+  );
   const specCheck = validateHeadAgainstSpec(
     head.specId,
     head.throwRatio,
@@ -362,6 +373,13 @@ export function sampleLensView13Pt(
     maxLux,
     uniformity,
     offFaceCount,
+    provenance: 'estimated:simulation',
+    assumptions: [
+      `reflectance=${venue.reflectance ?? 0.6}`,
+      `screenGain=${gain}`,
+      `fogDensity=0 (not modeled in 13-point lens view)`,
+      'all values are estimated by simulation, not measured on site',
+    ],
     samples,
   };
 }

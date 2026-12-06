@@ -458,8 +458,9 @@ export function getOrLoadMediaTexture(
 
         MISSING_MEDIA_ASSETS.delete(url);
         MEDIA_ERRORS.delete(url);
+        const metaKind = resolved.meta.kind === 'model' ? undefined : resolved.meta.kind;
         const resolvedKind: MediaKind =
-          resolved.meta.kind ??
+          metaKind ??
           kindHint ??
           detectMediaKind(resolved.meta.name, resolved.meta.mimeType || mimeType);
 

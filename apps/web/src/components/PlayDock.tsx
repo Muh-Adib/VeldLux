@@ -437,7 +437,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                             v,
                             libAsset.name,
                             grp.fitMode,
-                            libAsset.kind,
+                            libAsset.kind === 'model' ? undefined : libAsset.kind,
                           );
                           return;
                         }
@@ -460,11 +460,13 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                         {item.label}
                       </option>
                     ))}
-                    {libraryAssets.map((a) => (
-                      <option key={a.id} value={toMediaLibraryRef(a.id)}>
-                        {a.kind === 'video' ? '🎬' : '🖼'} {a.name}
-                      </option>
-                    ))}
+                    {libraryAssets
+                      .filter((a) => a.kind !== 'model')
+                      .map((a) => (
+                        <option key={a.id} value={toMediaLibraryRef(a.id)}>
+                          {a.kind === 'video' ? '🎬' : '🖼'} {a.name}
+                        </option>
+                      ))}
                     {grp.mediaMode === 'custom-media' &&
                       grp.mediaUrl &&
                       !currentInBuiltIn &&
@@ -495,14 +497,16 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                         try {
                           const meta = await saveMediaAsset(f);
                           setLibraryAssets((prev) => [meta, ...prev.filter((x) => x.id !== meta.id)]);
-                          onSetGroupMedia(
-                            grp.id,
-                            'custom-media',
-                            toMediaLibraryRef(meta.id),
-                            meta.name,
-                            grp.fitMode,
-                            meta.kind,
-                          );
+                          if (meta.kind !== 'model') {
+                            onSetGroupMedia(
+                              grp.id,
+                              'custom-media',
+                              toMediaLibraryRef(meta.id),
+                              meta.name,
+                              grp.fitMode,
+                              meta.kind,
+                            );
+                          }
                           onNotify?.(`Uploaded "${meta.name}" (${meta.kind}) ke Media Library`);
                         } catch (err) {
                           const msg = `Gagal menyimpan media "${f.name}": ${err instanceof Error ? err.message : String(err)}`;

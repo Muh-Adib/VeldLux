@@ -4,6 +4,16 @@ import {
   toMediaLibraryRef,
   type VeldLuxProject,
 } from '@veldlux/core';
+import {
+  broadcastCrossTabEvent,
+  CoordinationLockError,
+  readActiveOtherTabs,
+  withCoordinationLock,
+  type LockContext,
+  type LockManagerLike,
+  type ReadOtherTabsResult,
+  type TabPresenceStorageLike,
+} from './crossTabCoordinator';
 
 export type LocalDraftReadResult =
   | { status: 'ok'; draft: unknown }
@@ -46,36 +56,105 @@ export function readLocalDraftStatus(
 export interface VerifyAndDeleteMediaOptions {
   assetId: string;
   localDraftKey: string;
-  storage?: StorageLike | null;
+  storage?: (StorageLike & Partial<TabPresenceStorageLike>) | null;
   getProjectState: () => {
     currentProject: VeldLuxProject;
     undoSnapshots: VeldLuxProject[];
   };
   listSavedProjects: () => Promise<Array<{ id: string; name: string; snapshot: unknown }>>;
-  deleteAsset: (assetId: string) => Promise<void>;
-  restoreAsset?: (assetId: string) => Promise<boolean | void>;
+  listProjectVersions?: () => Promise<
+    Array<{ id: string; projectId: string; label?: string; snapshot: unknown }>
+  >;
+  readOtherTabs?: () => ReadOtherTabsResult;
+  locks?: LockManagerLike | null;
+  requireLock?: boolean;
+  deleteAsset: (assetId: string, ctx?: LockContext) => Promise<void>;
+  restoreAsset?: (assetId: string, ctx?: LockContext) => Promise<boolean | void>;
   onInvalidated?: (logicalUrl: string) => void;
 }
 
 export interface VerifyAndDeleteMediaResult {
   deleted: boolean;
+  rollbackFailed?: boolean;
   reason?: string;
 }
 
+function defaultReadOtherTabs(
+  storage: (StorageLike & Partial<TabPresenceStorageLike>) | null | undefined,
+): ReadOtherTabsResult {
+  if (
+    storage &&
+    typeof storage.length === 'number' &&
+    typeof storage.key === 'function' &&
+    typeof storage.setItem === 'function' &&
+    typeof storage.removeItem === 'function'
+  ) {
+    return readActiveOtherTabs(storage as TabPresenceStorageLike);
+  }
+  if (storage === null) {
+    return {
+      ok: false,
+      error: 'localStorage tidak tersedia untuk memeriksa tab browser lain.',
+    };
+  }
+  return readActiveOtherTabs();
+}
+
 /**
- * Fail-safe, revision-checked media deletion guard with recoverable soft-delete fallback.
- * Blocks deletion if any reference source fails to read/parse OR if the active
- * project revision changes (e.g., via MCP LiveSync or UI assign) while verifying.
- * If revision changes during the async soft-delete write itself, `restoreAsset`
- * rolls back the soft-delete automatically.
- * Note: IndexedDB `veldlux-media` and `veldlux-projects` are separate DBs without
- * cross-tab atomic locking; permanent deletion / GC is deferred to Batch 2 (F-04).
+ * Fail-closed, cross-tab locked, revision-checked media deletion guard.
+ *
+ * Guarantees:
+ * 1. Acquires exclusive cross-tab coordination lock (`navigator.locks`) before
+ *    verifying or mutating; if lock is unavailable or fails, fails CLOSED.
+ * 2. Checks all reference sources: current project (latest revision), Undo/Redo
+ *    snapshots, local draft, saved projects, ALL saved project versions, and all
+ *    active other browser tabs. If ANY source fails to read/parse, fails CLOSED.
+ * 3. Checks active project identity & revision before and after async reads and
+ *    after `deleteAsset`. If LiveSync or a concurrent edit changes revision during
+ *    deletion, rolls back via `restoreAsset`.
+ * 4. If rollback itself throws or returns `false`, surfaces `rollbackFailed: true`
+ *    so the UI alerts the user and permanent deletion remains blocked.
  */
 export async function verifyAndDeleteMediaAsset(
   opts: VerifyAndDeleteMediaOptions,
 ): Promise<VerifyAndDeleteMediaResult> {
+  const requireLock = opts.requireLock ?? true;
+  // P2 (senior review): preserve the ORIGINAL error from operations that run
+  // inside the coordination lock. A quota/abort inside the locked body must
+  // NOT be re-wrapped as a lock-acquisition error.
+  let lockOwned = false;
+  try {
+    const result = await withCoordinationLock(
+      'verifyAndDeleteMediaAsset',
+      async (ctx) => {
+        lockOwned = true;
+        return runVerifyAndDelete(opts, ctx);
+      },
+      {
+        requireLock,
+        locks: opts.locks,
+      },
+    );
+    return result;
+  } catch (err) {
+    if (lockOwned) {
+      // The failure came from INSIDE the locked body: rethrow the original error.
+      throw err;
+    }
+    if (err instanceof CoordinationLockError) {
+      return { deleted: false, reason: err.message };
+    }
+    throw err;
+  }
+}
+
+async function runVerifyAndDelete(
+  opts: VerifyAndDeleteMediaOptions,
+  ctx: LockContext,
+): Promise<VerifyAndDeleteMediaResult> {
   const initial = opts.getProjectState();
   const initialRevision = initial.currentProject.revision;
+  const initialProjectId = initial.currentProject.id;
 
   const draftBefore = readLocalDraftStatus(opts.storage, opts.localDraftKey);
   if (draftBefore.status === 'error') {
@@ -85,10 +164,29 @@ export async function verifyAndDeleteMediaAsset(
     };
   }
 
+  const otherTabsBefore = opts.readOtherTabs
+    ? opts.readOtherTabs()
+    : defaultReadOtherTabs(opts.storage);
+  if (!otherTabsBefore.ok) {
+    return {
+      deleted: false,
+      reason: `Tidak dapat memverifikasi tab browser lain: ${otherTabsBefore.error}. Penghapusan dibatalkan demi keamanan data.`,
+    };
+  }
+
   let savedProjects: Array<{ id: string; name: string; snapshot: unknown }> = [];
+  let versionSnapshots: Array<{
+    id: string;
+    projectId: string;
+    label?: string;
+    snapshot: unknown;
+  }> = [];
   let verificationError: string | null = null;
   try {
     savedProjects = await opts.listSavedProjects();
+    if (opts.listProjectVersions) {
+      versionSnapshots = await opts.listProjectVersions();
+    }
   } catch (err) {
     verificationError = err instanceof Error ? err.message : String(err);
   }
@@ -99,7 +197,10 @@ export async function verifyAndDeleteMediaAsset(
   }
 
   const latest = opts.getProjectState();
-  if (latest.currentProject.revision !== initialRevision) {
+  if (
+    latest.currentProject.revision !== initialRevision ||
+    latest.currentProject.id !== initialProjectId
+  ) {
     return {
       deleted: false,
       reason:
@@ -115,10 +216,27 @@ export async function verifyAndDeleteMediaAsset(
     };
   }
 
+  const otherTabsAfter = opts.readOtherTabs
+    ? opts.readOtherTabs()
+    : defaultReadOtherTabs(opts.storage);
+  if (!otherTabsAfter.ok) {
+    return {
+      deleted: false,
+      reason: `Tidak dapat memverifikasi tab browser lain: ${otherTabsAfter.error}. Penghapusan dibatalkan demi keamanan data.`,
+    };
+  }
+
   const allRefs = collectAllMediaReferences({
     currentProject: latest.currentProject,
     undoSnapshots: latest.undoSnapshots,
     savedProjects,
+    versionSnapshots,
+    otherTabProjects: otherTabsAfter.tabs.map((t) => ({
+      tabId: t.tabId,
+      projectId: t.projectId,
+      projectName: t.projectName,
+      snapshot: t.snapshot,
+    })),
     localDraft: draftAfter.status === 'ok' ? draftAfter.draft : null,
   });
 
@@ -130,15 +248,38 @@ export async function verifyAndDeleteMediaAsset(
     };
   }
 
-  await opts.deleteAsset(opts.assetId);
-  if (opts.getProjectState().currentProject.revision !== initialRevision) {
-    await opts.restoreAsset?.(opts.assetId);
-    return {
-      deleted: false,
-      reason:
-        'Proyek berubah saat penghapusan (LiveSync atau edit aktif). Penghapusan dibatalkan dan aset dipulihkan.',
-    };
+  await opts.deleteAsset(opts.assetId, ctx);
+
+  const postDelete = opts.getProjectState();
+  if (
+    postDelete.currentProject.revision !== initialRevision ||
+    postDelete.currentProject.id !== initialProjectId
+  ) {
+    try {
+      const restored = opts.restoreAsset ? await opts.restoreAsset(opts.assetId, ctx) : false;
+      if (restored === false) {
+        return {
+          deleted: false,
+          rollbackFailed: true,
+          reason:
+            'KRITIS: Proyek berubah saat penghapusan (LiveSync/edit aktif) dan rollback otomatis gagal memulihkan aset. Buka tab Sampah untuk memulihkan aset secara manual.',
+        };
+      }
+      return {
+        deleted: false,
+        reason:
+          'Proyek berubah saat penghapusan (LiveSync atau edit aktif). Penghapusan dibatalkan dan aset dipulihkan.',
+      };
+    } catch (rollbackErr) {
+      return {
+        deleted: false,
+        rollbackFailed: true,
+        reason: `KRITIS: Proyek berubah saat penghapusan dan rollback gagal (${rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)}). Buka tab Sampah untuk memulihkan aset secara manual.`,
+      };
+    }
   }
+
   opts.onInvalidated?.(toMediaLibraryRef(opts.assetId));
+  broadcastCrossTabEvent({ kind: 'media-changed', assetId: opts.assetId });
   return { deleted: true };
 }
