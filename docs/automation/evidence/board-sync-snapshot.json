@@ -209,6 +209,36 @@
       "supersedes": null,
       "queued_at": "2026-12-06T19:08:03.313312Z",
       "synced": false
+    },
+    {
+      "card_id": "cmx5xdluf002tp701ye76uo5t",
+      "candidate_sha": "085bcaf",
+      "evidence_path": "docs/automation/evidence/reconcile-merge-2026-12-07-glm.md",
+      "checklist_result": "reconcile-merge run on head 085bcaf: restored unpushed P1-fix code (84fb11e) via non-force merge; remote docs chain preserved; sanity gates green (typecheck 0, 234 tests pass)",
+      "proposed_status": "REVIEW",
+      "supersedes": null,
+      "queued_at": "2026-12-06T20:03:53.718556Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx61s2ll007pp701rhw23pe8",
+      "candidate_sha": "5a1269f",
+      "evidence_path": "docs/automation/evidence/run-2026-12-07-glm-idle-5.md",
+      "checklist_result": "no dependency-ready slice; F-05 blocked pending A02 re-approval; full gate green on head 5a1269f",
+      "proposed_status": "IDLE",
+      "supersedes": null,
+      "queued_at": "2026-12-07T04:03:49.937793Z",
+      "synced": false
+    },
+    {
+      "card_id": "cmx61s2ll007pp701rhw23pe8",
+      "candidate_sha": "cd1aa7c",
+      "evidence_path": "docs/automation/evidence/run-2026-12-07-glm-idle-6.md",
+      "checklist_result": "no dependency-ready slice; F-04 awaits review+owner merge; gate green",
+      "proposed_status": "IDLE",
+      "supersedes": null,
+      "queued_at": "2026-12-07T05:03:43.569921Z",
+      "synced": false
     }
   ]
 }
