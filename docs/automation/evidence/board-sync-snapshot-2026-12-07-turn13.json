@@ -1,0 +1,17 @@
+{
+  "generated": "2026-12-07T00:00:00+07:00",
+  "run": "run-glm-turn13",
+  "source": "sanitized summary of remote STATE.json + automation contract queue; no secrets",
+  "items": [
+    {"id": "F-04", "card": "project v2 migration, version history, Save As, rename, validation, model rehydration", "status": "candidate-ready", "blocked": "awaits independent review + owner merge of Draft PR #2"},
+    {"id": "F-05", "card": "Design/Simulate", "status": "blocked", "blocked": "owner re-approval A02 pending"},
+    {"id": "F-08", "card": "shared photometry, estimated/measured separation", "status": "queued", "blocked": "review & QA queue"},
+    {"id": "A03", "card": "hard delete/GC", "status": "owner-gated", "blocked": "safety-gate approval required"},
+    {"id": "A04", "card": "cross-tab/LiveSync", "status": "queued", "blocked": "review & QA queue"},
+    {"id": "F-06/F-07", "card": "equipment/lens/placement QC", "status": "queued", "blocked": "review & QA queue"},
+    {"id": "F-10", "card": "mapping and cue preview", "status": "queued", "blocked": "review & QA queue"},
+    {"id": "F-11", "card": "A4/A3/XLSX/CSV/ZIP handoff", "status": "queued", "blocked": "review & QA queue"},
+    {"id": "WEBM-QA", "card": "real WebM QA", "status": "queued", "blocked": "independent QA"},
+    {"id": "P0-lighting", "card": "lighting/LED/fog", "status": "blocked", "blocked": "research/spec first, approved P0 scope only"}
+  ]
+}
