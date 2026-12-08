@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import type { ProjectCommand, ProjectStore, SyncMessage } from '@veldlux/core';
+import type { ProjectCommand, ProjectStore, SyncMessage, VeldLuxProject } from '@veldlux/core';
 import {
   convertDwgFileToDxfText,
   DwgConverterMissingError,
@@ -15,14 +15,17 @@ import {
   planVenueProjectorsAndFeasibility,
   resolveDwg2DxfBinary,
 } from '@veldlux/core';
+import { extractBearerToken, SessionManager, type McpSessionRecord } from './sessions';
 
 export interface LiveSyncBridgeOptions {
   port?: number;
   hostname?: string;
   staticDir?: string;
   includeInternalSamples?: boolean;
-  createMcpServer?: () => McpServer;
+  createMcpServer?: (targetStore: ProjectStore) => McpServer;
   toolCount?: number;
+  requireAuth?: boolean;
+  adminToken?: string;
 }
 
 const MAX_CAD_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -31,18 +34,28 @@ const CORS_HEADERS: Record<string, string> = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
   'access-control-allow-headers':
-    'content-type, accept, mcp-session-id, mcp-protocol-version',
+    'content-type, accept, authorization, x-veldlux-session, mcp-session-id, mcp-protocol-version',
 };
 
 function withCors(headers: Record<string, string> = {}): Record<string, string> {
   return { ...CORS_HEADERS, ...headers };
 }
 
+function unauthorizedResponse(message = 'Missing or invalid Bearer token / session'): Response {
+  return Response.json(
+    { ok: false, code: 'UNAUTHORIZED', error: message },
+    {
+      status: 401,
+      headers: withCors({ 'www-authenticate': 'Bearer realm="veldlux-mcp"' }),
+    },
+  );
+}
+
 /**
  * LiveSyncBridge:
- * Local HTTP + WebSocket server (`ws://127.0.0.1:4310/ws`) synchronizing ProjectStore
- * state and bi-directional Undo/Redo between MCP and VeldLux browser tabs with
- * `originClientId` echo suppression!
+ * HTTP + WebSocket (`/ws`) + Streamable HTTP MCP (`/mcp`) + CAD converter (`/api/cad/dwg-to-dxf`)
+ * + isolated per-user Bearer-authenticated sessions (`/api/sessions`)
+ * + optional SPA static serving (`staticDir`) with strict `/magic-splash/*` sample isolation.
  */
 export function startLiveSyncBridge(
   store: ProjectStore,
@@ -56,12 +69,21 @@ export function startLiveSyncBridge(
   const includeInternalSamples = opts.includeInternalSamples === true;
   const createMcpServer = opts.createMcpServer;
   const toolCount = opts.toolCount ?? 28;
-  type WsPeer = { send: (data: string) => void; data?: { clientId?: string } };
+  const requireAuth = opts.requireAuth ?? (Boolean(staticDir) || process.env.VELDLUX_REQUIRE_AUTH === '1');
+  const sessions = new SessionManager({ adminToken: opts.adminToken ?? process.env.VELDLUX_ADMIN_TOKEN });
+
+  type WsData = { clientId?: string; sessionId?: string; syncFromClient?: boolean };
+  type WsPeer = {
+    send: (data: string) => void;
+    close: (code?: number, reason?: string) => void;
+    data?: WsData;
+  };
   const clients = new Set<WsPeer>();
+  const sessionUnsubscribed = new Set<string>();
   let activeOriginId = 'mcp-server';
 
-  const broadcast = () => {
-    const state = store.getState();
+  const broadcastFor = (targetStore: ProjectStore, sessionId?: string) => {
+    const state = targetStore.getState();
     const msg: SyncMessage = {
       type: 'STATE_SYNC',
       originClientId: activeOriginId,
@@ -70,6 +92,9 @@ export function startLiveSyncBridge(
     };
     const payload = JSON.stringify(msg);
     for (const ws of clients) {
+      if ((ws.data?.sessionId ?? undefined) !== sessionId) {
+        continue;
+      }
       // Suppress echoing back to the exact browser tab that originated the command!
       if (ws.data?.clientId && ws.data.clientId === activeOriginId) {
         continue;
@@ -82,9 +107,53 @@ export function startLiveSyncBridge(
     }
   };
 
-  store.subscribe(broadcast);
+  const attachSessionBroadcast = (rec: McpSessionRecord) => {
+    if (sessionUnsubscribed.has(rec.id)) return;
+    sessionUnsubscribed.add(rec.id);
+    rec.store.subscribe(() => broadcastFor(rec.store, rec.id));
+  };
 
-  const server = Bun.serve<{ clientId?: string }>({
+  store.subscribe(() => broadcastFor(store, undefined));
+
+  const buildRequestOriginUrls = (req: Request, url: URL, sessionId?: string) => {
+    const proto = req.headers.get('x-forwarded-proto') ?? url.protocol.replace(/:$/, '');
+    const hostHeader =
+      req.headers.get('x-forwarded-host') ??
+      req.headers.get('host') ??
+      `127.0.0.1:${url.port || String(port)}`;
+    const wsProto = proto === 'https' ? 'wss' : 'ws';
+    const qs = sessionId ? `?session=${encodeURIComponent(sessionId)}` : '';
+    return {
+      mcpUrl: `${proto}://${hostHeader}/mcp${qs}`,
+      wsUrl: `${wsProto}://${hostHeader}/ws${qs}`,
+    };
+  };
+
+  const resolveAuthorizedStore = (req: Request, url: URL): {
+    authorized: boolean;
+    session?: McpSessionRecord;
+    targetStore: ProjectStore;
+  } => {
+    const sessionId =
+      url.searchParams.get('session')?.trim() ||
+      req.headers.get('x-veldlux-session')?.trim() ||
+      '';
+    const token = extractBearerToken(req, url);
+
+    if (sessionId) {
+      const rec = sessions.verify(sessionId, token);
+      if (!rec) return { authorized: false, targetStore: store };
+      attachSessionBroadcast(rec);
+      return { authorized: true, session: rec, targetStore: rec.store };
+    }
+
+    if (requireAuth) {
+      return { authorized: false, targetStore: store };
+    }
+    return { authorized: true, targetStore: store };
+  };
+
+  const server = Bun.serve<WsData>({
     port,
     hostname,
     async fetch(req, srv) {
@@ -94,7 +163,16 @@ export function startLiveSyncBridge(
       }
       if (url.pathname === '/ws') {
         const clientId = url.searchParams.get('clientId') ?? `tab-${Date.now()}`;
-        if (srv.upgrade(req, { data: { clientId } })) return;
+        const sessionId = url.searchParams.get('session')?.trim() || undefined;
+        const token = extractBearerToken(req, url);
+        const syncFromClient = url.searchParams.get('syncFromClient') === '1';
+
+        if (requireAuth || sessionId) {
+          const rec = sessions.verify(sessionId, token);
+          if (!rec) return unauthorizedResponse('WebSocket requires valid session & Bearer token');
+          attachSessionBroadcast(rec);
+        }
+        if (srv.upgrade(req, { data: { clientId, sessionId, syncFromClient } })) return;
         return new Response('Upgrade failed', { status: 400 });
       }
       if (url.pathname === '/healthz') {
@@ -103,41 +181,33 @@ export function startLiveSyncBridge(
           headers: withCors({ 'content-type': 'text/plain; charset=utf-8' }),
         });
       }
-      if (url.pathname === '/mcp') {
-        if (!createMcpServer) {
+      if (url.pathname === '/api/health') {
+        const dwgConverterAvailable = Boolean(resolveDwg2DxfBinary());
+        const { wsUrl, mcpUrl } = buildRequestOriginUrls(req, url);
+        if (requireAuth) {
           return Response.json(
-            { ok: false, error: 'MCP HTTP transport not configured on this bridge' },
-            { status: 501, headers: CORS_HEADERS },
+            {
+              ok: true,
+              service: 'veldlux-mcp-livesync',
+              authRequired: true,
+              activeSessionCount: sessions.size,
+              mcpHttpPath: '/mcp',
+              wsPath: '/ws',
+              toolCount,
+              dwgConverterAvailable,
+            },
+            { headers: CORS_HEADERS },
           );
         }
-        const transport = new WebStandardStreamableHTTPServerTransport({
-          sessionIdGenerator: undefined,
-          enableJsonResponse: true,
-        });
-        const mcpServer = createMcpServer();
-        await mcpServer.connect(transport);
-        const mcpRes = await transport.handleRequest(req);
-        const headers = new Headers(mcpRes.headers);
-        for (const [k, v] of Object.entries(CORS_HEADERS)) {
-          headers.set(k, v);
-        }
-        return new Response(mcpRes.body, { status: mcpRes.status, headers });
-      }
-      if (url.pathname === '/api/health') {
         const s = store.getState();
-        const proto = req.headers.get('x-forwarded-proto') ?? url.protocol.replace(/:$/, '');
-        const hostHeader =
-          req.headers.get('x-forwarded-host') ??
-          req.headers.get('host') ??
-          `127.0.0.1:${url.port || String(port)}`;
-        const wsProto = proto === 'https' ? 'wss' : 'ws';
-        const dwgConverterAvailable = Boolean(resolveDwg2DxfBinary());
         return Response.json(
           {
             ok: true,
             service: 'veldlux-mcp-livesync',
-            wsUrl: `${wsProto}://${hostHeader}/ws`,
-            mcpUrl: `${proto}://${hostHeader}/mcp`,
+            authRequired: false,
+            activeSessionCount: sessions.size,
+            wsUrl,
+            mcpUrl,
             mcpHttpPath: '/mcp',
             wsPath: '/ws',
             clients: clients.size,
@@ -149,7 +219,151 @@ export function startLiveSyncBridge(
           { headers: CORS_HEADERS },
         );
       }
+      if (url.pathname === '/api/sessions' && req.method === 'POST') {
+        const MAX_SESSION_BODY_BYTES = 10 * 1024 * 1024;
+        const contentLength = Number(req.headers.get('content-length') ?? '0');
+        if (Number.isFinite(contentLength) && contentLength > MAX_SESSION_BODY_BYTES) {
+          return Response.json(
+            { ok: false, code: 'PAYLOAD_TOO_LARGE', error: 'Session project payload exceeds 10 MB limit' },
+            { status: 413, headers: CORS_HEADERS },
+          );
+        }
+        let initialProject: VeldLuxProject | undefined;
+        try {
+          const rawText = await req.text();
+          if (rawText.length > MAX_SESSION_BODY_BYTES) {
+            return Response.json(
+              { ok: false, code: 'PAYLOAD_TOO_LARGE', error: 'Session project payload exceeds 10 MB limit' },
+              { status: 413, headers: CORS_HEADERS },
+            );
+          }
+          if (rawText.trim()) {
+            const parsed = JSON.parse(rawText) as { project?: VeldLuxProject };
+            if (parsed?.project && parsed.project.venue && Array.isArray(parsed.project.projectors)) {
+              initialProject = parsed.project;
+            }
+          }
+        } catch {
+          return Response.json(
+            { ok: false, code: 'INVALID_BODY', error: 'Invalid session initialization JSON' },
+            { status: 400, headers: CORS_HEADERS },
+          );
+        }
+        const rec = sessions.createSession(initialProject);
+        attachSessionBroadcast(rec);
+        const urls = buildRequestOriginUrls(req, url, rec.id);
+        return Response.json(
+          {
+            ok: true,
+            sessionId: rec.id,
+            token: rec.token,
+            mcpUrl: urls.mcpUrl,
+            wsUrl: urls.wsUrl,
+            createdAt: rec.createdAt,
+            expiresAt: rec.createdAt + 12 * 60 * 60 * 1000,
+          },
+          { status: 201, headers: CORS_HEADERS },
+        );
+      }
+
+      const sessionMatch = url.pathname.match(/^\/api\/sessions\/([^/]+?)(?:\/(rotate-token))?$/);
+      if (sessionMatch) {
+        let sid: string;
+        try {
+          sid = decodeURIComponent(sessionMatch[1]!);
+        } catch {
+          return Response.json(
+            { ok: false, code: 'BAD_REQUEST', error: 'Malformed session ID encoding' },
+            { status: 400, headers: CORS_HEADERS },
+          );
+        }
+        const action = sessionMatch[2];
+        const token = extractBearerToken(req, url);
+        const rec = sessions.verify(sid, token);
+        if (!rec) return unauthorizedResponse('Session not found or token invalid');
+        attachSessionBroadcast(rec);
+
+        if (action === 'rotate-token' && req.method === 'POST') {
+          const updated = sessions.rotateToken(sid)!;
+          for (const ws of clients) {
+            if (ws.data?.sessionId === sid) {
+              try {
+                ws.close(4001, 'Token rotated');
+              } catch {
+                // ignore
+              }
+              clients.delete(ws);
+            }
+          }
+          const urls = buildRequestOriginUrls(req, url, updated.id);
+          return Response.json(
+            {
+              ok: true,
+              sessionId: updated.id,
+              token: updated.token,
+              mcpUrl: urls.mcpUrl,
+              wsUrl: urls.wsUrl,
+            },
+            { headers: CORS_HEADERS },
+          );
+        }
+
+        if (!action && req.method === 'GET') {
+          const s = rec.store.getState();
+          let sessionClients = 0;
+          for (const ws of clients) {
+            if (ws.data?.sessionId === rec.id) sessionClients++;
+          }
+          const urls = buildRequestOriginUrls(req, url, rec.id);
+          return Response.json(
+            {
+              ok: true,
+              sessionId: rec.id,
+              venueName: s.venue.name,
+              projectorCount: s.projectors.length,
+              clients: sessionClients,
+              toolCount,
+              mcpUrl: urls.mcpUrl,
+              wsUrl: urls.wsUrl,
+              createdAt: rec.createdAt,
+              lastActiveAt: rec.lastActiveAt,
+            },
+            { headers: CORS_HEADERS },
+          );
+        }
+      }
+
+      if (url.pathname === '/mcp') {
+        const auth = resolveAuthorizedStore(req, url);
+        if (!auth.authorized) {
+          return unauthorizedResponse('MCP requires valid ?session=<id> and Authorization: Bearer <token>');
+        }
+        if (!createMcpServer) {
+          return Response.json(
+            { ok: false, error: 'MCP HTTP transport not configured on this bridge' },
+            { status: 501, headers: CORS_HEADERS },
+          );
+        }
+        const transport = new WebStandardStreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+          enableJsonResponse: true,
+        });
+        const mcpServer = createMcpServer(auth.targetStore);
+        await mcpServer.connect(transport);
+        const mcpRes = await transport.handleRequest(req);
+        const headers = new Headers(mcpRes.headers);
+        for (const [k, v] of Object.entries(CORS_HEADERS)) {
+          headers.set(k, v);
+        }
+        return new Response(mcpRes.body, { status: mcpRes.status, headers });
+      }
       if (url.pathname === '/api/cad/dwg-to-dxf' && req.method === 'POST') {
+        if (requireAuth) {
+          const token = extractBearerToken(req, url);
+          if (!sessions.verifyAnyToken(token)) {
+            return unauthorizedResponse('CAD converter requires valid Bearer session token');
+          }
+        }
         const contentLength = Number(req.headers.get('content-length') ?? '0');
         if (Number.isFinite(contentLength) && contentLength > MAX_CAD_UPLOAD_BYTES) {
           return Response.json(
@@ -256,20 +470,24 @@ export function startLiveSyncBridge(
         }
       }
       if (url.pathname === '/api/partitions') {
-        const s = store.getState();
+        const auth = resolveAuthorizedStore(req, url);
+        if (!auth.authorized) return unauthorizedResponse();
+        const s = auth.targetStore.getState();
         const partitions = s.targetPartitions ?? extractVenueTargetPartitions(s.venue);
         return Response.json(
           { venueId: s.venue.id, venueName: s.venue.name, partitions },
-          { headers: { 'access-control-allow-origin': '*' } },
+          { headers: CORS_HEADERS },
         );
       }
       if (url.pathname === '/api/feasibility') {
+        const auth = resolveAuthorizedStore(req, url);
+        if (!auth.authorized) return unauthorizedResponse();
         const specId = url.searchParams.get('specId') ?? 'epson-eb-l630su';
         const stackCount = Number(url.searchParams.get('stackCount') ?? 1);
         const targetOverlapPct = url.searchParams.get('overlapPct')
           ? Number(url.searchParams.get('overlapPct'))
           : undefined;
-        const plan = planVenueProjectorsAndFeasibility(store.getState(), {
+        const plan = planVenueProjectorsAndFeasibility(auth.targetStore.getState(), {
           specId,
           stackCount: Number.isFinite(stackCount) ? stackCount : 1,
           targetOverlapPct:
@@ -277,25 +495,41 @@ export function startLiveSyncBridge(
               ? targetOverlapPct
               : undefined,
         });
-        return Response.json(plan, { headers: { 'access-control-allow-origin': '*' } });
+        return Response.json(plan, { headers: CORS_HEADERS });
       }
       if (url.pathname === '/api/state') {
-        return Response.json(store.getState());
+        const auth = resolveAuthorizedStore(req, url);
+        if (!auth.authorized) return unauthorizedResponse();
+        return Response.json(auth.targetStore.getState(), { headers: CORS_HEADERS });
       }
       if (url.pathname === '/api/qc') {
-        return Response.json(store.runQcAudit());
+        const auth = resolveAuthorizedStore(req, url);
+        if (!auth.authorized) return unauthorizedResponse();
+        return Response.json(auth.targetStore.runQcAudit(), { headers: CORS_HEADERS });
       }
       if (url.pathname === '/api/photometrics') {
-        const mode = (url.searchParams.get('mode') ?? 'lux') as 'lux' | 'nit' | 'mm-per-px' | 'contrast-ratio';
-        return Response.json(evaluateSurfacePhotometrics(store.getState(), mode));
+        const auth = resolveAuthorizedStore(req, url);
+        if (!auth.authorized) return unauthorizedResponse();
+        const mode = (url.searchParams.get('mode') ?? 'lux') as
+          | 'lux'
+          | 'nit'
+          | 'mm-per-px'
+          | 'contrast-ratio';
+        return Response.json(evaluateSurfacePhotometrics(auth.targetStore.getState(), mode), {
+          headers: CORS_HEADERS,
+        });
       }
       if (url.pathname === '/api/rider.md') {
-        return new Response(store.exportTechRiderMarkdown(), {
-          headers: { 'content-type': 'text/markdown; charset=utf-8' },
+        const auth = resolveAuthorizedStore(req, url);
+        if (!auth.authorized) return unauthorizedResponse();
+        return new Response(auth.targetStore.exportTechRiderMarkdown(), {
+          headers: withCors({ 'content-type': 'text/markdown; charset=utf-8' }),
         });
       }
       if (url.pathname === '/api/rider.html') {
-        return new Response(store.exportTechRiderHtml(), {
+        const auth = resolveAuthorizedStore(req, url);
+        if (!auth.authorized) return unauthorizedResponse();
+        return new Response(auth.targetStore.exportTechRiderHtml(), {
           headers: withCors({ 'content-type': 'text/html; charset=utf-8' }),
         });
       }
@@ -349,8 +583,19 @@ export function startLiveSyncBridge(
     },
     websocket: {
       open(ws) {
+        let targetStore = store;
+        if (requireAuth || ws.data?.sessionId) {
+          const rec = ws.data?.sessionId ? sessions.getSession(ws.data.sessionId) : undefined;
+          if (!rec) {
+            ws.close(4004, 'Session expired');
+            return;
+          }
+          targetStore = rec.store;
+        }
         clients.add(ws);
-        const state = store.getState();
+        // When a browser tab creates/resumes a session with syncFromClient=1, do not overwrite its open asset
+        if (ws.data?.syncFromClient) return;
+        const state = targetStore.getState();
         ws.send(
           JSON.stringify({
             type: 'STATE_SYNC',
@@ -366,14 +611,31 @@ export function startLiveSyncBridge(
           const senderId = parsed.originClientId ?? ws.data?.clientId ?? 'browser';
           if (ws.data) ws.data.clientId = senderId;
 
+          let targetStore = store;
+          if (requireAuth || ws.data?.sessionId) {
+            const rec = ws.data?.sessionId ? sessions.getSession(ws.data.sessionId) : undefined;
+            if (!rec) {
+              ws.close(4004, 'Session expired');
+              clients.delete(ws);
+              return;
+            }
+            targetStore = rec.store;
+          }
+
           activeOriginId = senderId;
           try {
             if (parsed.type === 'COMMAND' && parsed.command) {
-              store.dispatch(parsed.command as ProjectCommand);
+              targetStore.dispatch(parsed.command as ProjectCommand);
+            } else if (
+              parsed.type === 'SYNC_SNAPSHOT' &&
+              parsed.state?.venue &&
+              Array.isArray(parsed.state?.projectors)
+            ) {
+              targetStore.applyRemoteState(parsed.state);
             } else if (parsed.type === 'UNDO') {
-              store.undo();
+              targetStore.undo();
             } else if (parsed.type === 'REDO') {
-              store.redo();
+              targetStore.redo();
             }
           } finally {
             activeOriginId = 'mcp-server';
@@ -388,5 +650,5 @@ export function startLiveSyncBridge(
     },
   });
 
-  return { server, clientCount: () => clients.size };
+  return { server, clientCount: () => clients.size, sessions };
 }

@@ -83,6 +83,20 @@ test('MCP status modal, 3D Object Delete/Restore, Visual Mode Bar click-to-place
     await expect(page.getByTestId('viewport-tool-hint')).toContainText('Step 1/2');
     await page.getByTestId('tool-select-btn').click();
 
+    // 5. Select an extruded layer -> Simulasikan Proyektor opens non-blocking side drawer scoped to selected object
+    const firstLayerBtn = page.locator('[data-testid^="layer-row-"] button').first();
+    await firstLayerBtn.click();
+    await expect(page.getByTestId('selected-3d-object-bar')).toBeVisible();
+    await page.getByTestId('simulate-selected-3d-btn').click();
+
+    const drawer = page.getByTestId('feasibility-planner-modal');
+    await expect(drawer).toBeVisible();
+    await expect(page.getByTestId('planner-scope-selected')).toBeVisible();
+
+    // Canvas left side remains unobstructed: switch visual mode while drawer is open
+    await page.getByTestId('visual-mode-original').click();
+    await page.getByTestId('visual-mode-studio').click();
+
     expect(pageErrors).toEqual([]);
   } finally {
     await context.close();

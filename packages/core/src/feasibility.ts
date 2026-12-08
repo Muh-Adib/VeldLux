@@ -1,6 +1,7 @@
 import { computeAtmosphereExtinction, resolveDefaultAtmosphereSettings } from './atmosphere';
 import { detectSurfacesAndSlices, solveGroupSeams } from './blending';
 import { getProjectorSpec, PROJECTOR_CATALOG } from './catalog';
+import { raycastVenue } from './geometry';
 import { extractVenueTargetPartitions } from './partitioning';
 import type {
   AtmosphereSettings,
@@ -25,6 +26,7 @@ export interface PartitionProjectorPlanResult {
   specId: string;
   specLabel: string;
   chosenThrowRatio: number;
+  effectiveThrowM: number;
   throwFit: 'ok' | 'too-short' | 'too-long';
   footprintW: number;
   footprintH: number;
@@ -135,9 +137,20 @@ export function evaluatePartitionProjectorPlan(
   const overlapFrac = clamp((options.targetOverlapPct ?? partition.targetOverlapPct ?? 18) / 100, 0, 0.45);
 
   const aspect = Math.max(0.5, spec.resX / Math.max(1, spec.resY));
-  const throwD = Math.max(1.0, partition.availableThrowM);
+  const availableThrowM = Math.max(1.0, partition.availableThrowM);
+  const isHorizontal = partition.orientation === 'floor' || partition.orientation === 'ceiling';
+  const midTr = (spec.throwRatioMin + spec.throwRatioMax) / 2;
+  const heightIdealThrow = Math.max(1.2, partition.heightM) * aspect * midTr;
+  const widthIdealThrow = Math.max(1.2, partition.widthM) * midTr;
+  const optWallThrow = Math.max(
+    1.5,
+    Math.min(heightIdealThrow * 1.15, Math.max(heightIdealThrow, Math.min(8.5, widthIdealThrow))),
+  );
+  const throwD = isHorizontal
+    ? round2(availableThrowM)
+    : round2(clamp(Math.min(availableThrowM, optWallThrow), Math.min(1.5, availableThrowM), availableThrowM));
 
-  // Desired throw ratio to fill target width nicely (or cover width comfortably with 1+ heads)
+  // Desired throw ratio to fill target width cleanly within optical spec bounds
   const idealWidthTr = throwD / Math.max(0.5, partition.widthM);
   const chosenThrowRatio = round2(
     clamp(
@@ -264,6 +277,7 @@ export function evaluatePartitionProjectorPlan(
     specId: spec.id,
     specLabel: `${spec.brand} ${spec.model} (${spec.lumens} lm)`,
     chosenThrowRatio,
+    effectiveThrowM: throwD,
     throwFit,
     footprintW: round2(footprintW),
     footprintH: round2(footprintH),
@@ -519,46 +533,78 @@ export function materializePartitionPlanToHeads(
           posZ = clampInside(b.min.z + (b.max.z - b.min.z) * vFrac, vBounds.min.z, vBounds.max.z);
           posY = clampInside(b.min.y - p.availableThrowM, vBounds.min.y + 1.0, vBounds.max.y - 0.5);
         } else {
-          // Wall or Pillar: ensure anchor & throw stay strictly on the interior side toward venueCenter
-          const targetCenterX = b.min.x + (b.max.x - b.min.x) * uFrac;
+          // Wall or Pillar: place along true normalized inward vector at effectiveThrowM and distribute along wall tangent
+          const midX = (b.min.x + b.max.x) / 2;
+          const midZ = (b.min.z + b.max.z) / 2;
           const targetCenterY = b.min.y + (b.max.y - b.min.y) * vFrac;
-          const targetCenterZ = b.min.z + (b.max.z - b.min.z) * uFrac;
           const vCenterX = (vBounds.min.x + vBounds.max.x) / 2;
           const vCenterZ = (vBounds.min.z + vBounds.max.z) / 2;
 
           let inX = p.normal.x;
           let inZ = p.normal.z;
-          if (inX * (vCenterX - targetCenterX) + inZ * (vCenterZ - targetCenterZ) < 0) {
+          const nLen = Math.hypot(inX, inZ);
+          if (nLen < 1e-4) {
+            inX = vCenterX - midX;
+            inZ = vCenterZ - midZ;
+            const rLen = Math.hypot(inX, inZ) || 1;
+            inX /= rLen;
+            inZ /= rLen;
+          } else {
+            inX /= nLen;
+            inZ /= nLen;
+          }
+          if (inX * (vCenterX - midX) + inZ * (vCenterZ - midZ) < 0) {
             inX = -inX;
             inZ = -inZ;
           }
+
+          // Wall tangent in XZ plane for angled, L-shaped, or diagonal walls
+          const tanX = -inZ;
+          const tanZ = inX;
+          const bSpanX = b.max.x - b.min.x;
+          const bSpanZ = b.max.z - b.min.z;
+          const bThickAlongNorm =
+            p.orientation === 'pillar'
+              ? Math.max(bSpanX, bSpanZ) * 0.5
+              : (Math.abs(inX) * bSpanX + Math.abs(inZ) * bSpanZ) * 0.5;
+          const surfOffsetX = midX + inX * Math.min(0.25, bThickAlongNorm) + tanX * (uFrac - 0.5) * Math.max(0.8, p.widthM * 0.85);
+          const surfOffsetZ = midZ + inZ * Math.min(0.25, bThickAlongNorm) + tanZ * (uFrac - 0.5) * Math.max(0.8, p.widthM * 0.85);
+          const tx = surfOffsetX;
+          const tz = surfOffsetZ;
+
           const margin = 0.35;
           const innerMinX = vBounds.min.x + margin;
           const innerMaxX = Math.max(innerMinX + 0.2, vBounds.max.x - margin);
           const innerMinZ = vBounds.min.z + margin;
           const innerMaxZ = Math.max(innerMinZ + 0.2, vBounds.max.z - margin);
 
-          let tx = (b.min.x + b.max.x) / 2;
-          let tz = (b.min.z + b.max.z) / 2;
-          if (Math.abs(inX) >= Math.abs(inZ)) {
-            const wallX = inX >= 0 ? b.max.x : b.min.x;
-            tx = wallX;
-            tz = targetCenterZ;
-            posX = clampInside(wallX + inX * p.availableThrowM, innerMinX, innerMaxX);
-            posZ = clampInside(tz, innerMinZ, innerMaxZ);
-          } else {
-            const wallZ = inZ >= 0 ? b.max.z : b.min.z;
-            tz = wallZ;
-            tx = targetCenterX;
-            posZ = clampInside(wallZ + inZ * p.availableThrowM, innerMinZ, innerMaxZ);
-            posX = clampInside(tx, innerMinX, innerMaxX);
+          let throwD = res.effectiveThrowM ?? p.availableThrowM;
+          posX = clampInside(tx + inX * throwD, innerMinX, innerMaxX);
+          posZ = clampInside(tz + inZ * throwD, innerMinZ, innerMaxZ);
+
+          // Check BVH line-of-sight from head -> target; if blocked by column/wall, step inward to clear it
+          const checkDirLen = Math.hypot(tx - posX, tz - posZ);
+          if (checkDirLen > 0.4) {
+            const ray = raycastVenue(
+              { x: posX, y: posY, z: posZ },
+              { x: (tx - posX) / checkDirLen, y: 0, z: (tz - posZ) / checkDirLen },
+              venue,
+              ['receiver', 'occluder'],
+            );
+            if (ray.hit && ray.layerId !== p.layerId && ray.distanceM < checkDirLen - 0.45 && throwD > 1.8) {
+              const obstacleDistFromWall = Math.max(0, checkDirLen - ray.distanceM);
+              throwD = Math.max(1.4, Math.min(throwD, obstacleDistFromWall - 0.6));
+              posX = clampInside(tx + inX * throwD, innerMinX, innerMaxX);
+              posZ = clampInside(tz + inZ * throwD, innerMinZ, innerMaxZ);
+            }
           }
+
           const lookX = tx - posX;
           const lookZ = tz - posZ;
           yawDeg =
             Math.hypot(lookX, lookZ) > 0.05
               ? round1((Math.atan2(-lookX, -lookZ) * 180) / Math.PI)
-              : round1((Math.atan2(inX, inZ) * 180) / Math.PI);
+              : round1((Math.atan2(-inX, -inZ) * 180) / Math.PI);
           const deltaY = targetCenterY - posY;
           const requiredShiftPct = (deltaY / Math.max(0.25, res.footprintH)) * 100;
           const minShift = spec.vShiftMinPct ?? -spec.vShiftMaxPct;
