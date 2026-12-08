@@ -42,10 +42,11 @@ WORKDIR /src
 RUN curl -fsSL https://ftp.gnu.org/gnu/libredwg/libredwg-0.13.3.tar.xz -o libredwg.tar.xz && \
     tar -xf libredwg.tar.xz && \
     cd libredwg-0.13.3 && \
-    ./configure --disable-bindings --disable-shared --enable-static && \
-    make -j"$(nproc)" && \
-    make install && \
-    strip /usr/local/bin/dwg2dxf || true && \
+    ./configure --disable-bindings --disable-python --disable-shared --enable-static --disable-werror && \
+    make -C src -j"$(nproc)" && \
+    make -C programs dwg2dxf -j"$(nproc)" && \
+    install -m 755 programs/dwg2dxf /usr/local/bin/dwg2dxf && \
+    (strip /usr/local/bin/dwg2dxf || true) && \
     /usr/local/bin/dwg2dxf --version
 
 # Final unified Bun runtime on port 8080 (SPA + /mcp Streamable HTTP + /ws LiveSync + /api/cad/dwg-to-dxf)
