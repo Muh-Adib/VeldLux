@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { computeAtmosphereExtinction } from './atmosphere';
 import { evaluatePolygonMasks, solveInverseHomography } from './blending';
 import { computeProjectorMatrices } from './optics';
 import type {
   HeatmapMode,
   HeatmapScale,
   ScreenGroup,
+  Vec3,
   VeldLuxProject,
   ViewportVisualMode,
 } from './types';
@@ -12,7 +14,11 @@ import type {
 export const MAX_GPU_PROJECTORS = 64;
 export const MAX_GPU_SCREEN_GROUPS = 12;
 export const MAX_GPU_TEXTURE_SLOTS = 12;
+export const STATIC_ATLAS_GRID = 6; // 6x6 tiles in uGroupTex11 = 36 static sources (slot 12..47)
+export const MAX_GPU_STATIC_ATLAS_TILES = STATIC_ATLAS_GRID * STATIC_ATLAS_GRID;
+export const MAX_DIRECT_SLOTS_WITH_ATLAS = MAX_GPU_TEXTURE_SLOTS - 1; // 11 direct dynamic/video slots (0..10)
 export const UNMAPPED_MEDIA_SLOT = -1;
+export const MAX_SHADOW_DIST_M = 90.0;
 const TABLE_WIDTH = 12; // 12 RGBA32F texels per projector row
 const MASK_ATLAS_GRID = 8; // 8x8 tiles = 64 projectors
 const MASK_TILE_PX = 48; // 384x384 RGBA8 mask LUT texture
@@ -43,30 +49,39 @@ const SLOT_COLORS = [
 
 export interface ProjectorMediaSlotResolution {
   slots: MediaSlotSource[];
+  atlasSlots: MediaSlotSource[];
+  staticAtlasGrid: number;
   headSlotMap: Map<string, number>;
   unmappedProjectorIds: string[];
   unmappedGroupIds: string[];
   capacityExceeded: boolean;
   maxSlots: number;
+  maxVideoSlots: number;
+  maxStaticAtlasSlots: number;
   uniqueSourcesRequired: number;
 }
 
 /**
- * Resolves unified GPU texture slots (max 12 hardware slots alongside static uniforms)
- * across active ScreenGroups and active independent ProjectorHeads:
- * - Empty or muted/non-solo groups NEVER consume GPU slots ahead of active heads.
- * - Identical `custom-media` URLs (+ mediaKind) share one slot cleanly.
- * - Any active source beyond the 12-slot GPU budget is explicitly marked
- *   `UNMAPPED_MEDIA_SLOT` (`-1`) instead of silently aliasing to `idx % 12` or slot `0`.
+ * Resolves unified GPU texture slots strictly within the 16-sampler WebGL budget:
+ * - Up to 12 unique sources fit 1-to-1 into direct hardware samplers `0..11`.
+ * - Beyond 12 unique sources, `uGroupTex11` automatically switches to a `6×6` static atlas
+ *   (`staticAtlasGrid = 6`, slots `12..47` = 36 static artwork/calibration tiles) while
+ *   reserving direct slots `0..10` for up to 11 concurrent live video streams.
+ * - Any video source beyond the hardware video budget (12 direct / 11 with atlas) or static source
+ *   beyond 47 total sources is explicitly marked `UNMAPPED_MEDIA_SLOT` (`-1`) without aliasing.
  */
 export function resolveProjectorMediaSlots(project: VeldLuxProject): ProjectorMediaSlotResolution {
-  const slots: MediaSlotSource[] = [];
+  type SlotTemplate = Omit<MediaSlotSource, 'slot'>;
+  interface PendingReq {
+    sourceKey: string;
+    isVideo: boolean;
+    template: SlotTemplate;
+    assignedSlot: number;
+  }
+
   const headSlotMap = new Map<string, number>();
-  const groupSlotMap = new Map<string, number>();
-  const urlSlotMap = new Map<string, number>();
   const unmappedProjectorIds: string[] = [];
   const unmappedGroupIdSet = new Set<string>();
-  const overflowSourceKeys = new Set<string>();
   const groupMap = new Map<string, ScreenGroup>(project.groups.map((g) => [g.id, g]));
   const anySolo = project.groups.some((g) => g.solo);
 
@@ -87,50 +102,48 @@ export function resolveProjectorMediaSlots(project: VeldLuxProject): ProjectorMe
     return `${mediaKind ?? 'auto'}::${mediaUrl}`;
   };
 
-  // Pass 1: Allocate slots strictly in active-head order so empty or muted groups
-  // never evict active heads, and overflow heads map deterministically to -1.
+  const reqByKey = new Map<string, PendingReq>();
+  const orderedReqs: PendingReq[] = [];
+  const activeHeadEntries: Array<{ head: VeldLuxProject['projectors'][number]; req: PendingReq; groupId?: string }> = [];
+
+  const registerReq = (
+    sourceKey: string,
+    isVideo: boolean,
+    template: SlotTemplate,
+  ): PendingReq => {
+    const existing = reqByKey.get(sourceKey);
+    if (existing) return existing;
+    const req: PendingReq = {
+      sourceKey,
+      isVideo,
+      template,
+      assignedSlot: UNMAPPED_MEDIA_SLOT,
+    };
+    reqByKey.set(sourceKey, req);
+    orderedReqs.push(req);
+    return req;
+  };
+
   project.projectors.forEach((head, idx) => {
     if (!isHeadActive(head)) return;
 
     const grp = head.groupId ? groupMap.get(head.groupId) : undefined;
     if (grp) {
-      const existingGroupSlot = groupSlotMap.get(grp.id);
-      if (existingGroupSlot !== undefined) {
-        headSlotMap.set(head.id, existingGroupSlot);
-        return;
-      }
-
-      const grpUrlKey = makeUrlKey(grp.mediaMode, grp.mediaUrl, grp.mediaKind);
-      if (grpUrlKey && urlSlotMap.has(grpUrlKey)) {
-        const sharedSlot = urlSlotMap.get(grpUrlKey)!;
-        groupSlotMap.set(grp.id, sharedSlot);
-        headSlotMap.set(head.id, sharedSlot);
-        return;
-      }
-
-      if (slots.length < MAX_GPU_TEXTURE_SLOTS) {
-        const slot = slots.length;
-        slots.push({
-          slot,
-          kind: 'group',
-          ownerId: grp.id,
-          label: grp.name,
-          color: grp.color,
-          mediaMode: grp.mediaMode,
-          mediaUrl: grp.mediaUrl,
-          mediaName: grp.mediaName,
-          mediaKind: grp.mediaKind,
-          fitMode: grp.fitMode,
-        });
-        groupSlotMap.set(grp.id, slot);
-        if (grpUrlKey) urlSlotMap.set(grpUrlKey, slot);
-        headSlotMap.set(head.id, slot);
-      } else {
-        headSlotMap.set(head.id, UNMAPPED_MEDIA_SLOT);
-        unmappedGroupIdSet.add(grp.id);
-        unmappedProjectorIds.push(head.id);
-        overflowSourceKeys.add(grpUrlKey ?? `group:${grp.id}`);
-      }
+      const urlKey = makeUrlKey(grp.mediaMode, grp.mediaUrl, grp.mediaKind);
+      const sourceKey = urlKey ?? `group:${grp.id}`;
+      const isVideo = grp.mediaMode === 'custom-media' && grp.mediaKind === 'video';
+      const req = registerReq(sourceKey, isVideo, {
+        kind: 'group',
+        ownerId: grp.id,
+        label: grp.name,
+        color: grp.color,
+        mediaMode: grp.mediaMode,
+        mediaUrl: grp.mediaUrl,
+        mediaName: grp.mediaName,
+        mediaKind: grp.mediaKind,
+        fitMode: grp.fitMode,
+      });
+      activeHeadEntries.push({ head, req, groupId: grp.id });
       return;
     }
 
@@ -138,60 +151,107 @@ export function resolveProjectorMediaSlots(project: VeldLuxProject): ProjectorMe
       head.mediaMode ?? (head.customMediaUrl ? 'custom-media' : 'calibration-1to1');
     const url = mediaMode === 'custom-media' ? head.customMediaUrl : undefined;
     const urlKey = makeUrlKey(mediaMode, url, head.mediaKind);
-
-    if (urlKey && urlSlotMap.has(urlKey)) {
-      headSlotMap.set(head.id, urlSlotMap.get(urlKey)!);
-      return;
-    }
-
-    if (slots.length < MAX_GPU_TEXTURE_SLOTS) {
-      const slot = slots.length;
-      slots.push({
-        slot,
-        kind: 'independent',
-        ownerId: head.id,
-        label: head.name,
-        color: SLOT_COLORS[idx % SLOT_COLORS.length]!,
-        mediaMode,
-        mediaUrl: url,
-        mediaName: head.mediaName,
-        mediaKind: head.mediaKind,
-        fitMode: head.fitMode ?? 'stretch',
-      });
-      if (urlKey) urlSlotMap.set(urlKey, slot);
-      headSlotMap.set(head.id, slot);
-    } else {
-      headSlotMap.set(head.id, UNMAPPED_MEDIA_SLOT);
-      unmappedProjectorIds.push(head.id);
-      overflowSourceKeys.add(urlKey ?? `head:${head.id}`);
-    }
+    const sourceKey = urlKey ?? `head:${head.id}`;
+    const isVideo = mediaMode === 'custom-media' && head.mediaKind === 'video';
+    const req = registerReq(sourceKey, isVideo, {
+      kind: 'independent',
+      ownerId: head.id,
+      label: head.name,
+      color: SLOT_COLORS[idx % SLOT_COLORS.length]!,
+      mediaMode,
+      mediaUrl: url,
+      mediaName: head.mediaName,
+      mediaKind: head.mediaKind,
+      fitMode: head.fitMode ?? 'stretch',
+    });
+    activeHeadEntries.push({ head, req });
   });
 
-  // Pass 2: Assign inactive/powered-off/muted heads to an already allocated shared slot if any,
-  // otherwise UNMAPPED_MEDIA_SLOT (never stealing GPU slots or raising overflow).
+  const slots: MediaSlotSource[] = [];
+  const atlasSlots: MediaSlotSource[] = [];
+  const hasStaticSources = orderedReqs.some((r) => !r.isVideo);
+  const useStaticAtlas = orderedReqs.length > MAX_GPU_TEXTURE_SLOTS && hasStaticSources;
+  const staticAtlasGrid = useStaticAtlas ? STATIC_ATLAS_GRID : 0;
+
+  if (!useStaticAtlas) {
+    for (let i = 0; i < orderedReqs.length; i++) {
+      const req = orderedReqs[i]!;
+      if (i < MAX_GPU_TEXTURE_SLOTS) {
+        req.assignedSlot = i;
+        slots.push({ slot: i, ...req.template });
+      }
+    }
+  } else {
+    // 1) Allocate direct slots 0..10 to live video streams first
+    let nextDirectSlot = 0;
+    for (const req of orderedReqs) {
+      if (!req.isVideo) continue;
+      if (nextDirectSlot < MAX_DIRECT_SLOTS_WITH_ATLAS) {
+        req.assignedSlot = nextDirectSlot;
+        slots.push({ slot: nextDirectSlot, ...req.template });
+        nextDirectSlot++;
+      }
+    }
+    // 2) Fill remaining direct slots (0..10) with earliest static sources, then 6x6 atlas (12..47)
+    let nextAtlasOffset = 0;
+    for (const req of orderedReqs) {
+      if (req.isVideo) continue;
+      if (nextDirectSlot < MAX_DIRECT_SLOTS_WITH_ATLAS) {
+        req.assignedSlot = nextDirectSlot;
+        slots.push({ slot: nextDirectSlot, ...req.template });
+        nextDirectSlot++;
+      } else if (nextAtlasOffset < MAX_GPU_STATIC_ATLAS_TILES) {
+        const atlasSlot = MAX_GPU_TEXTURE_SLOTS + nextAtlasOffset;
+        req.assignedSlot = atlasSlot;
+        atlasSlots.push({ slot: atlasSlot, ...req.template });
+        nextAtlasOffset++;
+      }
+    }
+  }
+
+  for (const entry of activeHeadEntries) {
+    headSlotMap.set(entry.head.id, entry.req.assignedSlot);
+    if (entry.req.assignedSlot === UNMAPPED_MEDIA_SLOT) {
+      unmappedProjectorIds.push(entry.head.id);
+      if (entry.groupId) unmappedGroupIdSet.add(entry.groupId);
+    }
+  }
+
+  // Pass 2: Map inactive/powered-off/muted heads cleanly to any already allocated shared source, else -1
   for (const head of project.projectors) {
     if (headSlotMap.has(head.id)) continue;
     const grp = head.groupId ? groupMap.get(head.groupId) : undefined;
     if (grp) {
-      const gSlot = groupSlotMap.get(grp.id);
-      headSlotMap.set(head.id, gSlot ?? UNMAPPED_MEDIA_SLOT);
+      const urlKey = makeUrlKey(grp.mediaMode, grp.mediaUrl, grp.mediaKind);
+      const req = reqByKey.get(urlKey ?? `group:${grp.id}`);
+      headSlotMap.set(head.id, req?.assignedSlot ?? UNMAPPED_MEDIA_SLOT);
       continue;
     }
     const mediaMode =
       head.mediaMode ?? (head.customMediaUrl ? 'custom-media' : 'calibration-1to1');
     const urlKey = makeUrlKey(mediaMode, head.customMediaUrl, head.mediaKind);
-    const sharedSlot = urlKey ? urlSlotMap.get(urlKey) : undefined;
-    headSlotMap.set(head.id, sharedSlot ?? UNMAPPED_MEDIA_SLOT);
+    const req = urlKey ? reqByKey.get(urlKey) : undefined;
+    headSlotMap.set(head.id, req?.assignedSlot ?? UNMAPPED_MEDIA_SLOT);
   }
+
+  const maxVideoSlots = useStaticAtlas ? MAX_DIRECT_SLOTS_WITH_ATLAS : MAX_GPU_TEXTURE_SLOTS;
+  const maxStaticAtlasSlots = useStaticAtlas ? MAX_GPU_STATIC_ATLAS_TILES : 0;
+  const maxSlots = useStaticAtlas
+    ? MAX_DIRECT_SLOTS_WITH_ATLAS + MAX_GPU_STATIC_ATLAS_TILES
+    : MAX_GPU_TEXTURE_SLOTS;
 
   return {
     slots,
+    atlasSlots,
+    staticAtlasGrid,
     headSlotMap,
     unmappedProjectorIds,
     unmappedGroupIds: Array.from(unmappedGroupIdSet),
     capacityExceeded: unmappedProjectorIds.length > 0,
-    maxSlots: MAX_GPU_TEXTURE_SLOTS,
-    uniqueSourcesRequired: slots.length + overflowSourceKeys.size,
+    maxSlots,
+    maxVideoSlots,
+    maxStaticAtlasSlots,
+    uniqueSourcesRequired: orderedReqs.length,
   };
 }
 
@@ -204,6 +264,7 @@ export interface PackedProjectorGpuData {
   paramTexture: THREE.DataTexture;
   maskAtlasTexture: THREE.DataTexture;
   shadowMatrices: THREE.Matrix4[];
+  shadowPositions: Vec3[];
 }
 
 export function packProjectorsForGpu(
@@ -242,14 +303,16 @@ export function packProjectorsForGpu(
     .slice(0, MAX_GPU_PROJECTORS);
 
   const shadowMatrices: THREE.Matrix4[] = [];
+  const shadowPositions: Vec3[] = [];
 
   for (let i = 0; i < activeHeads.length; i++) {
     const head = activeHeads[i];
     const group = head.groupId ? groupMap.get(head.groupId) : undefined;
     const isGrouped = Boolean(group);
-    const matrices = computeProjectorMatrices(head, 0.2, 85);
+    const matrices = computeProjectorMatrices(head, 0.2, MAX_SHADOW_DIST_M);
     const invH = solveInverseHomography(head.cornerPin);
     shadowMatrices.push(matrices.viewProjMatrix);
+    shadowPositions.push({ x: head.position.x, y: head.position.y, z: head.position.z });
 
     const rowBase = i * TABLE_WIDTH * 4;
     const vp = matrices.viewProjMatrix.elements;
@@ -283,8 +346,13 @@ export function packProjectorsForGpu(
     paramData[rowBase + 30] = head.position.z;
     paramData[rowBase + 31] = effLumens;
 
-    // Texel 8: optical forward axis + mountKind (1 = floor/nadir, 0 = wall)
-    const isFloor = head.mountMode === 'nadir' || group?.orientation === 'floor' ? 1.0 : 0.0;
+    // Texel 8: optical forward axis + mountKind (0=free/independent, 1=floor/nadir, 2=grouped vertical wall)
+    const isFloor =
+      head.mountMode === 'nadir' || group?.orientation === 'floor'
+        ? 1.0
+        : isGrouped
+          ? 2.0
+          : 0.0;
     paramData[rowBase + 32] = matrices.basis.forward.x;
     paramData[rowBase + 33] = matrices.basis.forward.y;
     paramData[rowBase + 34] = matrices.basis.forward.z;
@@ -357,6 +425,7 @@ export function packProjectorsForGpu(
     paramTexture,
     maskAtlasTexture,
     shadowMatrices,
+    shadowPositions,
   };
 }
 
@@ -399,6 +468,7 @@ uniform sampler2D uGroupTex8;
 uniform sampler2D uGroupTex9;
 uniform sampler2D uGroupTex10;
 uniform sampler2D uGroupTex11;
+uniform float uStaticAtlasGrid;
 
 uniform vec3 uBaseWallColor;
 uniform float uClayBrightness;
@@ -435,7 +505,7 @@ float evalCurve(float t, float curveId) {
 }
 
 vec3 sampleSlotTexture(int slot, vec2 uv) {
-  if (slot < 0 || slot >= 12) return vec3(0.96, 0.58, 0.06);
+  if (slot < 0) return vec3(0.96, 0.58, 0.06);
   vec2 cUv = clamp(uv, 0.0, 1.0);
   if (slot == 0) return texture2D(uGroupTex0, cUv).rgb;
   if (slot == 1) return texture2D(uGroupTex1, cUv).rgb;
@@ -448,7 +518,26 @@ vec3 sampleSlotTexture(int slot, vec2 uv) {
   if (slot == 8) return texture2D(uGroupTex8, cUv).rgb;
   if (slot == 9) return texture2D(uGroupTex9, cUv).rgb;
   if (slot == 10) return texture2D(uGroupTex10, cUv).rgb;
-  return texture2D(uGroupTex11, cUv).rgb;
+  if (slot == 11 && uStaticAtlasGrid < 0.5) return texture2D(uGroupTex11, cUv).rgb;
+  if (uStaticAtlasGrid >= 0.5 && slot >= 12) {
+    int aIdx = slot - 12;
+    int maxTiles = int(uStaticAtlasGrid * uStaticAtlasGrid + 0.5);
+    if (aIdx >= maxTiles) return vec3(0.96, 0.58, 0.06);
+    float rowTop = floor((float(aIdx) + 0.01) / uStaticAtlasGrid);
+    float col = floor(float(aIdx) - rowTop * uStaticAtlasGrid + 0.01);
+    vec2 innerUv = mix(vec2(0.02), vec2(0.98), cUv);
+    vec2 tileUv = vec2(
+      (col + innerUv.x) / uStaticAtlasGrid,
+      1.0 - (rowTop + 1.0 - innerUv.y) / uStaticAtlasGrid
+    );
+    return texture2D(uGroupTex11, tileUv).rgb;
+  }
+  return vec3(0.96, 0.58, 0.06);
+}
+
+float unpackDepth24(vec3 rgb) {
+  vec3 bytes = floor(rgb * 255.0 + 0.5);
+  return bytes.r / 256.0 + bytes.g / 65536.0 + bytes.b / 16777216.0;
 }
 
 vec3 turboColormap(float x) {
@@ -526,17 +615,19 @@ void main() {
 
     vec3 surfN = nW;
     float rawDot = dot(surfN, -rVec / rDist);
-    if (abs(nW.y) < 0.5 && rawDot < 0.0) {
+    // Allow double-sided / reversed-normal receivers to receive light when unoccluded;
+    // linear 24-bit shadow atlas blocks opaque back-walls below.
+    if (rawDot < 0.0) {
       surfN = -surfN;
       rawDot = -rawDot;
     }
     float cosInc = max(0.0, rawDot);
-    if (cosInc <= 0.01) continue;
+    if (cosInc <= 0.02) continue;
 
     float wFold = 1.0;
-    if (fwdKind.w > 0.5) {
+    if (fwdKind.w > 0.5 && fwdKind.w < 1.5) {
       wFold = smoothstep(0.1392, 0.1736, surfN.y);
-    } else {
+    } else if (fwdKind.w >= 1.5) {
       float horizNorm = length(surfN.xz);
       wFold = smoothstep(0.1392, 0.1736, horizNorm);
     }
@@ -547,10 +638,10 @@ void main() {
       float tileCol = mod(float(i), 8.0);
       float tileRow = floor(float(i) / 8.0);
       vec2 shadowUv = (vec2(tileCol, tileRow) + clamp(rawUv, 0.004, 0.996)) / 8.0;
-      float storedDepth = texture2D(uShadowAtlas, shadowUv).r;
-      float fragDepth = 0.5 * (ndc.z + 1.0);
-      float bias = max(0.0025, 0.009 * (1.0 - cosInc));
-      if (fragDepth - bias > storedDepth) {
+      float storedNorm = unpackDepth24(texture2D(uShadowAtlas, shadowUv).rgb);
+      float storedDistM = storedNorm * 90.0;
+      float biasM = max(0.03, 0.10 * (1.0 - cosInc)) + 0.004 * rDist;
+      if (storedNorm < 0.999 && (rDist - biasM > storedDistM)) {
         vis = 0.0;
       }
     }
@@ -600,7 +691,11 @@ void main() {
     );
     int slotIdx = int(floor(meta.x + 0.5));
     vec3 texRgb;
-    if (slotIdx < 0 || slotIdx >= 12) {
+    if (
+      slotIdx < 0 ||
+      (uStaticAtlasGrid < 0.5 && slotIdx >= 12) ||
+      (uStaticAtlasGrid >= 0.5 && (slotIdx == 11 || slotIdx >= 48))
+    ) {
       float stripe = step(0.5, fract((warpedUv.x + warpedUv.y) * 8.0));
       texRgb = mix(vec3(0.015, 0.012, 0.010), vec3(0.96, 0.58, 0.06), stripe);
     } else {
@@ -624,13 +719,14 @@ void main() {
       }
     }
 
-    float optGain = clamp((lux / 210.0) * uScreenGain, 0.0, 2.2);
+    float optGain = clamp((lux / 210.0) * uScreenGain * (0.45 + 0.55 * uReflectance), 0.0, 2.2);
     accumProjRgb += texRgb * weight * mix(0.88, optGain, 0.45);
   }
 
   // Physical base shading factor (used for Heatmap & Simulation mode — unaffected by studio brightness)
   float hemi = 0.55 + 0.45 * clamp(nW.y * 0.5 + 0.5, 0.0, 1.0);
-  float ambWash = clamp(uAmbientLux / 450.0, 0.0, 0.65);
+  float ambWash = clamp((uAmbientLux * max(0.15, uReflectance)) / 420.0, 0.0, 0.85);
+  float simDayWash = clamp(log2(1.0 + uAmbientLux * 0.02) / 9.5, 0.0, 0.92);
   vec3 physBaseLit = uBaseWallColor * (uClayBrightness * hemi + ambWash);
 
   if (uHeatmapMode > 0) {
@@ -687,8 +783,13 @@ void main() {
     return;
   }
 
-  // Simulation mode (2): strictly physical ambient + projector lumens
-  vec3 combined = physBaseLit + accumProjRgb * (1.0 - ambWash * 0.45);
+  // Simulation mode (2): strictly physical ambient + projector lumens + surface reflectance + atmospheric fog/humidity washout
+  float fogVeil = clamp(uFogBeta * 8.0, 0.0, 0.35);
+  float projContrastAtten = (1.0 - simDayWash * 0.88) * (1.0 - fogVeil * 0.5);
+  vec3 simSurface = mix(uBaseWallColor * 0.65, uSourceAlbedoColor, 0.45);
+  vec3 simAmbient = simSurface * (uReflectance * (uClayBrightness * hemi + ambWash * 1.45) + simDayWash * 0.95);
+  vec3 simFogHaze = vec3(0.55, 0.62, 0.72) * (fogVeil * 0.35 * projCoverage);
+  vec3 combined = simAmbient + accumProjRgb * max(0.06, projContrastAtten) + simFogHaze;
   vec3 mapped = combined / (1.0 + combined * 0.18);
   gl_FragColor = vec4(mapped, 1.0);
 }
@@ -727,11 +828,18 @@ export function createVenueReceiverMaterial(params: {
   viewportBrightness?: number;
   sourceColorHex?: string;
   sourceTexture?: THREE.Texture;
+  staticAtlasGrid?: number;
+  reflectanceOverride?: number;
+  screenGainOverride?: number;
 }): THREE.ShaderMaterial {
   const gTex = Array.from({ length: MAX_GPU_TEXTURE_SLOTS }, (_, idx) => params.groupTextures[idx] ?? FALLBACK_WHITE_TEX);
   const baseCol = params.isFloorLayer ? new THREE.Color('#141c27') : new THREE.Color('#1f2937');
   const sourceCol = new THREE.Color(params.sourceColorHex ?? (params.isFloorLayer ? '#94a3b8' : '#cbd5e1'));
   const vMode = params.visualMode ?? 'studio';
+  const ext = computeAtmosphereExtinction(
+    params.project.fogDensity ?? 0,
+    params.project.atmosphere?.relativeHumidityPct ?? 50,
+  );
 
   return new THREE.ShaderMaterial({
     vertexShader: VERTEX_SHADER,
@@ -755,12 +863,13 @@ export function createVenueReceiverMaterial(params: {
       uGroupTex9: { value: gTex[9] },
       uGroupTex10: { value: gTex[10] },
       uGroupTex11: { value: gTex[11] },
+      uStaticAtlasGrid: { value: params.staticAtlasGrid ?? 0 },
       uBaseWallColor: { value: baseCol },
       uClayBrightness: { value: params.project.layoutBrightness },
-      uReflectance: { value: params.project.venue.reflectance ?? 0.6 },
-      uScreenGain: { value: params.project.venue.screenGain ?? 1.0 },
+      uReflectance: { value: params.reflectanceOverride ?? params.project.venue.reflectance ?? 0.6 },
+      uScreenGain: { value: params.screenGainOverride ?? params.project.venue.screenGain ?? 1.0 },
       uAmbientLux: { value: params.project.ambientLux ?? 0 },
-      uFogBeta: { value: (params.project.fogDensity ?? 0) * 0.045 },
+      uFogBeta: { value: ext.extinctionBeta },
       uHeatmapMode: { value: HEATMAP_MODE_ID[params.project.heatmapMode ?? 'off'] },
       uHeatmapScale: { value: HEATMAP_SCALE_ID[params.project.heatmapScale ?? 'absolute'] },
       uHeatmapMaxLux: { value: params.project.heatmapMaxLux ?? 350 },
@@ -789,6 +898,9 @@ export function updateVenueReceiverUniforms(
     viewportBrightness?: number;
     sourceColorHex?: string;
     sourceTexture?: THREE.Texture;
+    staticAtlasGrid?: number;
+    reflectanceOverride?: number;
+    screenGainOverride?: number;
   },
 ): void {
   const u = mat.uniforms;
@@ -801,17 +913,24 @@ export function updateVenueReceiverUniforms(
   } else {
     u.uUseShadows.value = 0.0;
   }
+  if (u.uStaticAtlasGrid) {
+    u.uStaticAtlasGrid.value = visualOptions?.staticAtlasGrid ?? 0;
+  }
   for (let i = 0; i < MAX_GPU_TEXTURE_SLOTS; i++) {
     const key = `uGroupTex${i}`;
     if (u[key]) {
       u[key].value = groupTextures[i] ?? FALLBACK_WHITE_TEX;
     }
   }
+  const ext = computeAtmosphereExtinction(
+    project.fogDensity ?? 0,
+    project.atmosphere?.relativeHumidityPct ?? 50,
+  );
   u.uClayBrightness.value = project.layoutBrightness;
-  u.uReflectance.value = project.venue.reflectance ?? 0.6;
-  u.uScreenGain.value = project.venue.screenGain ?? 1.0;
+  u.uReflectance.value = visualOptions?.reflectanceOverride ?? project.venue.reflectance ?? 0.6;
+  u.uScreenGain.value = visualOptions?.screenGainOverride ?? project.venue.screenGain ?? 1.0;
   u.uAmbientLux.value = project.ambientLux ?? 0;
-  u.uFogBeta.value = (project.fogDensity ?? 0) * 0.045;
+  u.uFogBeta.value = ext.extinctionBeta;
   u.uHeatmapMode.value = HEATMAP_MODE_ID[project.heatmapMode ?? 'off'];
   u.uHeatmapScale.value = HEATMAP_SCALE_ID[project.heatmapScale ?? 'absolute'];
   u.uHeatmapMaxLux.value = project.heatmapMaxLux ?? 350;

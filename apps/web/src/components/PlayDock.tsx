@@ -81,6 +81,7 @@ interface PlayDockProps {
   ) => void;
   onOpenAddProjector?: () => void;
   onOpenPlacementTool?: () => void;
+  onOpenFeasibilityPlanner?: () => void;
   onOpenLensView?: (head: ProjectorHead) => void;
   onImport3DFile?: (file: File) => void;
   onFitCamera?: () => void;
@@ -136,6 +137,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
   onSetProjectorMedia,
   onOpenAddProjector,
   onOpenPlacementTool,
+  onOpenFeasibilityPlanner,
   onOpenLensView,
   onImport3DFile,
   onFitCamera,
@@ -385,6 +387,16 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                   Fit Camera
                 </button>
               )}
+              {onOpenFeasibilityPlanner && (
+                <button
+                  type="button"
+                  data-testid="playdock-feasibility-btn"
+                  onClick={onOpenFeasibilityPlanner}
+                  className="rounded-md border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 font-semibold text-cyan-200 hover:bg-cyan-500/25"
+                >
+                  Partisi & Hitung Proyektor
+                </button>
+              )}
               {onOpenAddProjector && (
                 <button
                   type="button"
@@ -429,6 +441,15 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                     className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-200 hover:border-cyan-500/40 disabled:opacity-40"
                   >
                     + Array Solver
+                  </button>
+                )}
+                {onOpenFeasibilityPlanner && (
+                  <button
+                    type="button"
+                    onClick={onOpenFeasibilityPlanner}
+                    className="rounded border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/25"
+                  >
+                    Partisi & Hitung Proyektor
                   </button>
                 )}
               </div>

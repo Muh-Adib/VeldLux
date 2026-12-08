@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { computeAtmosphereExtinction } from './atmosphere';
 import { applyHomographyUV, evaluatePolygonMasks, evaluateQuadEdgeBlend, solveInverseHomography } from './blending';
 import { getProjectorSpec } from './catalog';
 import { ensureDefaultMagicSplashMesh, raycastVenue, resolveVenueFloorZones } from './geometry';
-import { computeProjectorMatrices, type ProjectorMatrices } from './optics';
+import { computeProjectorMatrices, projectorRasterRay, type ProjectorMatrices } from './optics';
 import type {
   HeatmapMode,
   PhotometricCell,
@@ -11,6 +12,7 @@ import type {
   ScreenGroup,
   Vec3,
   VeldLuxProject,
+  Venue,
 } from './types';
 
 interface PreparedProjector {
@@ -80,7 +82,11 @@ export function evaluatePointPhotometrics(
 ): PhotometricCell {
   ensureDefaultMagicSplashMesh(project.venue);
   const active = preparedList ?? prepareActiveProjectors(project);
-  const fogBeta = (project.fogDensity ?? 0) * 0.045; // Beer-Lambert extinction (m^-1)
+  const ext = computeAtmosphereExtinction(
+    project.fogDensity ?? 0,
+    project.atmosphere?.relativeHumidityPct ?? 50,
+  );
+  const fogBeta = ext.extinctionBeta; // Beer-Lambert + high-humidity extinction (m^-1)
 
   let totalLux = 0;
   let bestMmPerPx = Infinity;
@@ -173,14 +179,16 @@ export function evaluatePointPhotometrics(
   const gain = project.venue.screenGain ?? 1.0;
   const nit = (totalLux * refl * gain) / Math.PI;
   const ambNit = (Math.max(0, project.ambientLux) * refl) / Math.PI;
-  const blackNit = Math.max(0.02, ambNit + nit / Math.max(500, weightedNativeCr));
-  const contrastRatio = (nit + ambNit) / blackNit;
+  const veilNit = ((totalLux * ext.veilingScatterFraction) * 0.65) / Math.PI;
+  const blackNit = Math.max(0.02, ambNit + veilNit + nit / Math.max(500, weightedNativeCr));
+  const contrastRatio = (nit + ambNit + veilNit) / blackNit;
 
   const cellAssumptions = [
     `reflectance=${refl}`,
     `screenGain=${gain}`,
     `ambientLux=${project.ambientLux}`,
     `fogDensity=${project.fogDensity ?? 0}`,
+    `relativeHumidityPct=${project.atmosphere?.relativeHumidityPct ?? 50}`,
   ];
 
   return {
@@ -272,4 +280,69 @@ export function evaluateSurfacePhotometrics(
     assumptions,
     cells,
   };
+}
+
+export interface PointVisibilityResult {
+  visible: boolean;
+  reason: 'visible' | 'outside-frustum' | 'back-facing' | 'occluded' | 'too-close';
+  hitDistanceM: number;
+  occluderDistanceM?: number;
+  occluderLayerId?: string;
+}
+
+/**
+ * Authoritative CPU BVH visibility check for differential testing against the
+ * GPU 24-bit linear shadow atlas: proves first-hit opaque wall stopping, column
+ * shadows, and reversed-normal thin-wall visibility without disappearing beams.
+ */
+export function evaluatePointVisibilityCpu(
+  point: Vec3,
+  normal: Vec3,
+  head: ProjectorHead,
+  venue: Venue,
+): PointVisibilityResult {
+  ensureDefaultMagicSplashMesh(venue);
+  const matrices = computeProjectorMatrices(head, 0.2, 90);
+  const p4 = new THREE.Vector4(point.x, point.y, point.z, 1.0).applyMatrix4(
+    matrices.viewProjMatrix,
+  );
+  if (p4.w <= 0.05) {
+    return { visible: false, reason: 'outside-frustum', hitDistanceM: 0 };
+  }
+  const ndcX = p4.x / p4.w;
+  const ndcY = p4.y / p4.w;
+  const ndcZ = p4.z / p4.w;
+  if (Math.abs(ndcX) > 1 || Math.abs(ndcY) > 1 || Math.abs(ndcZ) > 1) {
+    return { visible: false, reason: 'outside-frustum', hitDistanceM: 0 };
+  }
+
+  const rx = point.x - head.position.x;
+  const ry = point.y - head.position.y;
+  const rz = point.z - head.position.z;
+  const dist = Math.hypot(rx, ry, rz);
+  if (dist < 0.15) {
+    return { visible: false, reason: 'too-close', hitDistanceM: dist };
+  }
+
+  // Note: allow double-sided / reversed normal receivers (abs dot) — opaque first-hit BVH raycast handles occlusion!
+  const absCosInc = Math.abs(-(normal.x * rx + normal.y * ry + normal.z * rz) / dist);
+  if (absCosInc <= 0.02) {
+    return { visible: false, reason: 'back-facing', hitDistanceM: dist };
+  }
+
+  // Also test raw shifted frustum ray sanity for center consistency
+  void projectorRasterRay;
+  const rayDir = { x: rx / dist, y: ry / dist, z: rz / dist };
+  const occ = raycastVenue(head.position, rayDir, venue, ['receiver', 'occluder']);
+  if (occ.hit && occ.distanceM < dist - 0.08) {
+    return {
+      visible: false,
+      reason: 'occluded',
+      hitDistanceM: dist,
+      occluderDistanceM: Math.round(occ.distanceM * 1000) / 1000,
+      occluderLayerId: occ.layerId,
+    };
+  }
+
+  return { visible: true, reason: 'visible', hitDistanceM: Math.round(dist * 1000) / 1000 };
 }

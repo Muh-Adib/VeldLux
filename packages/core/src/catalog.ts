@@ -5,6 +5,109 @@ import type { ProjectorHead, ProjectorSpec } from './types';
  * Every value comes from official published datasheets.
  */
 export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
+  'viewsonic-lsd400hd-st': {
+    id: 'viewsonic-lsd400hd-st',
+    brand: 'ViewSonic',
+    model: 'LSD400HD-ST',
+    lens: 'Fixed Short-Throw (0.50:1)',
+    lumens: 4000,
+    centerLumens: 4800,
+    resX: 1920,
+    resY: 1080,
+    aspectRatioLabel: '16:9',
+    technology: 'DLP (0.65" DMD, Sealed IP6X)',
+    lightSource: 'Laser Phosphor',
+    lightSourceLifeHours: 30000,
+    throwRatioMin: 0.5,
+    throwRatioMax: 0.5,
+    lensType: 'fixed',
+    opticalZoom: 1.0,
+    focalLengthMmRange: null,
+    fNumberRange: null,
+    vShiftMinPct: 0,
+    vShiftMaxPct: 0,
+    hShiftMaxPct: 0,
+    screenSizeDiagInchRange: [40, 300],
+    throwDistance100InchM: [1.1, 1.1],
+    powerWatts: 143,
+    nativeContrast: 3000000,
+    dimensionsMm: [286, 216, 129],
+    weightKg: 3.1,
+    priceIdr: 25300000,
+    ipRating: 'IP6X (Optical Engine)',
+    connectivity: ['2x HDMI 2.0', 'RJ45 LAN', 'RS232', 'USB-A Power'],
+    provenance: 'user-provided',
+    sourceRef: 'ViewSonic Comparison PDF p.1 (2026-12-08)',
+    notes: '4000 ANSI (4800 Center) lm, 1080p Full HD fixed 0.50:1 ST, lightweight 3.1 kg, 143 W.',
+  },
+  'viewsonic-lsc600wu-st': {
+    id: 'viewsonic-lsc600wu-st',
+    brand: 'ViewSonic',
+    model: 'LSC600WU-ST',
+    lens: 'Fixed Short-Throw (0.44:1)',
+    lumens: 6000,
+    centerLumens: 6500,
+    resX: 1920,
+    resY: 1200,
+    aspectRatioLabel: '16:10',
+    technology: '3LCD (3 × 0.64" MLA)',
+    lightSource: 'Laser Phosphor',
+    lightSourceLifeHours: 30000,
+    throwRatioMin: 0.44,
+    throwRatioMax: 0.44,
+    lensType: 'fixed',
+    opticalZoom: 1.0,
+    focalLengthMmRange: null,
+    fNumberRange: null,
+    vShiftMinPct: 0,
+    vShiftMaxPct: 0,
+    hShiftMaxPct: 0,
+    screenSizeDiagInchRange: [55, 180],
+    throwDistance100InchM: [0.95, 0.95],
+    powerWatts: 335,
+    nativeContrast: 3000000,
+    dimensionsMm: [405, 358, 137],
+    weightKg: 8.0,
+    priceIdr: 75000000,
+    connectivity: ['2x HDMI 1.4', 'VGA', 'RJ45 LAN', 'RS232', 'USB-A Power'],
+    provenance: 'user-provided',
+    sourceRef: 'ViewSonic Comparison PDF p.1 (2026-12-08)',
+    notes: '6000 ANSI (6500 Center) lm, WUXGA fixed 0.44:1 ST, no optical shift (digital warp only), max 180" rated.',
+  },
+  'viewsonic-lsc601wu': {
+    id: 'viewsonic-lsc601wu',
+    brand: 'ViewSonic',
+    model: 'LSC601WU',
+    lens: '1.6× Standard Zoom (1.08–1.76:1)',
+    lumens: 6000,
+    centerLumens: 6500,
+    resX: 1920,
+    resY: 1200,
+    aspectRatioLabel: '16:10',
+    technology: '3LCD (3 × 0.64" MLA)',
+    lightSource: 'Laser Phosphor',
+    lightSourceLifeHours: 30000,
+    throwRatioMin: 1.08,
+    throwRatioMax: 1.76,
+    lensType: 'fixed',
+    opticalZoom: 1.6,
+    focalLengthMmRange: null,
+    fNumberRange: null,
+    vShiftMinPct: 0,
+    vShiftMaxPct: 45,
+    hShiftMaxPct: 21,
+    screenSizeDiagInchRange: [30, 300],
+    throwDistance100InchM: [2.33, 3.79],
+    powerWatts: 330,
+    nativeContrast: 3000000,
+    dimensionsMm: [405, 358, 137],
+    weightKg: 7.9,
+    priceIdr: 66800000,
+    connectivity: ['2x HDMI 1.4', 'HDBaseT', 'VGA', 'RJ45 LAN', 'RS232', 'USB-A Power'],
+    provenance: 'user-provided',
+    sourceRef: 'ViewSonic Comparison PDF p.1 (2026-12-08)',
+    notes: '6000 ANSI (6500 Center) lm, WUXGA 1.08–1.76:1 zoom, HDBaseT, asymmetric V-shift +0..+45% / H ±21%.',
+  },
   'epson-eb-l630su': {
     id: 'epson-eb-l630su',
     brand: 'Epson',
@@ -328,6 +431,7 @@ export function validateHeadAgainstSpec(
   throwRatio: number,
   vShiftPct: number,
   hShiftPct: number,
+  beamDimsM?: { beamWidthM: number; beamHeightM: number },
 ): { valid: boolean; issues: string[] } {
   const spec = PROJECTOR_CATALOG[specId];
   if (!spec || spec.id === 'custom-free-lens') return { valid: true, issues: [] };
@@ -337,11 +441,22 @@ export function validateHeadAgainstSpec(
       `Throw Ratio ${throwRatio.toFixed(2)} outside ${spec.brand} ${spec.model} (${spec.throwRatioMin}–${spec.throwRatioMax})`,
     );
   }
-  if (Math.abs(vShiftPct) > spec.vShiftMaxPct + 0.5) {
-    issues.push(`V-Shift ${vShiftPct}% exceeds ±${spec.vShiftMaxPct}%`);
+  const minV = spec.vShiftMinPct ?? -spec.vShiftMaxPct;
+  if (vShiftPct < minV - 0.5 || vShiftPct > spec.vShiftMaxPct + 0.5) {
+    issues.push(`V-Shift ${vShiftPct}% outside ${spec.brand} ${spec.model} (${minV}%..+${spec.vShiftMaxPct}%)`);
   }
   if (Math.abs(hShiftPct) > spec.hShiftMaxPct + 0.5) {
     issues.push(`H-Shift ${hShiftPct}% exceeds ±${spec.hShiftMaxPct}%`);
+  }
+  if (beamDimsM && spec.screenSizeDiagInchRange) {
+    const diagM = Math.hypot(beamDimsM.beamWidthM, beamDimsM.beamHeightM);
+    const diagInch = diagM * 39.3700787;
+    const [minIn, maxIn] = spec.screenSizeDiagInchRange;
+    if (diagInch < minIn - 1 || diagInch > maxIn + 1) {
+      issues.push(
+        `Image diagonal ${Math.round(diagInch)}" outside ${spec.brand} ${spec.model} rated range (${minIn}–${maxIn}")`,
+      );
+    }
   }
   return { valid: issues.length === 0, issues };
 }

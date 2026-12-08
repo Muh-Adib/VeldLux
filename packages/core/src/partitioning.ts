@@ -1,0 +1,580 @@
+import { boundsSize, getVenueMeshBuffers, resolveVenueFloorZones } from './geometry';
+import type {
+  Box3Bounds,
+  PartitionOrientation,
+  ProjectionTargetPartition,
+  SurfaceMaterialPresetId,
+  Vec3,
+  Venue,
+  VenueLayer,
+} from './types';
+
+export interface SurfaceMaterialPreset {
+  id: Exclude<SurfaceMaterialPresetId, 'custom'>;
+  label: string;
+  reflectance: number;
+  screenGain: number;
+}
+
+export const SURFACE_MATERIAL_PRESETS: Record<
+  Exclude<SurfaceMaterialPresetId, 'custom'>,
+  SurfaceMaterialPreset
+> = {
+  'matte-white-screen': {
+    id: 'matte-white-screen',
+    label: 'Matte White Screen (Gain 1.0)',
+    reflectance: 0.85,
+    screenGain: 1.0,
+  },
+  'white-gypsum-wall': {
+    id: 'white-gypsum-wall',
+    label: 'Cat Putih / Gypsum Matte',
+    reflectance: 0.72,
+    screenGain: 0.95,
+  },
+  'concrete-grey': {
+    id: 'concrete-grey',
+    label: 'Beton / Plester Abu-abu',
+    reflectance: 0.38,
+    screenGain: 0.85,
+  },
+  'dark-charcoal': {
+    id: 'dark-charcoal',
+    label: 'Dinding Gelap / Charcoal',
+    reflectance: 0.14,
+    screenGain: 0.8,
+  },
+  'wet-pool-surface': {
+    id: 'wet-pool-surface',
+    label: 'Permukaan Basah / Kolam Air',
+    reflectance: 0.42,
+    screenGain: 0.9,
+  },
+  'matte-wood': {
+    id: 'matte-wood',
+    label: 'Kayu / Panel Matte',
+    reflectance: 0.32,
+    screenGain: 0.85,
+  },
+};
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function emptyBounds(): Box3Bounds {
+  return {
+    min: { x: Infinity, y: Infinity, z: Infinity },
+    max: { x: -Infinity, y: -Infinity, z: -Infinity },
+  };
+}
+
+function expandBounds(b: Box3Bounds, x: number, y: number, z: number): void {
+  if (x < b.min.x) b.min.x = x;
+  if (y < b.min.y) b.min.y = y;
+  if (z < b.min.z) b.min.z = z;
+  if (x > b.max.x) b.max.x = x;
+  if (y > b.max.y) b.max.y = y;
+  if (z > b.max.z) b.max.z = z;
+}
+
+function defaultMaterialForLayer(
+  layer: VenueLayer | undefined,
+  venue: Venue,
+  isFloor = false,
+): {
+  presetId: SurfaceMaterialPresetId;
+  reflectance: number;
+  screenGain: number;
+} {
+  if (layer?.materialOverride) {
+    return {
+      presetId: layer.materialOverride.presetId,
+      reflectance: layer.materialOverride.reflectance,
+      screenGain: layer.materialOverride.screenGain,
+    };
+  }
+  const lowerName = (layer?.name ?? '').toLowerCase();
+  if (/kolam|pool|water|air/.test(lowerName)) {
+    const p = SURFACE_MATERIAL_PRESETS['wet-pool-surface'];
+    return { presetId: p.id, reflectance: p.reflectance, screenGain: p.screenGain };
+  }
+  if (/kayu|wood|timber/.test(lowerName)) {
+    const p = SURFACE_MATERIAL_PRESETS['matte-wood'];
+    return { presetId: p.id, reflectance: p.reflectance, screenGain: p.screenGain };
+  }
+  const refl = venue.reflectance ?? (isFloor ? 0.55 : 0.65);
+  const gain = venue.screenGain ?? 1.0;
+  return {
+    presetId: 'custom',
+    reflectance: refl,
+    screenGain: gain,
+  };
+}
+
+function defaultMountY(venue: Venue, targetBounds: Box3Bounds): number {
+  if (venue.trusses.length > 0) {
+    const avgRig = venue.trusses.reduce((sum, t) => sum + t.yRig, 0) / venue.trusses.length;
+    return round2(Math.max(2.2, avgRig));
+  }
+  const maxY = Number.isFinite(venue.bounds.max.y) ? venue.bounds.max.y : targetBounds.max.y;
+  return round2(Math.max(2.4, maxY - 0.5));
+}
+
+function classifyWallFromBounds(
+  layerBounds: Box3Bounds,
+  venueBounds: Box3Bounds,
+): { orientation: PartitionOrientation; normal: Vec3; widthM: number; heightM: number; throwM: number; label: string } {
+  const lSize = boundsSize(layerBounds);
+  const vSize = boundsSize(venueBounds);
+  const cx = (layerBounds.min.x + layerBounds.max.x) / 2;
+  const cz = (layerBounds.min.z + layerBounds.max.z) / 2;
+  const vcx = (venueBounds.min.x + venueBounds.max.x) / 2;
+  const vcz = (venueBounds.min.z + venueBounds.max.z) / 2;
+
+  if (lSize.x <= lSize.z) {
+    // Wall running along Z, facing along +/-X
+    const onLeft = cx <= vcx;
+    const normal = onLeft ? { x: 1, y: 0, z: 0 } : { x: -1, y: 0, z: 0 };
+    const crossThrow = onLeft
+      ? Math.max(1.8, venueBounds.max.x - layerBounds.max.x - 0.6)
+      : Math.max(1.8, layerBounds.min.x - venueBounds.min.x - 0.6);
+    return {
+      orientation: onLeft ? 'wall-left' : 'wall-right',
+      normal,
+      widthM: round2(Math.max(0.5, lSize.z)),
+      heightM: round2(Math.max(0.5, lSize.y)),
+      throwM: round2(Math.min(Math.max(1.8, crossThrow), Math.max(2.5, vSize.x * 0.92))),
+      label: onLeft ? 'Wall Left' : 'Wall Right',
+    };
+  }
+
+  // Wall running along X, facing along +/-Z
+  const onBack = cz <= vcz;
+  const normal = onBack ? { x: 0, y: 0, z: 1 } : { x: 0, y: 0, z: -1 };
+  const crossThrow = onBack
+    ? Math.max(1.8, venueBounds.max.z - layerBounds.max.z - 0.6)
+    : Math.max(1.8, layerBounds.min.z - venueBounds.min.z - 0.6);
+  return {
+    orientation: onBack ? 'wall-back' : 'wall-front',
+    normal,
+    widthM: round2(Math.max(0.5, lSize.x)),
+    heightM: round2(Math.max(0.5, lSize.y)),
+    throwM: round2(Math.min(Math.max(1.8, crossThrow), Math.max(2.5, vSize.z * 0.92))),
+    label: onBack ? 'Wall Back' : 'Wall Front',
+  };
+}
+
+function orientationLabel(ori: PartitionOrientation): string {
+  switch (ori) {
+    case 'wall-left':
+      return 'Dinding Kiri';
+    case 'wall-right':
+      return 'Dinding Kanan';
+    case 'wall-back':
+      return 'Dinding Belakang';
+    case 'wall-front':
+      return 'Dinding Depan';
+    case 'floor':
+      return 'Lantai Interior';
+    case 'ceiling':
+      return 'Plafon / Atap';
+    case 'pillar':
+      return 'Pilar / Kolom';
+    default:
+      return 'Permukaan Custom';
+  }
+}
+
+function clusterTrianglesByOrientation(
+  positions: Float32Array,
+  normals: Float32Array,
+  indices?: Uint32Array,
+): Map<PartitionOrientation, { areaM2: number; bounds: Box3Bounds; normalSum: Vec3 }> {
+  type Bucket = { areaM2: number; bounds: Box3Bounds; normalSum: Vec3 };
+  const buckets = new Map<PartitionOrientation, Bucket>();
+  const ensure = (ori: PartitionOrientation): Bucket => {
+    let b = buckets.get(ori);
+    if (!b) {
+      b = { areaM2: 0, bounds: emptyBounds(), normalSum: { x: 0, y: 0, z: 0 } };
+      buckets.set(ori, b);
+    }
+    return b;
+  };
+
+  const triCount = indices ? Math.floor(indices.length / 3) : Math.floor(positions.length / 9);
+  for (let t = 0; t < triCount; t++) {
+    const i0 = indices ? indices[t * 3]! : t * 3;
+    const i1 = indices ? indices[t * 3 + 1]! : t * 3 + 1;
+    const i2 = indices ? indices[t * 3 + 2]! : t * 3 + 2;
+
+    const ax = positions[i0 * 3]!;
+    const ay = positions[i0 * 3 + 1]!;
+    const az = positions[i0 * 3 + 2]!;
+    const bx = positions[i1 * 3]!;
+    const by = positions[i1 * 3 + 1]!;
+    const bz = positions[i1 * 3 + 2]!;
+    const cx = positions[i2 * 3]!;
+    const cy = positions[i2 * 3 + 1]!;
+    const cz = positions[i2 * 3 + 2]!;
+
+    const e1x = bx - ax;
+    const e1y = by - ay;
+    const e1z = bz - az;
+    const e2x = cx - ax;
+    const e2y = cy - ay;
+    const e2z = cz - az;
+    const crX = e1y * e2z - e1z * e2y;
+    const crY = e1z * e2x - e1x * e2z;
+    const crZ = e1x * e2y - e1y * e2x;
+    const doubleArea = Math.hypot(crX, crY, crZ);
+    if (doubleArea < 1e-6) continue;
+
+    // Prefer stored normal for consistent inward/outward orientation when valid
+    let nx =
+      (normals[i0 * 3]! + normals[i1 * 3]! + normals[i2 * 3]!) / 3 || crX / doubleArea;
+    let ny =
+      (normals[i0 * 3 + 1]! + normals[i1 * 3 + 1]! + normals[i2 * 3 + 1]!) / 3 ||
+      crY / doubleArea;
+    let nz =
+      (normals[i0 * 3 + 2]! + normals[i1 * 3 + 2]! + normals[i2 * 3 + 2]!) / 3 ||
+      crZ / doubleArea;
+    const nLen = Math.hypot(nx, ny, nz);
+    if (nLen < 1e-5) {
+      nx = crX / doubleArea;
+      ny = crY / doubleArea;
+      nz = crZ / doubleArea;
+    } else {
+      nx /= nLen;
+      ny /= nLen;
+      nz /= nLen;
+    }
+
+    const axAbs = Math.abs(nx);
+    const ayAbs = Math.abs(ny);
+    const azAbs = Math.abs(nz);
+    let ori: PartitionOrientation;
+    if (ayAbs >= axAbs && ayAbs >= azAbs) {
+      ori = ny >= 0 ? 'floor' : 'ceiling';
+    } else if (axAbs >= azAbs) {
+      ori = nx >= 0 ? 'wall-left' : 'wall-right';
+    } else {
+      ori = nz >= 0 ? 'wall-back' : 'wall-front';
+    }
+
+    const bucket = ensure(ori);
+    bucket.areaM2 += 0.5 * doubleArea;
+    bucket.normalSum.x += nx * doubleArea;
+    bucket.normalSum.y += ny * doubleArea;
+    bucket.normalSum.z += nz * doubleArea;
+    expandBounds(bucket.bounds, ax, ay, az);
+    expandBounds(bucket.bounds, bx, by, bz);
+    expandBounds(bucket.bounds, cx, cy, cz);
+  }
+
+  return buckets;
+}
+
+/**
+ * Automatically partitions an imported 3D Venue into concrete projection target
+ * surfaces (walls, floor, pillars, optional ceiling) with real-world 1:1 m dimensions,
+ * available throw clearance, and per-layer surface material defaults.
+ */
+export function extractVenueTargetPartitions(
+  venue: Venue,
+  options: {
+    includePillars?: boolean;
+    includeCeiling?: boolean;
+    targetOverlapPct?: number;
+  } = {},
+): ProjectionTargetPartition[] {
+  const overlapPct = Math.max(0, Math.min(45, options.targetOverlapPct ?? 18));
+  const buffers = getVenueMeshBuffers(venue.id) ?? [];
+  const bufferByLayer = new Map(buffers.map((b) => [b.layerId, b]));
+  const venueSize = boundsSize(venue.bounds);
+  const partitions: ProjectionTargetPartition[] = [];
+
+  for (const layer of venue.layers) {
+    if (!layer.visible || layer.role === 'excluded' || layer.role === 'truss') continue;
+
+    const lSize = boundsSize(layer.bounds);
+    const lowerName = layer.name.toLowerCase();
+    const isPillar =
+      layer.role === 'occluder' || /kol\d*|kolom|pillar|tiang|column/i.test(lowerName);
+
+    if (isPillar) {
+      const mat = defaultMaterialForLayer(layer, venue, false);
+      const heightM = round2(Math.max(0.8, lSize.y));
+      const widthM = round2(Math.max(0.4, Math.max(lSize.x, lSize.z)));
+      const mountY = defaultMountY(venue, layer.bounds);
+      const throwM = round2(Math.max(2.0, Math.min(8.0, Math.min(venueSize.x, venueSize.z) * 0.4)));
+      partitions.push({
+        id: `part-${layer.id}-pillar`,
+        name: `${layer.name} (Pilar)`,
+        layerId: layer.id,
+        orientation: 'pillar',
+        normal: { x: 0, y: 0, z: 1 },
+        bounds: layer.bounds,
+        widthM,
+        heightM,
+        areaM2: round2(widthM * heightM),
+        availableThrowM: throwM,
+        mountY,
+        enabled: Boolean(options.includePillars),
+        materialPresetId: mat.presetId,
+        reflectance: mat.reflectance,
+        screenGain: mat.screenGain,
+        targetOverlapPct: overlapPct,
+        subZonesX: 1,
+        subZonesY: 1,
+        note: 'Objek kolom / tiang: aktifkan hanya jika ingin dipetakan (wrap/masking).',
+      });
+      continue;
+    }
+
+    const isHorizontalFloor =
+      layer.id.includes('floor') ||
+      lowerName.includes('lantai') ||
+      lowerName.includes('floor') ||
+      (lSize.y < 0.3 && layer.bounds.min.y <= venue.bounds.min.y + 0.6);
+
+    if (isHorizontalFloor) {
+      const mat = defaultMaterialForLayer(layer, venue, true);
+      const mountY = defaultMountY(venue, layer.bounds);
+      const floorY = round2((layer.bounds.min.y + layer.bounds.max.y) / 2);
+      const widthM = round2(Math.max(1.0, lSize.x));
+      const heightM = round2(Math.max(1.0, lSize.z));
+      partitions.push({
+        id: `part-${layer.id}-floor`,
+        name: `${layer.name} (Lantai)`,
+        layerId: layer.id,
+        orientation: 'floor',
+        normal: { x: 0, y: 1, z: 0 },
+        bounds: layer.bounds,
+        widthM,
+        heightM,
+        areaM2: round2(widthM * heightM),
+        availableThrowM: round2(Math.max(1.8, mountY - floorY)),
+        mountY,
+        enabled: true,
+        materialPresetId: mat.presetId,
+        reflectance: mat.reflectance,
+        screenGain: mat.screenGain,
+        targetOverlapPct: overlapPct,
+        subZonesX: 1,
+        subZonesY: 1,
+      });
+      continue;
+    }
+
+    const isMultiWallShell =
+      lSize.x > Math.max(1.5, venueSize.x * 0.45) &&
+      lSize.z > Math.max(1.5, venueSize.z * 0.45) &&
+      lSize.y >= 1.2;
+    const meshBuf = bufferByLayer.get(layer.id);
+
+    if (isMultiWallShell && meshBuf) {
+      const clusters = clusterTrianglesByOrientation(
+        meshBuf.positions,
+        meshBuf.normals,
+        meshBuf.indices,
+      );
+      let emitted = 0;
+      for (const [ori, data] of clusters.entries()) {
+        if (data.areaM2 < 2.0) continue;
+        const cSize = boundsSize(data.bounds);
+        const nLen = Math.hypot(data.normalSum.x, data.normalSum.y, data.normalSum.z) || 1;
+        const norm: Vec3 = {
+          x: round2(data.normalSum.x / nLen),
+          y: round2(data.normalSum.y / nLen),
+          z: round2(data.normalSum.z / nLen),
+        };
+        const isFloor = ori === 'floor' || ori === 'ceiling';
+        const mat = defaultMaterialForLayer(layer, venue, isFloor);
+        const mountY = defaultMountY(venue, data.bounds);
+        const widthM = round2(
+          ori === 'wall-left' || ori === 'wall-right'
+            ? Math.max(0.8, cSize.z)
+            : Math.max(0.8, cSize.x),
+        );
+        const heightM = round2(isFloor ? Math.max(0.8, cSize.z) : Math.max(0.8, cSize.y));
+        const throwM =
+          ori === 'floor'
+            ? round2(Math.max(1.8, mountY - data.bounds.max.y))
+            : ori === 'ceiling'
+              ? round2(Math.max(1.8, data.bounds.min.y - (venue.bounds.min.y + 1.2)))
+              : ori === 'wall-left' || ori === 'wall-right'
+                ? round2(Math.max(2.0, venueSize.x - 0.8))
+                : round2(Math.max(2.0, venueSize.z - 0.8));
+
+        partitions.push({
+          id: `part-${layer.id}-${ori}`,
+          name: `${layer.name} · ${orientationLabel(ori)}`,
+          layerId: layer.id,
+          orientation: ori,
+          normal: norm,
+          bounds: data.bounds,
+          widthM,
+          heightM,
+          areaM2: round2(widthM * heightM),
+          availableThrowM: throwM,
+          mountY,
+          enabled: ori !== 'ceiling' || Boolean(options.includeCeiling),
+          materialPresetId: mat.presetId,
+          reflectance: mat.reflectance,
+          screenGain: mat.screenGain,
+          targetOverlapPct: overlapPct,
+          subZonesX: 1,
+          subZonesY: 1,
+        });
+        emitted++;
+      }
+      if (emitted > 0) continue;
+    }
+
+    // Single directional wall or architectural panel
+    const wall = classifyWallFromBounds(layer.bounds, venue.bounds);
+    const mat = defaultMaterialForLayer(layer, venue, false);
+    const mountY = defaultMountY(venue, layer.bounds);
+    partitions.push({
+      id: `part-${layer.id}-${wall.orientation}`,
+      name: `${layer.name} (${orientationLabel(wall.orientation)})`,
+      layerId: layer.id,
+      orientation: wall.orientation,
+      normal: wall.normal,
+      bounds: layer.bounds,
+      widthM: wall.widthM,
+      heightM: wall.heightM,
+      areaM2: round2(wall.widthM * wall.heightM),
+      availableThrowM: wall.throwM,
+      mountY,
+      enabled: true,
+      materialPresetId: mat.presetId,
+      reflectance: mat.reflectance,
+      screenGain: mat.screenGain,
+      targetOverlapPct: overlapPct,
+      subZonesX: 1,
+      subZonesY: 1,
+    });
+  }
+
+  // Fallback for venues without explicit floor partition (e.g., open-bottom shells)
+  if (!partitions.some((p) => p.orientation === 'floor')) {
+    const zones = resolveVenueFloorZones(venue);
+    const totalW = Math.max(2, round2(venueSize.x));
+    const totalD = Math.max(2, round2(venueSize.z));
+    const fy = zones[0]?.floorY ?? venue.bounds.min.y;
+    const mountY = defaultMountY(venue, venue.bounds);
+    const mat = defaultMaterialForLayer(undefined, venue, true);
+    partitions.push({
+      id: 'part-synthetic-floor',
+      name: 'Lantai Interior (Auto)',
+      layerId: 'layer-interior-floor',
+      orientation: 'floor',
+      normal: { x: 0, y: 1, z: 0 },
+      bounds: {
+        min: { x: venue.bounds.min.x, y: fy, z: venue.bounds.min.z },
+        max: { x: venue.bounds.max.x, y: fy + 0.05, z: venue.bounds.max.z },
+      },
+      widthM: totalW,
+      heightM: totalD,
+      areaM2: round2(totalW * totalD),
+      availableThrowM: round2(Math.max(1.8, mountY - fy)),
+      mountY,
+      enabled: true,
+      materialPresetId: mat.presetId,
+      reflectance: mat.reflectance,
+      screenGain: mat.screenGain,
+      targetOverlapPct: overlapPct,
+      subZonesX: 1,
+      subZonesY: 1,
+    });
+  }
+
+  return partitions;
+}
+
+/**
+ * Splits a single ProjectionTargetPartition into a `cols × rows` sub-grid while preserving
+ * world-space bounds, total surface area, throw distance, and material properties.
+ */
+export function splitTargetPartition(
+  partition: ProjectionTargetPartition,
+  colsInput: number,
+  rowsInput: number,
+): ProjectionTargetPartition[] {
+  const cols = Math.max(1, Math.min(6, Math.round(colsInput)));
+  const rows = Math.max(1, Math.min(4, Math.round(rowsInput)));
+  if (cols === 1 && rows === 1) {
+    return [{ ...partition, subZonesX: 1, subZonesY: 1 }];
+  }
+
+  const out: ProjectionTargetPartition[] = [];
+  const b = partition.bounds;
+  const subW = round2(partition.widthM / cols);
+  const subH = round2(partition.heightM / rows);
+  const isXSpanWall = partition.orientation === 'wall-front' || partition.orientation === 'wall-back' || partition.orientation === 'floor' || partition.orientation === 'ceiling';
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const u0 = c / cols;
+      const u1 = (c + 1) / cols;
+      const v0 = r / rows;
+      const v1 = (r + 1) / rows;
+      let subBounds: Box3Bounds;
+      if (partition.orientation === 'floor' || partition.orientation === 'ceiling') {
+        subBounds = {
+          min: {
+            x: b.min.x + (b.max.x - b.min.x) * u0,
+            y: b.min.y,
+            z: b.min.z + (b.max.z - b.min.z) * v0,
+          },
+          max: {
+            x: b.min.x + (b.max.x - b.min.x) * u1,
+            y: b.max.y,
+            z: b.min.z + (b.max.z - b.min.z) * v1,
+          },
+        };
+      } else if (isXSpanWall) {
+        subBounds = {
+          min: {
+            x: b.min.x + (b.max.x - b.min.x) * u0,
+            y: b.min.y + (b.max.y - b.min.y) * v0,
+            z: b.min.z,
+          },
+          max: {
+            x: b.min.x + (b.max.x - b.min.x) * u1,
+            y: b.min.y + (b.max.y - b.min.y) * v1,
+            z: b.max.z,
+          },
+        };
+      } else {
+        subBounds = {
+          min: {
+            x: b.min.x,
+            y: b.min.y + (b.max.y - b.min.y) * v0,
+            z: b.min.z + (b.max.z - b.min.z) * u0,
+          },
+          max: {
+            x: b.max.x,
+            y: b.min.y + (b.max.y - b.min.y) * v1,
+            z: b.min.z + (b.max.z - b.min.z) * u1,
+          },
+        };
+      }
+
+      out.push({
+        ...partition,
+        id: `${partition.id}-r${r + 1}c${c + 1}`,
+        name: `${partition.name} [${r + 1},${c + 1}]`,
+        bounds: subBounds,
+        widthM: subW,
+        heightM: subH,
+        areaM2: round2(subW * subH),
+        subZonesX: 1,
+        subZonesY: 1,
+      });
+    }
+  }
+  return out;
+}

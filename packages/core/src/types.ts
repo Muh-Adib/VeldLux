@@ -30,7 +30,9 @@ export type CameraMode = 'free-3d' | 'top-ortho' | 'section' | 'walkthrough';
  */
 export type WorkspaceMode = 'design' | 'simulate';
 
-export type DisplayUnit = 'm' | 'mm';
+export type DisplayUnit = 'm' | 'cm' | 'mm';
+
+export type VenueResizeMode = 'venue-only' | 'scale-with-devices' | 'reoptimize';
 
 export type HeatmapMode = 'off' | 'lux' | 'nit' | 'mm-per-px' | 'contrast-ratio';
 
@@ -42,6 +44,89 @@ export type AmbientPreset =
   | 'dim-indoor'
   | 'work-lights'
   | 'custom';
+
+export type AtmospherePreset =
+  | 'dry-indoor'
+  | 'humid-waterpark'
+  | 'stage-haze'
+  | 'heavy-fog'
+  | 'outdoor-mist'
+  | 'custom';
+
+export type LightingScenarioPreset =
+  | 'dark-room'
+  | 'indoor-dim'
+  | 'indoor-bright'
+  | 'outdoor-night'
+  | 'dusk-twilight'
+  | 'overcast-daylight'
+  | 'bright-daylight'
+  | 'custom';
+
+export type SurfaceMaterialPresetId =
+  | 'matte-white-screen'
+  | 'white-gypsum-wall'
+  | 'concrete-grey'
+  | 'dark-charcoal'
+  | 'wet-pool-surface'
+  | 'matte-wood'
+  | 'custom';
+
+export interface SurfaceMaterialOverride {
+  presetId: SurfaceMaterialPresetId;
+  label: string;
+  reflectance: number;
+  screenGain: number;
+  provenance: 'estimated:preset' | 'measured:user';
+}
+
+export interface AtmosphereSettings {
+  preset: AtmospherePreset;
+  relativeHumidityPct: number;
+  fogDensity: number;
+  temperatureC?: number;
+  ambientScenario: LightingScenarioPreset;
+  ambientLuxProvenance: 'estimated:preset' | 'measured:user';
+  viewingDistanceM?: number;
+}
+
+export type PartitionOrientation =
+  | 'wall-left'
+  | 'wall-right'
+  | 'wall-front'
+  | 'wall-back'
+  | 'floor'
+  | 'ceiling'
+  | 'pillar'
+  | 'custom';
+
+export interface ProjectionTargetPartition {
+  id: string;
+  name: string;
+  layerId: string;
+  orientation: PartitionOrientation;
+  normal: Vec3;
+  bounds: Box3Bounds;
+  widthM: number;
+  heightM: number;
+  areaM2: number;
+  availableThrowM: number;
+  mountY: number;
+  enabled: boolean;
+  materialPresetId: SurfaceMaterialPresetId;
+  reflectance: number;
+  screenGain: number;
+  targetOverlapPct: number;
+  subZonesX: number;
+  subZonesY: number;
+  note?: string;
+}
+
+export type FeasibilityGrade =
+  | 'immersive-excellent'
+  | 'analytical-good'
+  | 'basic-marginal'
+  | 'unreadable-fail';
 
 export type ProjectorPatternOverlay =
   | 'none'
@@ -74,6 +159,7 @@ export interface VenueLayer {
   isolated?: boolean;
   bounds: Box3Bounds;
   triangleCount: number;
+  materialOverride?: SurfaceMaterialOverride;
 }
 
 export interface RiggingTruss {
@@ -181,14 +267,33 @@ export interface ProjectorSpec {
   model: string;
   lens: string;
   lumens: number;
+  centerLumens?: number;
   resX: number;
   resY: number;
+  aspectRatioLabel?: string;
+  technology?: string;
+  lightSource?: string;
+  lightSourceLifeHours?: number;
   throwRatioMin: number;
   throwRatioMax: number;
+  lensType?: 'fixed' | 'interchangeable';
+  opticalZoom?: number;
+  focalLengthMmRange?: [number, number] | null;
+  fNumberRange?: [number, number] | null;
+  vShiftMinPct?: number;
   vShiftMaxPct: number;
   hShiftMaxPct: number;
+  screenSizeDiagInchRange?: [number, number];
+  throwDistance100InchM?: [number, number];
   powerWatts: number;
   nativeContrast?: number;
+  dimensionsMm?: [number, number, number];
+  weightKg?: number;
+  priceIdr?: number;
+  ipRating?: string;
+  connectivity?: string[];
+  provenance?: 'manufacturer-verified' | 'user-provided' | 'estimated';
+  sourceRef?: string;
   notes?: string;
 }
 
@@ -530,6 +635,8 @@ export interface VeldLuxProject {
   showHeatmapValues?: boolean;
   fogDensity?: number; // 0..1 atmospheric extinction
   ventilationAch?: number;
+  atmosphere?: AtmosphereSettings;
+  targetPartitions?: ProjectionTargetPartition[];
   wireframeOverlay?: boolean;
   faceNormalOverlay?: boolean;
   humanReferenceVisible?: boolean;

@@ -48,6 +48,7 @@ interface TopBarProps {
   onToggleHeatmap: () => void;
   onOpenFloorPlanStudio: () => void;
   onOpenPlacementTool: () => void;
+  onOpenFeasibilityPlanner?: () => void;
   onOpenAddProjector?: () => void;
   onOpenQcModal: () => void;
   onOpenMediaManager: () => void;
@@ -106,6 +107,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   lastSavedAt,
   saveError,
   onOpenPlacementTool,
+  onOpenFeasibilityPlanner,
   onOpenAddProjector,
   onOpenQcModal,
   onImport3DModel,
@@ -398,6 +400,18 @@ export const TopBar: React.FC<TopBarProps> = ({
           Array
         </button>
 
+        {onOpenFeasibilityPlanner && (
+          <button
+            type="button"
+            data-testid="topbar-feasibility-btn"
+            onClick={onOpenFeasibilityPlanner}
+            title="Partisi Target 3D, Hitung Jumlah Proyektor & Simulasi Atmosfer/Kelayakan"
+            className="flex items-center gap-1 whitespace-nowrap rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-1 font-medium text-cyan-200 hover:bg-cyan-500/25"
+          >
+            Plan
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onEnable1to1}
@@ -439,8 +453,16 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           type="button"
-          onClick={() => onDisplayUnit(project.displayUnit === 'mm' ? 'm' : 'mm')}
-          title="Toggle display unit (mm / m)"
+          onClick={() =>
+            onDisplayUnit(
+              project.displayUnit === 'm'
+                ? 'cm'
+                : project.displayUnit === 'cm'
+                  ? 'mm'
+                  : 'm',
+            )
+          }
+          title="Toggle display unit (m / cm / mm)"
           className="rounded-md border border-slate-700 bg-slate-800/70 px-2 py-1 font-mono text-[11px] text-slate-200 hover:border-slate-500"
         >
           {project.displayUnit}

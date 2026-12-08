@@ -313,6 +313,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                   className="w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
                 >
                   <option value="m">Meters (m)</option>
+                  <option value="cm">Centimeters (cm)</option>
                   <option value="mm">Millimeters (mm)</option>
                 </select>
               </label>

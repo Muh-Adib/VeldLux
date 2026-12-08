@@ -20,7 +20,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import type { FixtureKind, LayerRole, ScreenGroup, VeldLuxProject } from '@veldlux/core';
+import type { FixtureKind, LayerRole, ProjectorHead, ScreenGroup, VeldLuxProject } from '@veldlux/core';
 
 interface LayersPanelProps {
   project: VeldLuxProject;
@@ -44,6 +44,9 @@ interface LayersPanelProps {
   onUngroupProjectors?: (projectorIds: string[]) => void;
   onRemoveGroupMembers?: (groupId: string, projectorIds: string[]) => void;
   onReorderGroupMembers?: (groupId: string, orderedProjectorIds: string[]) => void;
+  onUpdateProjector?: (head: Partial<ProjectorHead> & { id: string }) => void;
+  onDuplicateProjector?: (id: string) => void;
+  onDeleteProjector?: (id: string) => void;
   widthPx?: number;
 }
 
@@ -66,9 +69,16 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
   onUngroupProjectors,
   onRemoveGroupMembers,
   onReorderGroupMembers,
+  onUpdateProjector,
+  onDuplicateProjector,
+  onDeleteProjector,
   widthPx,
 }) => {
   const [query, setQuery] = useState('');
+  const [areaFilter, setAreaFilter] = useState<'ALL' | 'AREA-A' | 'AREA-B' | 'AREA-C' | 'AREA-D'>('ALL');
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [ctxMenu, setCtxMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [multiIds, setMultiIds] = useState<string[]>([]);
   const [groupPopoverOpen, setGroupPopoverOpen] = useState(false);
@@ -79,11 +89,30 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
 
   const isSimulate = project.workspaceMode === 'simulate';
   const q = query.trim().toLowerCase();
+  const matchesArea = (p: ProjectorHead): boolean => {
+    if (areaFilter === 'ALL') return true;
+    const haystack = `${p.name} ${p.sectorId ?? ''} ${p.targetSurface ?? ''}`.toUpperCase();
+    return haystack.includes(areaFilter);
+  };
+  const hasAreaTags = project.projectors.some((p) =>
+    /AREA-[ABCD]/i.test(`${p.name} ${p.sectorId ?? ''} ${p.targetSurface ?? ''}`),
+  );
   const toggle = (key: string) => setCollapsed((c) => ({ ...c, [key]: !c[key] }));
   const groupIdsSet = new Set(project.groups.map((g) => g.id));
   const independentProjectors = project.projectors.filter(
-    (p) => (!p.groupId || !groupIdsSet.has(p.groupId)) && (!q || p.name.toLowerCase().includes(q)),
+    (p) =>
+      (!p.groupId || !groupIdsSet.has(p.groupId)) &&
+      matchesArea(p) &&
+      (!q || p.name.toLowerCase().includes(q)),
   );
+
+  const commitRename = (pj: ProjectorHead) => {
+    const trimmed = renameDraft.trim();
+    if (trimmed && trimmed !== pj.name && onUpdateProjector && !isSimulate) {
+      onUpdateProjector({ id: pj.id, name: trimmed });
+    }
+    setRenamingId(null);
+  };
 
   const toggleMulti = (id: string) => {
     setMultiIds((prev) =>
@@ -161,6 +190,26 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
             className="w-full rounded-md border border-slate-800 bg-[#090d14] py-1.5 pl-8 pr-2.5 text-xs text-slate-200 placeholder:text-slate-400 focus:border-cyan-500"
           />
         </div>
+
+        {hasAreaTags && (
+          <div data-testid="layers-area-filter" className="flex flex-wrap gap-1 pt-0.5">
+            {(['ALL', 'AREA-A', 'AREA-B', 'AREA-C', 'AREA-D'] as const).map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                data-testid={`area-filter-${tag.toLowerCase()}`}
+                onClick={() => setAreaFilter(tag)}
+                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                  areaFilter === tag
+                    ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/50'
+                    : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {tag === 'ALL' ? 'All Areas' : tag}
+              </button>
+            ))}
+          </div>
+        )}
 
         {multiIds.length >= 2 && (
           <div className="space-y-1.5 rounded-md border border-purple-500/40 bg-purple-950/20 p-2">
@@ -297,6 +346,18 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                   return (
                     <div
                       key={pj.id}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        onSelect(pj.id);
+                        setCtxMenu({ id: pj.id, x: e.clientX, y: e.clientY });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'F2' && !isSimulate && onUpdateProjector) {
+                          e.preventDefault();
+                          setRenamingId(pj.id);
+                          setRenameDraft(pj.name);
+                        }
+                      }}
                       className={`flex items-center gap-1.5 px-2 py-1 transition ${
                         selectedId === pj.id
                           ? 'bg-cyan-500/20 text-cyan-200'
@@ -311,23 +372,48 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                         onChange={() => toggleMulti(pj.id)}
                         className="h-3 w-3 shrink-0 accent-purple-400"
                       />
-                      <button
-                        type="button"
-                        onClick={(e) => handleProjectorClick(e, pj.id)}
-                        className="flex min-w-0 flex-1 items-center justify-between text-left"
-                      >
-                        <span className="flex min-w-0 items-center gap-1.5 truncate">
-                          <Projector
-                            className={`h-3 w-3 shrink-0 ${
-                              pj.power ? 'text-cyan-400' : 'text-slate-600'
-                            }`}
-                          />
-                          <span className="truncate">{pj.name}</span>
-                        </span>
-                        <span className="ml-1 shrink-0 font-mono text-[10px] text-slate-400">
-                          {pj.throwRatio.toFixed(2)}
-                        </span>
-                      </button>
+                      {renamingId === pj.id ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          aria-label={`Rename ${pj.name}`}
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onBlur={() => commitRename(pj)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') commitRename(pj);
+                            if (e.key === 'Escape') setRenamingId(null);
+                          }}
+                          className="min-w-0 flex-1 rounded border border-cyan-500 bg-[#090d14] px-1.5 py-0.5 text-[11px] text-white outline-none"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            setCtxMenu(null);
+                            handleProjectorClick(e, pj.id);
+                          }}
+                          onDoubleClick={() => {
+                            if (!isSimulate && onUpdateProjector) {
+                              setRenamingId(pj.id);
+                              setRenameDraft(pj.name);
+                            }
+                          }}
+                          className="flex min-w-0 flex-1 items-center justify-between text-left"
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5 truncate">
+                            <Projector
+                              className={`h-3 w-3 shrink-0 ${
+                                pj.power ? 'text-cyan-400' : 'text-slate-600'
+                              }`}
+                            />
+                            <span className="truncate">{pj.name}</span>
+                          </span>
+                          <span className="ml-1 shrink-0 font-mono text-[10px] text-slate-400">
+                            {pj.throwRatio.toFixed(2)}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   );
                 })
@@ -682,6 +768,75 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
           </div>
         </div>
       </div>
+
+      {ctxMenu && (() => {
+        const target = project.projectors.find((p) => p.id === ctxMenu.id);
+        if (!target) return null;
+        return (
+          <div
+            data-testid="projector-context-menu"
+            role="menu"
+            style={{ left: Math.min(ctxMenu.x, 220), top: Math.min(ctxMenu.y, 640) }}
+            className="fixed z-50 w-44 rounded-lg border border-slate-700 bg-[#0d121b] py-1 text-xs text-slate-200 shadow-2xl"
+            onMouseLeave={() => setCtxMenu(null)}
+          >
+            {onUpdateProjector && (
+              <button
+                type="button"
+                disabled={isSimulate}
+                onClick={() => {
+                  setRenamingId(target.id);
+                  setRenameDraft(target.name);
+                  setCtxMenu(null);
+                }}
+                className="flex w-full items-center justify-between px-3 py-1.5 text-left hover:bg-slate-800 disabled:opacity-40"
+              >
+                <span>Rename</span>
+                <span className="font-mono text-[10px] text-slate-400">F2</span>
+              </button>
+            )}
+            {onDuplicateProjector && (
+              <button
+                type="button"
+                disabled={isSimulate}
+                onClick={() => {
+                  onDuplicateProjector(target.id);
+                  setCtxMenu(null);
+                }}
+                className="flex w-full items-center px-3 py-1.5 text-left hover:bg-slate-800 disabled:opacity-40"
+              >
+                Duplicate Projector
+              </button>
+            )}
+            {onUpdateProjector && (
+              <button
+                type="button"
+                disabled={isSimulate}
+                onClick={() => {
+                  onUpdateProjector({ id: target.id, power: !target.power });
+                  setCtxMenu(null);
+                }}
+                className="flex w-full items-center px-3 py-1.5 text-left hover:bg-slate-800 disabled:opacity-40"
+              >
+                {target.power ? 'Power Off' : 'Power On'}
+              </button>
+            )}
+            {onDeleteProjector && (
+              <button
+                type="button"
+                disabled={isSimulate}
+                onClick={() => {
+                  onDeleteProjector(target.id);
+                  setCtxMenu(null);
+                }}
+                className="flex w-full items-center px-3 py-1.5 text-left text-rose-300 hover:bg-rose-950/50 disabled:opacity-40"
+              >
+                Delete
+              </button>
+            )}
+          </div>
+        );
+      })()}
     </aside>
   );
 };

@@ -375,10 +375,61 @@ test('Issue #4 GPU Pixel Readback: 3 distinct RGB heads, 12 full capacity + empt
   expect(domG).toBeGreaterThan(150);
   expect(domB).toBeGreaterThan(150);
 
-  // --- CASE 3: 13th unique projector overflow ---
-  // Heads 0..11 project onto outer ring (or North Wall), while PJ-13 projects exclusively onto Floor center (0,0,0)!
+  // --- CASE 2B: 30 unique independent PNGs via 11 direct slots + 6x6 Static Atlas (zero overflow!) ---
+  const proj30 = buildBaseStudioProject('Issue4 30-Head Static Atlas');
+  proj30.projectors = Array.from({ length: 30 }, (_, idx) => {
+    const col = idx % 6;
+    const row = Math.floor(idx / 6);
+    // Tile 0 (left-top) = pure Red, Tile 11 (slot 12, first atlas tile!) = pure Green,
+    // Tile 29 (slot 30, 30th projector!) = pure Cyan; others distinct blue/magenta/amber hues
+    let rgb: [number, number, number];
+    if (idx === 0) rgb = [255, 16, 16];
+    else if (idx === 11) rgb = [16, 255, 24];
+    else if (idx === 29) rgb = [16, 235, 255];
+    else rgb = [80 + ((idx * 37) % 140), 70 + ((idx * 53) % 140), 190];
+
+    return hydrateProjectorHead({
+      id: `thirty-${idx + 1}`,
+      name: `MS-${String(idx + 1).padStart(2, '0')}`,
+      groupId: '',
+      mountMode: 'nadir',
+      pitchDeg: -90,
+      yawDeg: 0,
+      rollDeg: 0,
+      position: { x: -7.5 + col * 3.0, y: 1.9, z: -4.4 + row * 2.2 },
+      throwRatio: 1.35,
+      lumens: 12000,
+      mediaMode: 'custom-media',
+      customMediaUrl: encodeSolidPngDataUrl(rgb[0], rgb[1], rgb[2]),
+      mediaKind: 'image',
+      mediaName: `ms-${idx + 1}.png`,
+    });
+  });
+
+  await loadSnapshotViaOpen(pageA, proj30, 'issue4-30atlas.json');
+  await expect(pageA.getByTestId('gpu-capacity-warning')).toHaveCount(0);
+  await pageA.waitForTimeout(300);
+  const png30 = decodePng(await pageA.locator('canvas').screenshot());
+  await pageA.locator('canvas').screenshot({ path: resolve(SCREENSHOT_DIR, 'issue4-30head-static-atlas.png') });
+  let greenAtlasTilePx = 0;
+  let cyanLastTilePx = 0;
+  let redFirstTilePx = 0;
+  for (let i = 0; i < png30.rgba.length; i += 4) {
+    const r = png30.rgba[i]!;
+    const g = png30.rgba[i + 1]!;
+    const b = png30.rgba[i + 2]!;
+    if (g > 130 && g > r + 55 && g > b + 55) greenAtlasTilePx++;
+    if (b > 130 && g > 110 && r < 80) cyanLastTilePx++;
+    if (r > 130 && r > g + 55 && r > b + 55) redFirstTilePx++;
+  }
+  expect(redFirstTilePx).toBeGreaterThan(60);
+  expect(greenAtlasTilePx).toBeGreaterThan(60);
+  expect(cyanLastTilePx).toBeGreaterThan(60);
+
+  // --- CASE 3: 13th unique live VIDEO source overflow ---
+  // Heads 0..11 project onto outer strips while PJ-13 (13th unique video) projects exclusively onto Floor center (0,0,0)!
   // Slot 0 = pure Blue (#0030ff). If silent aliasing existed, floor center would be Blue!
-  const proj13 = buildBaseStudioProject('Issue4 13-Head Overflow');
+  const proj13 = buildBaseStudioProject('Issue4 13-Video Overflow');
   const overflowMagentaUrl = encodeSolidPngDataUrl(255, 0, 255);
   proj13.projectors = [
     ...twelvePalette.map(([r, g, b], idx) =>
@@ -396,8 +447,8 @@ test('Issue #4 GPU Pixel Readback: 3 distinct RGB heads, 12 full capacity + empt
         lumens: 12000,
         mediaMode: 'custom-media',
         customMediaUrl: encodeSolidPngDataUrl(r === 255 && b === 255 ? 255 : idx === 0 ? 0 : r, idx === 0 ? 48 : g, idx === 0 ? 255 : b),
-        mediaKind: 'image',
-        mediaName: `base-${idx + 1}.png`,
+        mediaKind: 'video',
+        mediaName: `base-${idx + 1}.webm`,
       }),
     ),
     hydrateProjectorHead({
@@ -413,8 +464,8 @@ test('Issue #4 GPU Pixel Readback: 3 distinct RGB heads, 12 full capacity + empt
       lumens: 12000,
       mediaMode: 'custom-media',
       customMediaUrl: overflowMagentaUrl,
-      mediaKind: 'image',
-      mediaName: 'overflow-13.png',
+      mediaKind: 'video',
+      mediaName: 'overflow-13.webm',
     }),
   ];
 

@@ -11,6 +11,7 @@ import {
   getVenueMeshBuffers,
   headForwardVector,
   MAX_GPU_TEXTURE_SLOTS,
+  MAX_SHADOW_DIST_M,
   measureHead,
   packProjectorsForGpu,
   resolveProjectorMediaSlots,
@@ -77,41 +78,45 @@ interface Viewport3DProps {
   importBanner?: Import3DBannerState | null;
 }
 
-const SHADOW_ATLAS_SIZE = 2048;
-const SHADOW_TILE = 256; // 8x8 tiles = 64 projectors
+const SHADOW_ATLAS_FALLBACK = 2048;
 const EMPTY_LAYER_BUFFERS: LayerMeshBuffer[] = [];
 
 const DEPTH_PACK_VERT = /* glsl */ `
-varying float vClipZ;
-varying float vClipW;
 varying vec3 vWorldPos;
 varying vec3 vWorldNorm;
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorldPos = wp.xyz;
   vWorldNorm = normalize(mat3(modelMatrix) * normal);
-  vec4 cp = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  vClipZ = cp.z;
-  vClipW = cp.w;
-  gl_Position = cp;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
 
 const DEPTH_PACK_FRAG = /* glsl */ `
 precision highp float;
-varying float vClipZ;
-varying float vClipW;
 varying vec3 vWorldPos;
 varying vec3 vWorldNorm;
 uniform int uClipCeilingLid;
 uniform float uCeilingClipY;
+uniform vec3 uProjPos;
+uniform float uMaxShadowDist;
+
+vec3 packDepth24(float v) {
+  float x = clamp(v, 0.0, 1.0 - 1.0 / 16777216.0);
+  float s = x * 256.0;
+  float r = floor(s);
+  s = fract(s) * 256.0;
+  float g = floor(s);
+  float b = floor(fract(s) * 256.0);
+  return vec3(r, g, b) / 255.0;
+}
+
 void main() {
   if (uClipCeilingLid == 1 && vWorldPos.y > uCeilingClipY && abs(vWorldNorm.y) > 0.75) {
     discard;
   }
-  float ndcZ = vClipZ / max(0.0001, vClipW);
-  float d = clamp(0.5 * (ndcZ + 1.0), 0.0, 1.0);
-  gl_FragColor = vec4(d, d, d, 1.0);
+  float normDist = clamp(length(vWorldPos - uProjPos) / max(1.0, uMaxShadowDist), 0.0, 1.0);
+  gl_FragColor = vec4(packDepth24(normDist), 1.0);
 }
 `;
 
@@ -197,7 +202,10 @@ function VenueMeshRenderer({
     };
   }, [layerGeometries]);
 
-  const { slots, headSlotMap } = useMemo(() => resolveProjectorMediaSlots(project), [project]);
+  const { slots, atlasSlots, staticAtlasGrid, headSlotMap } = useMemo(
+    () => resolveProjectorMediaSlots(project),
+    [project],
+  );
   const headMap = useMemo(
     () => new Map(project.projectors.map((p) => [p.id, p])),
     [project.projectors],
@@ -209,12 +217,33 @@ function VenueMeshRenderer({
 
   const boundedSlots = useMemo(() => slots.slice(0, MAX_GPU_TEXTURE_SLOTS), [slots]);
 
+  const buildSlotTexture = (
+    slot: (typeof slots)[number],
+    idx: number,
+  ): THREE.CanvasTexture | null => {
+    if (slot.mediaMode === 'custom-media' && slot.mediaUrl) {
+      return null;
+    }
+    if (slot.mediaMode === 'test-pattern') {
+      return createTechnicalPatternTexture(slot.label, slot.color);
+    }
+    if (slot.kind === 'group') {
+      const g = groupLookup.get(slot.ownerId);
+      if (g) return createCalibrationTexture(buildCalibrationSpec(g));
+    }
+    const head = headMap.get(slot.ownerId);
+    if (head) {
+      return createCalibrationTexture(buildHeadCalibrationSpec(head, idx));
+    }
+    return createTechnicalPatternTexture(slot.label, slot.color);
+  };
+
   // Serialize procedural slot descriptors so gizmo drags / slider tweaks NEVER regenerate or leak CanvasTextures
-  const proceduralSlotSignature = useMemo(() => {
-    return boundedSlots
+  const serializeSlots = (list: typeof slots) =>
+    list
       .map((slot, idx) => {
         if (slot.mediaMode === 'custom-media' && slot.mediaUrl) {
-          return `custom:${slot.slot}`;
+          return `custom:${slot.slot}:${slot.mediaUrl}`;
         }
         if (slot.mediaMode === 'test-pattern') {
           return `tp:${slot.slot}:${slot.label}:${slot.color}`;
@@ -230,37 +259,22 @@ function VenueMeshRenderer({
         return `tp:${slot.slot}:${slot.label}:${slot.color}`;
       })
       .join('\n');
-  }, [boundedSlots, groupLookup, headMap]);
 
-  const slotTexInputsRef = useRef({ boundedSlots, groupLookup, headMap });
-  slotTexInputsRef.current = { boundedSlots, groupLookup, headMap };
+  const proceduralSlotSignature = useMemo(() => serializeSlots(boundedSlots), [boundedSlots, groupLookup, headMap]);
+  const atlasSlotSignature = useMemo(() => serializeSlots(atlasSlots), [atlasSlots, groupLookup, headMap]);
+
+  const slotTexInputsRef = useRef({ boundedSlots, atlasSlots, staticAtlasGrid, groupLookup, headMap, buildSlotTexture });
+  slotTexInputsRef.current = { boundedSlots, atlasSlots, staticAtlasGrid, groupLookup, headMap, buildSlotTexture };
 
   const proceduralTextures = useMemo(() => {
     void proceduralSlotSignature;
     void gpuEpoch;
     const {
       boundedSlots: curSlots,
-      groupLookup: curGroups,
-      headMap: curHeads,
+      buildSlotTexture: makeTex,
     } = slotTexInputsRef.current;
 
-    return curSlots.map((slot, idx): THREE.CanvasTexture | null => {
-      if (slot.mediaMode === 'custom-media' && slot.mediaUrl) {
-        return null;
-      }
-      if (slot.mediaMode === 'test-pattern') {
-        return createTechnicalPatternTexture(slot.label, slot.color);
-      }
-      if (slot.kind === 'group') {
-        const g = curGroups.get(slot.ownerId);
-        if (g) return createCalibrationTexture(buildCalibrationSpec(g));
-      }
-      const head = curHeads.get(slot.ownerId);
-      if (head) {
-        return createCalibrationTexture(buildHeadCalibrationSpec(head, idx));
-      }
-      return createTechnicalPatternTexture(slot.label, slot.color);
-    });
+    return curSlots.map((slot, idx): THREE.CanvasTexture | null => makeTex(slot, idx));
   }, [proceduralSlotSignature, gpuEpoch]);
 
   useEffect(() => {
@@ -271,8 +285,30 @@ function VenueMeshRenderer({
     };
   }, [proceduralTextures]);
 
+  // 6x6 Static Artwork/Calibration Atlas packed into slot 11 (uGroupTex11) when >12 unique sources are active
+  const staticAtlasObj = useMemo(() => {
+    if (staticAtlasGrid <= 0 || typeof document === 'undefined') return null;
+    const tilePx = 128;
+    const sizePx = staticAtlasGrid * tilePx;
+    const canvas = document.createElement('canvas');
+    canvas.width = sizePx;
+    canvas.height = sizePx;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    return { canvas, tex, tilePx, sizePx };
+  }, [staticAtlasGrid, gpuEpoch]);
+
+  useEffect(() => {
+    return () => {
+      staticAtlasObj?.tex.dispose();
+    };
+  }, [staticAtlasObj]);
+
   // Unified 12-slot texture table preserving exact slot index positions across custom media & procedural textures
-  const groupTextures = useMemo(() => {
+  const directGroupTextures = useMemo(() => {
     void texTick;
     return boundedSlots.map((slot, idx): THREE.Texture | undefined => {
       if (slot.mediaMode === 'custom-media' && slot.mediaUrl) {
@@ -286,6 +322,80 @@ function VenueMeshRenderer({
       return proceduralTextures[idx] ?? undefined;
     });
   }, [boundedSlots, proceduralTextures, texTick]);
+
+  // Paint static atlas tiles inside useEffect (after commit, attaching load fallback if an image is still decoding)
+  useEffect(() => {
+    if (!staticAtlasObj || staticAtlasGrid <= 0) return;
+    const ctx = staticAtlasObj.canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#090d14';
+    ctx.fillRect(0, 0, staticAtlasObj.sizePx, staticAtlasObj.sizePx);
+
+    const { atlasSlots: curAtlas, buildSlotTexture: makeTex } = slotTexInputsRef.current;
+    const cleanups: Array<() => void> = [];
+
+    curAtlas.forEach((slot, idx) => {
+      const aIdx = slot.slot - MAX_GPU_TEXTURE_SLOTS;
+      if (aIdx < 0 || aIdx >= staticAtlasGrid * staticAtlasGrid) return;
+      const col = aIdx % staticAtlasGrid;
+      const row = Math.floor(aIdx / staticAtlasGrid);
+      const dx = col * staticAtlasObj.tilePx;
+      const dy = row * staticAtlasObj.tilePx;
+
+      if (slot.mediaMode === 'custom-media' && slot.mediaUrl) {
+        const loaded = getOrLoadMediaTexture(
+          slot.mediaUrl,
+          () => setTexTick((t) => t + 1),
+          undefined,
+          slot.mediaKind,
+        );
+        const img = loaded?.image as
+          | (HTMLImageElement & { videoWidth?: number })
+          | undefined;
+        const readyW = img?.naturalWidth ?? img?.videoWidth ?? img?.width ?? 0;
+        if (loaded?.image && img?.complete !== false && readyW > 0) {
+          ctx.drawImage(
+            loaded.image as CanvasImageSource,
+            dx,
+            dy,
+            staticAtlasObj.tilePx,
+            staticAtlasObj.tilePx,
+          );
+        } else if (img && typeof img.addEventListener === 'function') {
+          const onReady = () => setTexTick((t) => t + 1);
+          img.addEventListener('load', onReady, { once: true });
+          cleanups.push(() => img.removeEventListener('load', onReady));
+        }
+        return;
+      }
+
+      const tempTex = makeTex(slot, MAX_GPU_TEXTURE_SLOTS + idx);
+      if (tempTex?.image) {
+        ctx.drawImage(
+          tempTex.image as CanvasImageSource,
+          dx,
+          dy,
+          staticAtlasObj.tilePx,
+          staticAtlasObj.tilePx,
+        );
+        tempTex.dispose();
+      }
+    });
+    staticAtlasObj.tex.needsUpdate = true;
+
+    return () => {
+      for (const fn of cleanups) fn();
+    };
+  }, [staticAtlasObj, staticAtlasGrid, atlasSlotSignature, texTick]);
+
+  const groupTextures = useMemo(() => {
+    if (!staticAtlasObj || staticAtlasGrid <= 0) return directGroupTextures;
+    const out: Array<THREE.Texture | undefined> = Array.from(
+      { length: MAX_GPU_TEXTURE_SLOTS },
+      (_, i) => (i < MAX_GPU_TEXTURE_SLOTS - 1 ? directGroupTextures[i] : staticAtlasObj.tex),
+    );
+    return out;
+  }, [directGroupTextures, staticAtlasObj, staticAtlasGrid]);
 
   // Release cached media textures & object URLs when neither groups nor independent projectors reference them
   useEffect(() => {
@@ -309,25 +419,52 @@ function VenueMeshRenderer({
     };
   }, []);
 
-  // Pack active projectors into GPU DataTextures
+  // Pack active projectors into GPU DataTextures (reallocate cleanly on WebGL context restore & dispose on unmount)
   const packedRef = useRef<PackedProjectorGpuData | undefined>(undefined);
+  const packedEpochRef = useRef<number>(gpuEpoch);
   const packed = useMemo(() => {
     void headSlotMap;
+    if (packedEpochRef.current !== gpuEpoch && packedRef.current) {
+      packedRef.current.paramTexture.dispose();
+      packedRef.current.maskAtlasTexture.dispose();
+      packedRef.current = undefined;
+    }
+    packedEpochRef.current = gpuEpoch;
     const next = packProjectorsForGpu(project, packedRef.current);
     packedRef.current = next;
     return next;
   }, [project, headSlotMap, gpuEpoch]);
 
-  // 8x8 Depth Shadow Atlas RenderTarget (rendered cleanly on state change, not every idle frame!)
+  useEffect(() => {
+    return () => {
+      packedRef.current?.paramTexture.dispose();
+      packedRef.current?.maskAtlasTexture.dispose();
+      packedRef.current = undefined;
+    };
+  }, []);
+
+  // 8x8 24-bit Linear Depth Shadow Atlas (4096 -> 512px/tile on desktop GPU, 2048 -> 256px/tile on SwiftShader)
+  const shadowAtlasSize = useMemo(() => {
+    try {
+      const ctx = gl.getContext();
+      const dbg = ctx.getExtension('WEBGL_debug_renderer_info');
+      const rendererStr = dbg ? String(ctx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '') : '';
+      if (/swiftshader/i.test(rendererStr)) return SHADOW_ATLAS_FALLBACK;
+      return gl.capabilities.maxTextureSize >= 4096 ? 4096 : SHADOW_ATLAS_FALLBACK;
+    } catch {
+      return SHADOW_ATLAS_FALLBACK;
+    }
+  }, [gl]);
+
   const shadowAtlasRT = useMemo(() => {
-    return new THREE.WebGLRenderTarget(SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE, {
+    return new THREE.WebGLRenderTarget(shadowAtlasSize, shadowAtlasSize, {
       minFilter: THREE.NearestFilter,
       magFilter: THREE.NearestFilter,
       format: THREE.RGBAFormat,
-      type: THREE.HalfFloatType,
+      type: THREE.UnsignedByteType,
       depthBuffer: true,
     });
-  }, [gpuEpoch]);
+  }, [shadowAtlasSize, gpuEpoch]);
 
   useEffect(() => {
     return () => shadowAtlasRT.dispose();
@@ -344,19 +481,22 @@ function VenueMeshRenderer({
       uniforms: {
         uClipCeilingLid: { value: project.venue.ceilingLidHidden === false ? 0 : 1 },
         uCeilingClipY: { value: Math.min(3.65, project.venue.bounds.max.y - 0.6) },
+        uProjPos: { value: new THREE.Vector3() },
+        uMaxShadowDist: { value: MAX_SHADOW_DIST_M },
       },
     });
 
     const hasIsolated = project.venue.layers.some((l) => l.isolated);
     for (const layer of project.venue.layers) {
-      // Overhead steel trusses are rigging mounts (projectors hang on drop brackets beneath them);
-      // receiver walls, interior floors, KOL columns ('occluder'), and soffits cast physical shadows.
+      // Overhead steel trusses are rigging mounts; ALL visible receiver & occluder
+      // geometry (walls, floors, columns, props, partitions) cast real first-hit shadows!
       if (layer.role === 'excluded' || layer.role === 'truss' || !layer.visible) continue;
-      if (layer.id.includes('floor') || layer.id === 'layer-magic-splash1') continue;
       if (hasIsolated && !layer.isolated) continue;
       const geo = layerGeometries.get(layer.id);
       if (geo) {
-        shadowScene.add(new THREE.Mesh(geo, depthMat));
+        const caster = new THREE.Mesh(geo, depthMat);
+        caster.frustumCulled = false;
+        shadowScene.add(caster);
       }
     }
     // Also add explicit soffit boxes into shadow caster scene
@@ -366,7 +506,9 @@ function VenueMeshRenderer({
       const bg = new THREE.BoxGeometry(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
       bg.translate((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
       extraGeos.push(bg);
-      shadowScene.add(new THREE.Mesh(bg, depthMat));
+      const soffitMesh = new THREE.Mesh(bg, depthMat);
+      soffitMesh.frustumCulled = false;
+      shadowScene.add(soffitMesh);
     }
 
     const cam = new THREE.Camera();
@@ -374,44 +516,57 @@ function VenueMeshRenderer({
 
     const prevTarget = gl.getRenderTarget();
     const prevScissorTest = gl.getScissorTest();
+    const prevViewport = gl.getViewport(new THREE.Vector4());
+    const prevScissor = gl.getScissor(new THREE.Vector4());
     const prevClearColor = gl.getClearColor(new THREE.Color());
     const prevClearAlpha = gl.getClearAlpha();
 
+    // Drive tile viewport & scissor strictly through shadowAtlasRT (bypasses _pixelRatio scaling on Retina/HiDPI)
+    const tileSize = Math.floor(shadowAtlasSize / 8);
+    shadowAtlasRT.viewport.set(0, 0, shadowAtlasSize, shadowAtlasSize);
+    shadowAtlasRT.scissorTest = false;
     gl.setRenderTarget(shadowAtlasRT);
-    gl.setScissorTest(false);
     gl.setClearColor(new THREE.Color(1, 1, 1), 1);
     gl.clear(true, true, false);
-    gl.setScissorTest(true);
+    shadowAtlasRT.scissorTest = true;
 
     for (let i = 0; i < packed.shadowMatrices.length; i++) {
       const col = i % 8;
       const row = Math.floor(i / 8);
-      const vx = col * SHADOW_TILE;
-      const vy = row * SHADOW_TILE;
-      gl.setViewport(vx, vy, SHADOW_TILE, SHADOW_TILE);
-      gl.setScissor(vx, vy, SHADOW_TILE, SHADOW_TILE);
+      const vx = col * tileSize;
+      const vy = row * tileSize;
+      shadowAtlasRT.viewport.set(vx, vy, tileSize, tileSize);
+      shadowAtlasRT.scissor.set(vx, vy, tileSize, tileSize);
+      gl.setRenderTarget(shadowAtlasRT);
       gl.clear(true, true, false);
 
+      const pos = packed.shadowPositions[i];
+      if (pos) depthMat.uniforms.uProjPos.value.set(pos.x, pos.y, pos.z);
       cam.projectionMatrix.copy(packed.shadowMatrices[i]);
       cam.projectionMatrixInverse.copy(packed.shadowMatrices[i]).invert();
       gl.render(shadowScene, cam);
     }
 
-    gl.setScissorTest(prevScissorTest);
+    shadowAtlasRT.viewport.set(0, 0, shadowAtlasSize, shadowAtlasSize);
+    shadowAtlasRT.scissorTest = false;
     gl.setRenderTarget(prevTarget);
+    gl.setScissorTest(prevScissorTest);
+    gl.setViewport(prevViewport);
+    gl.setScissor(prevScissor);
     gl.setClearColor(prevClearColor, prevClearAlpha);
-    const size = gl.getSize(new THREE.Vector2());
-    gl.setViewport(0, 0, size.x, size.y);
 
     depthMat.dispose();
     for (const eg of extraGeos) eg.dispose();
   }, [
     gl,
     shadowAtlasRT,
+    shadowAtlasSize,
     packed,
     layerGeometries,
     project.venue.layers,
     project.venue.soffits,
+    project.venue.ceilingLidHidden,
+    project.venue.bounds.max.y,
     showTrusses,
   ]);
 
@@ -450,6 +605,9 @@ function VenueMeshRenderer({
           viewportBrightness,
           sourceColorHex: buf?.sourceMaterial?.baseColorHex,
           sourceTexture: buf?.sourceTexture,
+          staticAtlasGrid,
+          reflectanceOverride: layer.materialOverride?.reflectance,
+          screenGainOverride: layer.materialOverride?.screenGain,
         }),
       );
     }
@@ -467,6 +625,7 @@ function VenueMeshRenderer({
             viewportBrightness,
             sourceColorHex: buf.sourceMaterial?.baseColorHex,
             sourceTexture: buf.sourceTexture,
+            staticAtlasGrid,
           }),
         );
       }
@@ -482,13 +641,18 @@ function VenueMeshRenderer({
   }, [layerMaterials]);
 
   useEffect(() => {
+    const layerById = new Map(project.venue.layers.map((l) => [l.id, l]));
     for (const [layerId, mat] of layerMaterials.entries()) {
       const buf = rawBufferMap.get(layerId);
+      const layer = layerById.get(layerId);
       updateVenueReceiverUniforms(mat, packed, project, groupTextures, shadowAtlasRT.texture, {
         visualMode,
         viewportBrightness,
         sourceColorHex: buf?.sourceMaterial?.baseColorHex,
         sourceTexture: buf?.sourceTexture,
+        staticAtlasGrid,
+        reflectanceOverride: layer?.materialOverride?.reflectance,
+        screenGainOverride: layer?.materialOverride?.screenGain,
       });
       mat.wireframe = Boolean(project.wireframeOverlay);
     }
@@ -497,6 +661,7 @@ function VenueMeshRenderer({
     packed,
     project,
     groupTextures,
+    staticAtlasGrid,
     shadowAtlasRT,
     rawBufferMap,
     visualMode,
@@ -1219,7 +1384,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           Measured Distance:{' '}
           {project.displayUnit === 'mm'
             ? `${Math.round(measureDistM * 1000)} mm`
-            : `${measureDistM.toFixed(3)} m`}
+            : project.displayUnit === 'cm'
+              ? `${(measureDistM * 100).toFixed(1)} cm`
+              : `${measureDistM.toFixed(3)} m`}
         </div>
       )}
 
@@ -1238,7 +1405,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           className="pointer-events-auto absolute left-3 top-12 z-20 max-w-sm rounded-lg border border-amber-500/60 bg-amber-950/95 px-3 py-2 text-xs text-amber-100 shadow-xl backdrop-blur"
         >
           <div className="font-semibold text-amber-200">
-            GPU Media Capacity Exceeded ({mediaSlotState.uniqueSourcesRequired}/{mediaSlotState.maxSlots} unique slots)
+            GPU Media Capacity Exceeded ({mediaSlotState.uniqueSourcesRequired}/{mediaSlotState.maxSlots} unique slots
+            {mediaSlotState.staticAtlasGrid > 0
+              ? ` · max ${mediaSlotState.maxVideoSlots} live video + ${mediaSlotState.maxStaticAtlasSlots} static atlas`
+              : ''}
+            )
           </div>
           <p className="mt-0.5 text-[11px] leading-snug text-amber-100/90">
             Unmapped ({unmappedHeadNames.length}): {unmappedHeadNames.slice(0, 4).join(', ')}

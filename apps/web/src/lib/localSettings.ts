@@ -27,7 +27,7 @@ export interface VeldLuxSettings {
   version: 1;
   theme: ThemeMode;
   language: UiLanguage;
-  displayUnit: 'm' | 'mm';
+  displayUnit: 'm' | 'cm' | 'mm';
   workspaceDefault: 'design' | 'simulate';
   layoutDensity: LayoutDensity;
   renderQuality: RenderQuality;
@@ -151,7 +151,10 @@ export function loadLocalSettings(storage?: SettingsStorageLike | null): VeldLux
       version: 1,
       theme: parsed.theme === 'high-contrast' ? 'high-contrast' : 'dark',
       language: parsed.language === 'en' ? 'en' : 'id',
-      displayUnit: parsed.displayUnit === 'mm' ? 'mm' : 'm',
+      displayUnit:
+        parsed.displayUnit === 'mm' || parsed.displayUnit === 'cm' || parsed.displayUnit === 'm'
+          ? parsed.displayUnit
+          : 'm',
       workspaceDefault: parsed.workspaceDefault === 'simulate' ? 'simulate' : 'design',
       layoutDensity: parsed.layoutDensity === 'compact' ? 'compact' : 'comfortable',
       renderQuality: parsed.renderQuality === 'standard' ? 'standard' : 'high',
