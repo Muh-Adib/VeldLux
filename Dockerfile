@@ -51,6 +51,8 @@ RUN curl -fsSL https://ftp.gnu.org/gnu/libredwg/libredwg-0.13.3.tar.xz -o libred
 
 # Final unified Bun runtime on port 8080 (SPA + /mcp Streamable HTTP + /ws LiveSync + /api/cad/dwg-to-dxf)
 FROM oven/bun:1-slim AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && \
+    rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ARG INCLUDE_INTERNAL_SAMPLES=false
 
