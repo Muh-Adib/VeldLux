@@ -42,9 +42,9 @@ WORKDIR /src
 RUN curl -fsSL https://ftp.gnu.org/gnu/libredwg/libredwg-0.13.3.tar.xz -o libredwg.tar.xz && \
     tar -xf libredwg.tar.xz && \
     cd libredwg-0.13.3 && \
-    ./configure --disable-bindings --disable-python --disable-shared --enable-static --disable-werror && \
-    make -C src -j"$(nproc)" && \
-    make -C programs dwg2dxf -j"$(nproc)" && \
+    CFLAGS="-O0 -g0" ./configure --disable-write --disable-json --disable-bindings --disable-python --disable-shared --enable-static --disable-werror && \
+    make -C src -j1 && \
+    make -C programs dwg2dxf -j1 && \
     install -m 755 programs/dwg2dxf /usr/local/bin/dwg2dxf && \
     (strip /usr/local/bin/dwg2dxf || true) && \
     /usr/local/bin/dwg2dxf --version
