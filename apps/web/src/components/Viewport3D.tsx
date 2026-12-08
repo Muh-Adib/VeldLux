@@ -5,12 +5,16 @@ import * as THREE from 'three';
 import {
   buildCalibrationSpec,
   buildHeadCalibrationSpec,
+  computeProjectorBasis,
+  computeProjectorFrustumGeometry,
+  computeProjectorQuaternion,
   createVenueReceiverMaterial,
+  effectiveHeadLumens,
   ensureDefaultMagicSplashMesh,
   evaluateSurfacePhotometrics,
   extractPartitionSurfaceTriangles,
+  getProjectorSpec,
   getVenueMeshBuffers,
-  headForwardVector,
   MAX_GPU_TEXTURE_SLOTS,
   MAX_SHADOW_DIST_M,
   measureHead,
@@ -25,6 +29,7 @@ import {
   type PackedProjectorGpuData,
   type ProjectionTargetPartition,
   type ProjectorHead,
+  type ScaleFigure,
   type ScreenGroup,
   type StageFixture,
   type Vec3,
@@ -35,7 +40,7 @@ import {
   createCalibrationTexture,
   createTechnicalPatternTexture,
 } from '../lib/calibrationCanvas';
-import ProjectionGizmo from './ProjectionGizmo';
+import ProjectionGizmo, { type GizmoTransformMode } from './ProjectionGizmo';
 import {
   getOrLoadMediaTexture,
   releaseUnusedMediaTextures,
@@ -110,6 +115,13 @@ interface Viewport3DProps {
   previewPartitions?: ProjectionTargetPartition[];
   hoveredPartitionId?: string | null;
   onSimulateSelectedLayer?: (layerId: string) => void;
+  gizmoMode?: GizmoTransformMode;
+  onGizmoModeChange?: (mode: GizmoTransformMode) => void;
+  onCameraModeChange?: (mode: CameraMode) => void;
+  focusSelectedTick?: number;
+  onFocusSelected?: () => void;
+  onUpdateScaleFigure?: (figure: ScaleFigure) => void;
+  onAddScaleFigure?: (kind?: ScaleFigure['kind']) => void;
 }
 
 const SHADOW_ATLAS_FALLBACK = 2048;
@@ -524,7 +536,11 @@ function VenueMeshRenderer({
       side: THREE.DoubleSide,
       uniforms: {
         uClipCeilingLid: { value: project.venue.ceilingLidHidden === false ? 0 : 1 },
-        uCeilingClipY: { value: Math.min(3.65, project.venue.bounds.max.y - 0.6) },
+        uCeilingClipY: {
+          value:
+            project.venue.ceilingClipY ??
+            Math.max(2.4, project.venue.bounds.max.y - 0.45),
+        },
         uProjPos: { value: new THREE.Vector3() },
         uMaxShadowDist: { value: MAX_SHADOW_DIST_M },
       },
@@ -543,16 +559,30 @@ function VenueMeshRenderer({
         shadowScene.add(caster);
       }
     }
-    // Also add explicit soffit boxes into shadow caster scene
+    // Add explicit soffit AABB shadow boxes ONLY for synthetic fallback venues without real 3D mesh buffers;
+    // real .glb/.fbx/.obj venues already cast exact triangle shadows above without coarse AABB blocks!
     const extraGeos: THREE.BufferGeometry[] = [];
-    for (const s of project.venue.soffits) {
-      const b = s.bounds;
-      const bg = new THREE.BoxGeometry(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
-      bg.translate((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
-      extraGeos.push(bg);
-      const soffitMesh = new THREE.Mesh(bg, depthMat);
-      soffitMesh.frustumCulled = false;
-      shadowScene.add(soffitMesh);
+    if (rawBuffers.length <= 2) {
+      for (const s of project.venue.soffits) {
+        const b = s.bounds;
+        const bg = new THREE.BoxGeometry(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
+        bg.translate((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
+        extraGeos.push(bg);
+        const soffitMesh = new THREE.Mesh(bg, depthMat);
+        soffitMesh.frustumCulled = false;
+        shadowScene.add(soffitMesh);
+      }
+    }
+    // Cast real human shadows from user-placed ScaleFigures when standing inside projection beams
+    for (const fig of project.scaleFigures ?? []) {
+      if (fig.castsShadow === false) continue;
+      const h = Math.max(0.8, fig.heightM);
+      const fg = new THREE.CylinderGeometry(0.18, 0.16, h, 10);
+      fg.translate(fig.position.x, fig.position.y + h * 0.5, fig.position.z);
+      extraGeos.push(fg);
+      const figMesh = new THREE.Mesh(fg, depthMat);
+      figMesh.frustumCulled = false;
+      shadowScene.add(figMesh);
     }
 
     const cam = new THREE.Camera();
@@ -610,7 +640,10 @@ function VenueMeshRenderer({
     project.venue.layers,
     project.venue.soffits,
     project.venue.ceilingLidHidden,
+    project.venue.ceilingClipY,
     project.venue.bounds.max.y,
+    project.scaleFigures,
+    rawBuffers.length,
     showTrusses,
   ]);
 
@@ -753,10 +786,14 @@ function VenueMeshRenderer({
       : undefined;
 
   const visibleTargetPartitions = useMemo(() => {
-    const sourcePartitions =
-      previewPartitions && previewPartitions.length > 0
-        ? previewPartitions
-        : (project.targetPartitions ?? []);
+    const plannerPreviewActive = Boolean(previewPartitions && previewPartitions.length > 0);
+    const shouldRenderPartitionOverlays =
+      viewportTool === 'pick-target' || plannerPreviewActive || hoveredPartitionId !== null;
+    if (!shouldRenderPartitionOverlays) return [];
+
+    const sourcePartitions = plannerPreviewActive
+      ? previewPartitions!
+      : (project.targetPartitions ?? []);
     return sourcePartitions.filter((part) => {
       if (!activeLayerIds.has(part.layerId)) return false;
       return part.enabled || viewportTool === 'pick-target' || hoveredPartitionId === part.id;
@@ -938,7 +975,7 @@ function VenueMeshRenderer({
           </group>
         ))}
 
-      {/* Low Soffit / Bridge Obstacles */}
+      {/* Low Soffit / Bridge Obstacles (clean wireframe guide only when explicitly toggled ON) */}
       {showSoffits &&
         project.venue.soffits.map((s) => {
           const sx = s.bounds.max.x - s.bounds.min.x;
@@ -947,6 +984,7 @@ function VenueMeshRenderer({
           return (
             <mesh
               key={s.id}
+              raycast={() => null}
               position={[
                 (s.bounds.min.x + s.bounds.max.x) / 2,
                 (s.bounds.min.y + s.bounds.max.y) / 2,
@@ -954,7 +992,7 @@ function VenueMeshRenderer({
               ]}
             >
               <boxGeometry args={[sx, sy, sz]} />
-              <meshStandardMaterial color="#f59e0b" transparent opacity={0.22} roughness={0.6} />
+              <meshBasicMaterial color="#f59e0b" wireframe transparent opacity={0.35} depthWrite={false} />
             </mesh>
           );
         })}
@@ -963,9 +1001,8 @@ function VenueMeshRenderer({
 }
 
 /**
- * Renders only physical ProjectorHead bodies + optional frustum wire/beam cones
- * (ZERO floating projection quads — all projection light is evaluated per-fragment
- * directly on the Venue receiver triangles!).
+ * Renders true `'YXZ'`-oriented ProjectorHead chassis + ceiling mount pole + exact 4-corner
+ * optical frustum throw rays & 3D surface hit footprint (ZERO crooked `'XYZ'` Euler banking!).
  */
 function ProjectorBodyVisual({
   head,
@@ -984,79 +1021,156 @@ function ProjectorBodyVisual({
   venue: VeldLuxProject['venue'];
   ambientLux: number;
 }) {
-  const tel = useMemo(() => measureHead(head, venue, ambientLux), [head, venue, ambientLux]);
-  const isNadir = head.mountMode === 'nadir';
+  const frustum = useMemo(
+    () => computeProjectorFrustumGeometry(head, venue, ambientLux),
+    [head, venue, ambientLux],
+  );
+  const quatTuple = useMemo(() => computeProjectorQuaternion(head), [head]);
+  const quat = useMemo(
+    () => new THREE.Quaternion(quatTuple[0], quatTuple[1], quatTuple[2], quatTuple[3]),
+    [quatTuple],
+  );
   const color = group?.color ?? '#38bdf8';
-  const fwd = useMemo(() => headForwardVector(head), [head]);
 
-  const statusColor =
-    tel.clearance === 'blocked'
+  const statusColor = !head.power
+    ? '#64748b'
+    : frustum.clearance === 'blocked'
       ? '#ef4444'
-      : tel.clearance === 'out-of-spec'
+      : frustum.clearance === 'out-of-spec'
         ? '#f59e0b'
         : selected
-          ? '#ffffff'
+          ? '#22d3ee'
           : color;
+
+  const [sw, se, ne, nw] = frustum.rawCorners3D;
+  const ceilingY = Math.max(head.position.y + 0.18, Math.min(head.position.y + 0.72, venue.bounds.max.y));
+  const stemLen = head.position.y > venue.bounds.min.y + 1.5 ? Math.max(0.16, ceilingY - head.position.y) : 0;
 
   return (
     <group>
-      <mesh
+      {/* Vertical Ceiling Rigging Drop Pole & Truss Clamp (strictly vertical in world Y) */}
+      {stemLen > 0.05 && (
+        <group position={[head.position.x, head.position.y + stemLen * 0.5, head.position.z]}>
+          <mesh raycast={() => null}>
+            <cylinderGeometry args={[0.022, 0.022, stemLen, 8]} />
+            <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.35} />
+          </mesh>
+          <mesh raycast={() => null} position={[0, stemLen * 0.5, 0]}>
+            <cylinderGeometry args={[0.075, 0.075, 0.025, 10]} />
+            <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.4} />
+          </mesh>
+        </group>
+      )}
+
+      {/* Orthonormal YXZ Projector Chassis + Front Optical Lens Assembly */}
+      <group
         position={[head.position.x, head.position.y, head.position.z]}
-        rotation={
-          isNadir
-            ? [-Math.PI / 2, 0, (head.yawDeg * Math.PI) / 180]
-            : [(head.pitchDeg * Math.PI) / 180, (head.yawDeg * Math.PI) / 180, 0]
-        }
+        quaternion={quat}
         onClick={(e) => {
           e.stopPropagation();
           onSelect();
         }}
       >
-        <boxGeometry args={[0.42, 0.16, 0.46]} />
-        <meshStandardMaterial
-          color={selected ? '#22d3ee' : '#1e293b'}
-          emissive={statusColor}
-          emissiveIntensity={selected ? 0.65 : 0.22}
-          metalness={0.5}
-          roughness={0.4}
-        />
-      </mesh>
-
-      {/* Optical axis + shifted hit indicator line when selected or Beams enabled */}
-      {head.power && (selected || showBeam) && (
-        <Line
-          points={[
-            [head.position.x, head.position.y, head.position.z],
-            [tel.hitPoint.x, tel.hitPoint.y, tel.hitPoint.z],
-          ]}
-          color={statusColor}
-          lineWidth={selected ? 2.2 : 1}
-          transparent
-          opacity={selected ? 0.85 : 0.25}
-        />
-      )}
-
-      {/* Subtle volumetric throw cone when Beams enabled */}
-      {head.power && showBeam && (
-        <mesh
-          position={[
-            head.position.x + fwd.x * (tel.axialThrowM / 2),
-            head.position.y + fwd.y * (tel.axialThrowM / 2),
-            head.position.z + fwd.z * (tel.axialThrowM / 2),
-          ]}
-          rotation={
-            isNadir ? [0, 0, 0] : [Math.PI / 2, 0, -(head.yawDeg * Math.PI) / 180]
-          }
-        >
-          <cylinderGeometry args={[0.05, 0.32, Math.min(tel.axialThrowM, 10), 10, 1, true]} />
-          <meshBasicMaterial
-            color={statusColor}
-            transparent
-            opacity={0.07}
-            depthWrite={false}
-            side={THREE.DoubleSide}
+        <mesh>
+          <boxGeometry args={[0.38, 0.13, 0.34]} />
+          <meshStandardMaterial
+            color={selected ? '#0e7490' : '#1e293b'}
+            emissive={statusColor}
+            emissiveIntensity={selected ? 0.45 : 0.14}
+            metalness={0.55}
+            roughness={0.35}
           />
         </mesh>
+        {/* Front Lens Barrel (-Z optical axis) */}
+        <mesh position={[0, 0, -0.19]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.052, 0.06, 0.06, 14]} />
+          <meshStandardMaterial color="#0f172a" metalness={0.75} roughness={0.25} />
+        </mesh>
+        {/* Illuminated Optical Glass Element */}
+        <mesh position={[0, 0, -0.222]}>
+          <circleGeometry args={[0.044, 14]} />
+          <meshBasicMaterial color={head.power ? statusColor : '#334155'} side={THREE.DoubleSide} />
+        </mesh>
+        {/* Top Status Beacon */}
+        <mesh position={[0.14, 0.072, 0.1]}>
+          <sphereGeometry args={[0.018, 8, 8]} />
+          <meshBasicMaterial color={statusColor} />
+        </mesh>
+      </group>
+
+      {/* Real 4-Corner Optical Frustum Rays & 3D Surface Hit Footprint */}
+      {head.power && (selected || showBeam) && (
+        <>
+          {([sw, se, ne, nw] as const).map((corner, idx) => (
+            <Line
+              key={idx}
+              points={[
+                [head.position.x, head.position.y, head.position.z],
+                [corner.x, corner.y, corner.z],
+              ]}
+              color={statusColor}
+              lineWidth={selected ? 1.8 : 0.9}
+              transparent
+              opacity={selected ? 0.72 : 0.24}
+            />
+          ))}
+
+          {/* Surface Hit Footprint Quad (shows real physical width x height & keystone on wall/floor) */}
+          <Line
+            points={[
+              [sw.x, sw.y, sw.z],
+              [se.x, se.y, se.z],
+              [ne.x, ne.y, ne.z],
+              [nw.x, nw.y, nw.z],
+              [sw.x, sw.y, sw.z],
+            ]}
+            color={statusColor}
+            lineWidth={selected ? 2.4 : 1.1}
+            transparent
+            opacity={selected ? 0.92 : 0.34}
+          />
+
+          {/* Shifted Center Hit Ray & Optical Axis Reference when Selected */}
+          {selected && (
+            <>
+              <Line
+                points={[
+                  [head.position.x, head.position.y, head.position.z],
+                  [frustum.shiftedCenterEnd.x, frustum.shiftedCenterEnd.y, frustum.shiftedCenterEnd.z],
+                ]}
+                color="#facc15"
+                lineWidth={2}
+                dashed
+                dashSize={0.22}
+                gapSize={0.14}
+              />
+              <mesh
+                raycast={() => null}
+                position={[
+                  frustum.shiftedCenterEnd.x,
+                  frustum.shiftedCenterEnd.y,
+                  frustum.shiftedCenterEnd.z,
+                ]}
+              >
+                <sphereGeometry args={[0.09, 12, 12]} />
+                <meshBasicMaterial color="#facc15" />
+              </mesh>
+              {frustum.activeQuad3D && (
+                <Line
+                  points={[
+                    [frustum.activeQuad3D[0].x, frustum.activeQuad3D[0].y, frustum.activeQuad3D[0].z],
+                    [frustum.activeQuad3D[1].x, frustum.activeQuad3D[1].y, frustum.activeQuad3D[1].z],
+                    [frustum.activeQuad3D[2].x, frustum.activeQuad3D[2].y, frustum.activeQuad3D[2].z],
+                    [frustum.activeQuad3D[3].x, frustum.activeQuad3D[3].y, frustum.activeQuad3D[3].z],
+                    [frustum.activeQuad3D[0].x, frustum.activeQuad3D[0].y, frustum.activeQuad3D[0].z],
+                  ]}
+                  color="#22d3ee"
+                  lineWidth={2.6}
+                />
+              )}
+            </>
+          )}
+        </>
       )}
     </group>
   );
@@ -1147,7 +1261,7 @@ function StageFixtureVisual({
 }
 
 /**
- * 1.75 m Human Scale Reference Figure to immediately validate 1:1 meter scale!
+ * Legacy 1.75 m Human Scale Reference (OFF by default; only shown if explicitly enabled with 0 ScaleFigures).
  */
 function HumanScaleReference({ cx, cz, floorY }: { cx: number; cz: number; floorY: number }) {
   return (
@@ -1165,28 +1279,111 @@ function HumanScaleReference({ cx, cz, floorY }: { cx: number; cz: number; floor
 }
 
 /**
- * Camera controller supporting Free 3D, Top Orthographic (never hijacked!),
- * Section, and 1.65m Eye-Level Walkthrough with live WASD + Q/E keyboard movement!
+ * Selectable, Gizmo-draggable Architectural Human Scale Figure (`Adult 1.72m`, `Child 1.20m`, `Operator 1.75m`).
+ */
+function ScaleFigureVisual({
+  figure,
+  selected,
+  onSelect,
+}: {
+  figure: ScaleFigure;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const h = Math.max(0.8, figure.heightM);
+  const headR = h * 0.068;
+  const legH = h * 0.46;
+  const torsoH = h * 0.34;
+  const accent = selected ? '#22d3ee' : figure.kind === 'child' ? '#f472b6' : '#38bdf8';
+
+  return (
+    <group
+      position={[figure.position.x, figure.position.y, figure.position.z]}
+      rotation={[0, (figure.yawDeg * Math.PI) / 180, 0]}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect();
+      }}
+    >
+      {/* Ground Foot Base Ring */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]}>
+        <ringGeometry args={[0.2, 0.25, 20]} />
+        <meshBasicMaterial color={accent} side={THREE.DoubleSide} />
+      </mesh>
+      {/* Legs */}
+      <mesh position={[-0.08, legH * 0.5, 0]}>
+        <cylinderGeometry args={[0.055, 0.045, legH, 10]} />
+        <meshStandardMaterial color="#1e293b" emissive={accent} emissiveIntensity={selected ? 0.35 : 0.1} />
+      </mesh>
+      <mesh position={[0.08, legH * 0.5, 0]}>
+        <cylinderGeometry args={[0.055, 0.045, legH, 10]} />
+        <meshStandardMaterial color="#1e293b" emissive={accent} emissiveIntensity={selected ? 0.35 : 0.1} />
+      </mesh>
+      {/* Torso & Shoulders */}
+      <mesh position={[0, legH + torsoH * 0.5, 0]}>
+        <cylinderGeometry args={[0.17, 0.13, torsoH, 12]} />
+        <meshStandardMaterial color="#334155" emissive={accent} emissiveIntensity={selected ? 0.5 : 0.2} />
+      </mesh>
+      {/* Head */}
+      <mesh position={[0, h - headR, 0]}>
+        <sphereGeometry args={[headR, 14, 14]} />
+        <meshStandardMaterial color="#e2e8f0" emissive={accent} emissiveIntensity={selected ? 0.45 : 0.18} />
+      </mesh>
+      {/* Eye-Level Gaze Sightline (-Z local forward) */}
+      <Line
+        points={[
+          [0, h - headR * 1.1, -headR],
+          [0, h - headR * 1.1, -0.75],
+        ]}
+        color={accent}
+        lineWidth={selected ? 2.2 : 1.2}
+      />
+    </group>
+  );
+}
+
+/**
+ * Full Studio Camera Controller:
+ * - Free 3D Orbit + live `WASD` / `Q/E` / `Shift` flying
+ * - Dedicated 6-DOF Free-Fly `Drone` View (`WASD + Q/E + Shift` + mouse-drag pitch/yaw look)
+ * - Fast Orthographic Presets (`Top`, `Front`, `Back`, `Left`, `Right`, `Section`)
+ * - `1.65 m` Visitor Eye-Level Walkthrough (or placed `ScaleFigure` eye POV)
+ * - Selected Projector `Lens POV` (`lens-pov`) & `Focus Selected` (`focusSelectedTick`)
  */
 function CameraRig({
   mode,
   venueId,
   venueBounds,
+  project,
+  selectedId,
+  selectedLayer,
+  gizmoDragging,
   walkthroughProgress,
   fitCameraTick,
+  focusSelectedTick,
   onContextRestored,
 }: {
   mode: CameraMode;
   venueId: string;
   venueBounds: VeldLuxProject['venue']['bounds'];
+  project: VeldLuxProject;
+  selectedId: string | null;
+  selectedLayer: VeldLuxProject['venue']['layers'][number] | null;
+  gizmoDragging: boolean;
   walkthroughProgress: number;
   fitCameraTick: number;
+  focusSelectedTick: number;
   onContextRestored: () => void;
 }) {
   const { gl, camera } = useThree();
   const keysRef = useRef<Set<string>>(new Set());
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const controlsRef = useRef<any>(null);
+  const droneYawPitchRef = useRef<{ yaw: number; pitch: number; initialized: boolean }>({
+    yaw: 0.65,
+    pitch: -0.35,
+    initialized: false,
+  });
   const cx = (venueBounds.min.x + venueBounds.max.x) / 2;
   const cy = (venueBounds.min.y + venueBounds.max.y) / 2;
   const cz = (venueBounds.min.z + venueBounds.max.z) / 2;
@@ -1196,9 +1393,33 @@ function CameraRig({
   const radius = Math.max(4, Math.hypot(spanX, spanY, spanZ) * 0.5);
   const isWahana = venueBounds.min.z < -40;
 
-  // Auto-fit camera cleanly on venue switch or explicit Fit click without fighting user drag
+  const activeLensHead = useMemo(
+    () =>
+      project.projectors.find((p) => p.id === selectedId) ??
+      project.projectors[0] ??
+      null,
+    [project.projectors, selectedId],
+  );
+
+  // Auto-fit camera cleanly on venue switch or explicit Fit click
   useEffect(() => {
-    if (mode !== 'free-3d') return;
+    if (mode !== 'free-3d' && mode !== 'drone') return;
+    if (mode === 'drone') {
+      if (!droneYawPitchRef.current.initialized || fitCameraTick > 0) {
+        const dist = Math.max(8, radius * 0.95);
+        camera.position.set(cx + dist * 0.65, venueBounds.min.y + Math.max(4.2, spanY * 0.72), cz + dist * 0.75);
+        const lookDir = new THREE.Vector3(cx - camera.position.x, (venueBounds.min.y + 1.5) - camera.position.y, cz - camera.position.z).normalize();
+        droneYawPitchRef.current = {
+          yaw: Math.atan2(-lookDir.x, -lookDir.z),
+          pitch: Math.asin(Math.max(-0.95, Math.min(0.95, lookDir.y))),
+          initialized: true,
+        };
+        camera.quaternion.setFromEuler(
+          new THREE.Euler(droneYawPitchRef.current.pitch, droneYawPitchRef.current.yaw, 0, 'YXZ'),
+        );
+      }
+      return;
+    }
     if (isWahana && fitCameraTick === 0) {
       camera.position.set(68, 34, -36);
       controlsRef.current?.target.set(cx, 1.5, cz);
@@ -1210,6 +1431,133 @@ function CameraRig({
     controlsRef.current?.update?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [venueId, fitCameraTick, mode]);
+
+  // Focus Selected Object (`F` shortcut or Focus button)
+  useEffect(() => {
+    if (focusSelectedTick <= 0) return;
+    const selPj = project.projectors.find((p) => p.id === selectedId);
+    const selFx = project.fixtures.find((f) => f.id === selectedId);
+    const selFig = (project.scaleFigures ?? []).find((s) => s.id === selectedId);
+
+    let focusCenter = new THREE.Vector3(cx, Math.max(venueBounds.min.y + 1.4, cy * 0.6), cz);
+    let focusDist = Math.max(8, radius * 1.2);
+
+    if (selPj) {
+      const tel = measureHead(selPj, project.venue, project.ambientLux);
+      focusCenter.set(
+        (selPj.position.x + tel.hitPoint.x) * 0.5,
+        (selPj.position.y + tel.hitPoint.y) * 0.5,
+        (selPj.position.z + tel.hitPoint.z) * 0.5,
+      );
+      focusDist = Math.max(4.5, tel.axialThrowM * 1.65);
+    } else if (selFig) {
+      focusCenter.set(selFig.position.x, selFig.position.y + selFig.heightM * 0.55, selFig.position.z);
+      focusDist = 4.2;
+    } else if (selFx) {
+      focusCenter.set(selFx.position.x, selFx.position.y, selFx.position.z);
+      focusDist = 5.5;
+    } else if (selectedLayer) {
+      const lb = selectedLayer.bounds;
+      focusCenter.set(
+        (lb.min.x + lb.max.x) * 0.5,
+        (lb.min.y + lb.max.y) * 0.5,
+        (lb.min.z + lb.max.z) * 0.5,
+      );
+      focusDist = Math.max(5, Math.hypot(lb.max.x - lb.min.x, lb.max.y - lb.min.y, lb.max.z - lb.min.z) * 1.15);
+    }
+
+    const offsetDir = new THREE.Vector3()
+      .subVectors(camera.position, controlsRef.current?.target ?? focusCenter)
+      .normalize();
+    if (offsetDir.lengthSq() < 0.01) offsetDir.set(0.6, 0.5, 0.65).normalize();
+
+    camera.position.copy(focusCenter).addScaledVector(offsetDir, focusDist);
+    if (controlsRef.current) {
+      controlsRef.current.target.copy(focusCenter);
+      controlsRef.current.update?.();
+    } else if (mode === 'drone') {
+      const lookDir = new THREE.Vector3().subVectors(focusCenter, camera.position).normalize();
+      droneYawPitchRef.current = {
+        yaw: Math.atan2(-lookDir.x, -lookDir.z),
+        pitch: Math.asin(Math.max(-0.95, Math.min(0.95, lookDir.y))),
+        initialized: true,
+      };
+      camera.quaternion.setFromEuler(
+        new THREE.Euler(droneYawPitchRef.current.pitch, droneYawPitchRef.current.yaw, 0, 'YXZ'),
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusSelectedTick]);
+
+  // Drone free-look mouse drag + wheel dolly
+  useEffect(() => {
+    if (mode !== 'drone') return;
+    const canvas = gl.domElement;
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+
+    const onDown = (e: PointerEvent) => {
+      if (gizmoDragging) return;
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!dragging || gizmoDragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      droneYawPitchRef.current.yaw -= dx * 0.0032;
+      droneYawPitchRef.current.pitch = Math.max(
+        -Math.PI * 0.48,
+        Math.min(Math.PI * 0.48, droneYawPitchRef.current.pitch - dy * 0.0032),
+      );
+      camera.quaternion.setFromEuler(
+        new THREE.Euler(droneYawPitchRef.current.pitch, droneYawPitchRef.current.yaw, 0, 'YXZ'),
+      );
+    };
+    const onUp = () => {
+      dragging = false;
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      camera.position.addScaledVector(fwd, -e.deltaY * 0.012);
+    };
+
+    canvas.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      canvas.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('wheel', onWheel);
+    };
+  }, [mode, gl, camera, gizmoDragging]);
+
+  // Sync Lens POV camera directly with selected ProjectorHead
+  useEffect(() => {
+    if (mode !== 'lens-pov' || !activeLensHead) return;
+    const basis = computeProjectorBasis(activeLensHead);
+    const tel = measureHead(activeLensHead, project.venue, project.ambientLux);
+    const frustum = computeProjectorFrustumGeometry(activeLensHead, project.venue, project.ambientLux);
+    camera.position.set(
+      activeLensHead.position.x,
+      activeLensHead.position.y,
+      activeLensHead.position.z,
+    );
+    camera.up.set(basis.up.x, basis.up.y, basis.up.z);
+    if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
+      const pCam = camera as THREE.PerspectiveCamera;
+      pCam.fov = Math.max(22, Math.min(115, frustum.fovVertDeg * 1.15));
+      pCam.updateProjectionMatrix();
+    }
+    camera.lookAt(tel.hitPoint.x, tel.hitPoint.y, tel.hitPoint.z);
+  }, [mode, activeLensHead, project.venue, project.ambientLux, camera]);
 
   useEffect(() => {
     const canvas = gl.domElement;
@@ -1226,35 +1574,74 @@ function CameraRig({
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
+      if (e.metaKey || e.ctrlKey) return;
       keysRef.current.add(e.key.toLowerCase());
     };
     const up = (e: KeyboardEvent) => keysRef.current.delete(e.key.toLowerCase());
+    const clearAll = () => keysRef.current.clear();
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
+    window.addEventListener('blur', clearAll);
     return () => {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', clearAll);
     };
   }, []);
 
   useFrame((_, delta) => {
-    if (mode !== 'walkthrough' || keysRef.current.size === 0) return;
-    const speed = 6.5 * delta;
+    if (keysRef.current.size === 0) return;
+    if (mode !== 'free-3d' && mode !== 'drone' && mode !== 'walkthrough') return;
+
+    const k = keysRef.current;
+    const moveFwd = (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0);
+    const moveRight = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0);
+    const moveUp = (k.has('e') || k.has(' ') ? 1 : 0) - (k.has('q') || k.has('c') ? 1 : 0);
+    if (moveFwd === 0 && moveRight === 0 && moveUp === 0) return;
+
+    const boost = k.has('shift') ? 2.8 : k.has('alt') ? 0.35 : 1.0;
+    const baseSpeed = mode === 'walkthrough' ? 5.5 : Math.max(8, radius * 0.45);
+    const step = baseSpeed * boost * Math.min(0.05, delta);
+
     const fwd = new THREE.Vector3();
     camera.getWorldDirection(fwd);
-    fwd.y = 0;
-    fwd.normalize();
+    if (mode === 'walkthrough') {
+      fwd.y = 0;
+      if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1);
+      fwd.normalize();
+    } else {
+      fwd.normalize();
+    }
     const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
 
-    if (keysRef.current.has('w')) camera.position.addScaledVector(fwd, speed);
-    if (keysRef.current.has('s')) camera.position.addScaledVector(fwd, -speed);
-    if (keysRef.current.has('d')) camera.position.addScaledVector(right, speed);
-    if (keysRef.current.has('a')) camera.position.addScaledVector(right, -speed);
-    if (keysRef.current.has('e')) camera.position.y += speed * 0.6;
-    if (keysRef.current.has('q')) camera.position.y = Math.max(0.5, camera.position.y - speed * 0.6);
+    const disp = new THREE.Vector3();
+    disp.addScaledVector(fwd, moveFwd * step);
+    disp.addScaledVector(right, moveRight * step);
+    disp.y += moveUp * step * (mode === 'walkthrough' ? 0.55 : 0.85);
+
+    camera.position.add(disp);
+    if (mode === 'walkthrough') {
+      camera.position.y = Math.max(venueBounds.min.y + 0.45, camera.position.y);
+    }
+    if (controlsRef.current?.target) {
+      controlsRef.current.target.add(disp);
+      controlsRef.current.update?.();
+    }
   });
 
+  const selectedScaleFigure = useMemo(
+    () => (project.scaleFigures ?? []).find((s) => s.id === selectedId) ?? null,
+    [project.scaleFigures, selectedId],
+  );
+
   const walkPos = useMemo((): [number, number, number] => {
+    if (selectedScaleFigure) {
+      return [
+        selectedScaleFigure.position.x,
+        selectedScaleFigure.position.y + Math.max(1.0, selectedScaleFigure.heightM - 0.11),
+        selectedScaleFigure.position.z,
+      ];
+    }
     const t = Math.max(0, Math.min(1, walkthroughProgress));
     if (!isWahana) {
       return [
@@ -1269,27 +1656,49 @@ function CameraRig({
     }
     const k = (t - 0.65) / 0.35;
     return [44.5 - k * 23.5, 1.65, -101.45];
-  }, [walkthroughProgress, isWahana, venueBounds, cz]);
+  }, [selectedScaleFigure, walkthroughProgress, isWahana, venueBounds, cz]);
 
   const walkTarget = useMemo((): [number, number, number] => {
-    const t = Math.min(1, walkthroughProgress + 0.08);
-    if (!isWahana) {
-      return [venueBounds.max.x, venueBounds.min.y + 1.65, cz];
+    if (selectedScaleFigure) {
+      const rad = (selectedScaleFigure.yawDeg * Math.PI) / 180;
+      const eyeY = selectedScaleFigure.position.y + Math.max(1.0, selectedScaleFigure.heightM - 0.11);
+      return [
+        selectedScaleFigure.position.x - Math.sin(rad) * 1.2,
+        eyeY,
+        selectedScaleFigure.position.z - Math.cos(rad) * 1.2,
+      ];
     }
-    if (t < 0.65) {
-      const k = t / 0.65;
-      return [53.3 - k * 8.8, 1.65, -53.5 - k * 47.9];
-    }
-    const k = (t - 0.65) / 0.35;
-    return [44.5 - k * 23.5, 1.65, -101.45];
-  }, [walkthroughProgress, isWahana, venueBounds, cz]);
+    const dx = isWahana ? (walkthroughProgress < 0.65 ? -0.16 : -1.0) : 1.0;
+    const dz = isWahana ? (walkthroughProgress < 0.65 ? -0.98 : 0.0) : 0.0;
+    return [walkPos[0] + dx * 1.2, walkPos[1], walkPos[2] + dz * 1.2];
+  }, [selectedScaleFigure, walkthroughProgress, isWahana, walkPos]);
+
+  const orthoZoom = Math.max(4, Math.min(36, 480 / Math.max(spanX, spanZ)));
+  const elevZoom = Math.max(6, Math.min(42, 460 / Math.max(spanX, spanY * 2.2, spanZ)));
+  const orthoDist = Math.max(45, radius * 2.2);
 
   if (mode === 'top-ortho') {
-    const topoZoom = Math.max(4, Math.min(36, 480 / Math.max(spanX, spanZ)));
     return (
       <>
-        <OrthographicCamera makeDefault position={[cx, Math.max(45, radius * 2), cz]} zoom={isWahana ? 11 : topoZoom} near={0.1} far={400} />
-        <OrbitControls ref={controlsRef} makeDefault enableRotate={false} target={[cx, venueBounds.min.y, cz]} />
+        <OrthographicCamera makeDefault position={[cx, orthoDist, cz]} zoom={isWahana ? 11 : orthoZoom} near={0.1} far={500} />
+        <OrbitControls ref={controlsRef} makeDefault enabled={!gizmoDragging} enableRotate={false} target={[cx, venueBounds.min.y, cz]} />
+      </>
+    );
+  }
+
+  if (mode === 'front-ortho' || mode === 'back-ortho' || mode === 'left-ortho' || mode === 'right-ortho') {
+    const pos: [number, number, number] =
+      mode === 'front-ortho'
+        ? [cx, cy, cz + orthoDist]
+        : mode === 'back-ortho'
+          ? [cx, cy, cz - orthoDist]
+          : mode === 'right-ortho'
+            ? [cx + orthoDist, cy, cz]
+            : [cx - orthoDist, cy, cz];
+    return (
+      <>
+        <OrthographicCamera makeDefault position={pos} zoom={elevZoom} near={0.1} far={500} />
+        <OrbitControls ref={controlsRef} makeDefault enabled={!gizmoDragging} enableRotate={false} target={[cx, cy, cz]} />
       </>
     );
   }
@@ -1297,17 +1706,45 @@ function CameraRig({
   if (mode === 'section') {
     return (
       <>
-        <OrthographicCamera makeDefault position={[cx + Math.max(35, radius * 1.8), cy, cz]} zoom={14} near={0.1} far={400} />
-        <OrbitControls ref={controlsRef} makeDefault target={[cx, cy, cz]} />
+        <OrthographicCamera makeDefault position={[cx + Math.max(35, radius * 1.8), cy, cz]} zoom={14} near={0.1} far={500} />
+        <OrbitControls ref={controlsRef} makeDefault enabled={!gizmoDragging} target={[cx, cy, cz]} />
       </>
+    );
+  }
+
+  if (mode === 'drone') {
+    return (
+      <PerspectiveCamera
+        makeDefault
+        position={[cx + radius * 0.7, venueBounds.min.y + Math.max(4.2, spanY * 0.72), cz + radius * 0.8]}
+        fov={60}
+        near={0.1}
+        far={600}
+      />
+    );
+  }
+
+  if (mode === 'lens-pov') {
+    return (
+      <PerspectiveCamera
+        makeDefault
+        position={
+          activeLensHead
+            ? [activeLensHead.position.x, activeLensHead.position.y, activeLensHead.position.z]
+            : [cx, cy + 2, cz + 4]
+        }
+        fov={58}
+        near={0.08}
+        far={300}
+      />
     );
   }
 
   if (mode === 'walkthrough') {
     return (
       <>
-        <PerspectiveCamera makeDefault position={walkPos} fov={62} near={0.1} far={250} />
-        <OrbitControls ref={controlsRef} makeDefault target={walkTarget} enablePan={false} />
+        <PerspectiveCamera makeDefault position={walkPos} fov={65} near={0.1} far={250} />
+        <OrbitControls ref={controlsRef} makeDefault enabled={!gizmoDragging} target={walkTarget} enablePan={false} />
       </>
     );
   }
@@ -1321,7 +1758,12 @@ function CameraRig({
         near={0.1}
         far={600}
       />
-      <OrbitControls ref={controlsRef} makeDefault target={[cx, Math.max(venueBounds.min.y + 1.2, cy * 0.6), cz]} />
+      <OrbitControls
+        ref={controlsRef}
+        makeDefault
+        enabled={!gizmoDragging}
+        target={[cx, Math.max(venueBounds.min.y + 1.2, cy * 0.6), cz]}
+      />
     </>
   );
 }
@@ -1365,9 +1807,29 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   previewPartitions,
   hoveredPartitionId = null,
   onSimulateSelectedLayer,
+  gizmoMode = 'translate',
+  onGizmoModeChange,
+  onCameraModeChange,
+  focusSelectedTick = 0,
+  onFocusSelected,
+  onUpdateScaleFigure,
+  onAddScaleFigure,
 }) => {
   const [contextEpoch, setContextEpoch] = useState(0);
   const [dragOver, setDragOver] = useState(false);
+  const [transientProjector, setTransientProjector] = useState<ProjectorHead | null>(null);
+  const [gizmoDragging, setGizmoDragging] = useState(false);
+
+  const effectiveProject = useMemo(() => {
+    if (!transientProjector) return project;
+    return {
+      ...project,
+      projectors: project.projectors.map((p) =>
+        p.id === transientProjector.id ? transientProjector : p,
+      ),
+    };
+  }, [project, transientProjector]);
+
   const activeTool: ViewportInteractionTool =
     explicitTool ?? (measureMode ? 'measure' : 'select');
   const selectedLayer = useMemo(
@@ -1378,24 +1840,49 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     [project.venue.layers, selectedLayerId],
   );
 
+  const selectedProjectorHud = useMemo(() => {
+    const pj = effectiveProject.projectors.find((p) => p.id === selectedId);
+    if (!pj) return null;
+    const spec = getProjectorSpec(pj.specId);
+    const frustum = computeProjectorFrustumGeometry(
+      pj,
+      effectiveProject.venue,
+      effectiveProject.ambientLux,
+    );
+    const effLm = Math.round(effectiveHeadLumens(pj));
+    return { pj, spec, frustum, effLm };
+  }, [effectiveProject, selectedId]);
+
+  const hasTransformableSelection = useMemo(() => {
+    if (!selectedId || project.workspaceMode === 'simulate') return false;
+    return (
+      project.projectors.some((p) => p.id === selectedId) ||
+      project.fixtures.some((f) => f.id === selectedId) ||
+      (project.scaleFigures ?? []).some((s) => s.id === selectedId)
+    );
+  }, [project, selectedId]);
+
   const groupMap = useMemo(
-    () => new Map(project.groups.map((g) => [g.id, g])),
-    [project.groups],
+    () => new Map(effectiveProject.groups.map((g) => [g.id, g])),
+    [effectiveProject.groups],
   );
-  const mediaSlotState = useMemo(() => resolveProjectorMediaSlots(project), [project]);
+  const mediaSlotState = useMemo(() => resolveProjectorMediaSlots(effectiveProject), [effectiveProject]);
   const unmappedHeadNames = useMemo(() => {
     if (!mediaSlotState.capacityExceeded) return [];
-    const byId = new Map(project.projectors.map((p) => [p.id, p.name]));
+    const byId = new Map(effectiveProject.projectors.map((p) => [p.id, p.name]));
     return mediaSlotState.unmappedProjectorIds.map((id) => byId.get(id) ?? id);
-  }, [mediaSlotState, project.projectors]);
+  }, [mediaSlotState, effectiveProject.projectors]);
 
   const probeReport = useMemo(() => {
-    if (!project.showHeatmapValues) return null;
-    const m = project.heatmapMode === 'off' || !project.heatmapMode ? 'lux' : project.heatmapMode;
-    return evaluateSurfacePhotometrics(project, m, 6.0);
-  }, [project]);
+    if (!effectiveProject.showHeatmapValues) return null;
+    const m =
+      effectiveProject.heatmapMode === 'off' || !effectiveProject.heatmapMode
+        ? 'lux'
+        : effectiveProject.heatmapMode;
+    return evaluateSurfacePhotometrics(effectiveProject, m, 6.0);
+  }, [effectiveProject]);
 
-  const b = project.venue.bounds;
+  const b = effectiveProject.venue.bounds;
   const cx = (b.min.x + b.max.x) / 2;
   const cz = (b.min.z + b.max.z) / 2;
 
@@ -1410,7 +1897,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
   const lightScale =
     visualMode === 'simulation'
-      ? Math.max(0.2, (0.35 + project.layoutBrightness * 0.45) * viewportBrightness)
+      ? Math.max(0.2, (0.35 + effectiveProject.layoutBrightness * 0.45) * viewportBrightness)
       : Math.max(0.5, viewportBrightness * 1.15);
 
   return (
@@ -1434,6 +1921,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       }}
     >
       <Canvas
+        className="h-full w-full [&_canvas]:!h-full [&_canvas]:!w-full"
         dpr={renderQuality === 'standard' ? [1, 1.25] : [1, 2]}
         gl={{
           antialias: true,
@@ -1442,7 +1930,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           toneMappingExposure: visualMode === 'simulation' ? 0.95 : 1.08,
         }}
         onPointerMissed={() => {
-          if (activeTool === 'select') {
+          if (activeTool === 'select' && !gizmoDragging) {
             onSelect(null);
             onSelectLayer?.(null);
           }
@@ -1454,16 +1942,21 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         <directionalLight position={[cx - 26, 22, cz - 28]} intensity={0.45 * lightScale} />
 
         <CameraRig
-          mode={project.cameraMode}
-          venueId={project.venue.id}
+          mode={effectiveProject.cameraMode}
+          venueId={effectiveProject.venue.id}
           venueBounds={b}
+          project={effectiveProject}
+          selectedId={selectedId}
+          selectedLayer={selectedLayer}
+          gizmoDragging={gizmoDragging}
           walkthroughProgress={walkthroughProgress}
           fitCameraTick={fitCameraTick}
+          focusSelectedTick={focusSelectedTick}
           onContextRestored={() => setContextEpoch((n) => n + 1)}
         />
 
         <Grid
-          position={[cx, b.min.y - 0.01, cz]}
+          position={[cx, b.min.y - 0.08, cz]}
           args={[140, 140]}
           cellSize={2}
           sectionSize={10}
@@ -1473,7 +1966,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         />
 
         <VenueMeshRenderer
-          project={project}
+          project={effectiveProject}
           showTrusses={showTrusses}
           showSoffits={showSoffits}
           viewportTool={activeTool}
@@ -1498,13 +1991,27 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </mesh>
         )}
 
-        {project.humanReferenceVisible !== false && (
-          <HumanScaleReference
-            cx={b.min.z < -40 ? 48.8 : cx}
-            cz={b.min.z < -40 ? -70.0 : cz}
-            floorY={b.min.y + 0.05}
+        {/* User-placed & draggable Human Scale Figures (no default center anomaly!) */}
+        {(effectiveProject.scaleFigures ?? []).map((fig) => (
+          <ScaleFigureVisual
+            key={fig.id}
+            figure={fig}
+            selected={selectedId === fig.id}
+            onSelect={() => {
+              onSelectLayer?.(null);
+              onSelect(fig.id);
+            }}
           />
-        )}
+        ))}
+
+        {effectiveProject.humanReferenceVisible === true &&
+          (effectiveProject.scaleFigures?.length ?? 0) === 0 && (
+            <HumanScaleReference
+              cx={b.min.z < -40 ? 48.8 : cx}
+              cz={b.min.z < -40 ? -70.0 : cz}
+              floorY={b.min.y + 0.05}
+            />
+          )}
 
         {/* 3D Interactive Measure Ruler */}
         {measurePts.p1 && (
@@ -1530,7 +2037,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </>
         )}
 
-        {project.projectors.map((head) => (
+        {effectiveProject.projectors.map((head) => (
           <ProjectorBodyVisual
             key={head.id}
             head={head}
@@ -1538,64 +2045,54 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             selected={selectedId === head.id}
             showBeam={showBeams}
             onSelect={() => onSelect(head.id)}
-            venue={project.venue}
-            ambientLux={project.ambientLux}
+            venue={effectiveProject.venue}
+            ambientLux={effectiveProject.ambientLux}
           />
         ))}
 
-        {/* Live Ghost Projector Placement Simulation Previews (before clicking Apply) */}
+        {/* Live Ghost Projector Placement Simulation Previews (true YXZ quaternion + 4-corner frustum) */}
         {previewHeads.map((ghost) => {
-          const tel = measureHead(ghost, project.venue, project.ambientLux);
-          const fwd = headForwardVector(ghost);
-          const isNadir = ghost.mountMode === 'nadir';
+          const gf = computeProjectorFrustumGeometry(ghost, effectiveProject.venue, effectiveProject.ambientLux);
+          const gq = computeProjectorQuaternion(ghost);
+          const [sw, se, ne, nw] = gf.rawCorners3D;
           return (
             <group key={`ghost-${ghost.id}`}>
               <mesh
                 raycast={() => null}
                 position={[ghost.position.x, ghost.position.y, ghost.position.z]}
-                rotation={
-                  isNadir
-                    ? [-Math.PI / 2, 0, (ghost.yawDeg * Math.PI) / 180]
-                    : [(ghost.pitchDeg * Math.PI) / 180, (ghost.yawDeg * Math.PI) / 180, 0]
-                }
+                quaternion={new THREE.Quaternion(gq[0], gq[1], gq[2], gq[3])}
               >
-                <boxGeometry args={[0.42, 0.16, 0.46]} />
+                <boxGeometry args={[0.38, 0.13, 0.34]} />
                 <meshBasicMaterial color="#22d3ee" transparent opacity={0.55} depthWrite={false} />
               </mesh>
+              {([sw, se, ne, nw] as const).map((pt, i) => (
+                <Line
+                  key={i}
+                  points={[
+                    [ghost.position.x, ghost.position.y, ghost.position.z],
+                    [pt.x, pt.y, pt.z],
+                  ]}
+                  color="#34d399"
+                  lineWidth={1.3}
+                  dashed
+                  dashSize={0.25}
+                  gapSize={0.14}
+                />
+              ))}
               <Line
                 points={[
-                  [ghost.position.x, ghost.position.y, ghost.position.z],
-                  [tel.hitPoint.x, tel.hitPoint.y, tel.hitPoint.z],
+                  [sw.x, sw.y, sw.z],
+                  [se.x, se.y, se.z],
+                  [ne.x, ne.y, ne.z],
+                  [nw.x, nw.y, nw.z],
+                  [sw.x, sw.y, sw.z],
                 ]}
-                color="#34d399"
+                color="#22d3ee"
                 lineWidth={1.8}
-                dashed
-                dashSize={0.25}
-                gapSize={0.14}
               />
-              <mesh
-                raycast={() => null}
-                position={[
-                  ghost.position.x + fwd.x * (tel.axialThrowM / 2),
-                  ghost.position.y + fwd.y * (tel.axialThrowM / 2),
-                  ghost.position.z + fwd.z * (tel.axialThrowM / 2),
-                ]}
-                rotation={
-                  isNadir ? [0, 0, 0] : [Math.PI / 2, 0, -(ghost.yawDeg * Math.PI) / 180]
-                }
-              >
-                <cylinderGeometry args={[0.06, 0.36, Math.min(tel.axialThrowM, 10), 10, 1, true]} />
-                <meshBasicMaterial
-                  color="#22d3ee"
-                  transparent
-                  opacity={0.12}
-                  depthWrite={false}
-                  side={THREE.DoubleSide}
-                />
-              </mesh>
-              <mesh raycast={() => null} position={[tel.hitPoint.x, tel.hitPoint.y, tel.hitPoint.z]}>
-                <sphereGeometry args={[0.14, 10, 10]} />
-                <meshBasicMaterial color="#10b981" transparent opacity={0.7} />
+              <mesh raycast={() => null} position={[gf.shiftedCenterEnd.x, gf.shiftedCenterEnd.y, gf.shiftedCenterEnd.z]}>
+                <sphereGeometry args={[0.11, 10, 10]} />
+                <meshBasicMaterial color="#10b981" transparent opacity={0.8} />
               </mesh>
             </group>
           );
@@ -1604,13 +2101,19 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         <ProjectionGizmo
           project={project}
           selectedId={
-            project.cameraMode === 'walkthrough' || project.workspaceMode === 'simulate'
+            project.cameraMode === 'walkthrough' ||
+            project.cameraMode === 'lens-pov' ||
+            project.workspaceMode === 'simulate'
               ? null
               : selectedId
           }
+          gizmoMode={gizmoMode}
           gridSnapM={gridSnapM}
+          onPreviewProjector={setTransientProjector}
           onUpdateProjector={onUpdateProjector}
           onUpdateFixture={onUpdateFixture}
+          onUpdateScaleFigure={onUpdateScaleFigure}
+          onDraggingChange={setGizmoDragging}
         />
 
         {/* F-09 3D Stage Datum Crosshair Gizmo */}
@@ -1703,11 +2206,80 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         </div>
       )}
 
-      {/* Bottom-Center Interactive 3D Editor & Placement Toolbar (zero overlap with top visual controls) */}
+      {/* Selected Projector Real-Time Optical & Physical Dimension HUD */}
+      {selectedProjectorHud && (
+        <div
+          data-testid="selected-projector-hud"
+          className="pointer-events-none absolute bottom-14 left-3 z-20 max-w-xl rounded-lg border border-cyan-500/40 bg-[#090d14]/92 px-3 py-1.5 font-mono text-[10px] text-slate-200 shadow-2xl backdrop-blur"
+        >
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+            <span className="font-sans text-[11px] font-semibold text-cyan-200">
+              {selectedProjectorHud.pj.name}
+            </span>
+            <span className="text-slate-400">
+              {selectedProjectorHud.spec.brand} {selectedProjectorHud.spec.model}
+            </span>
+            <span className="text-cyan-300">
+              TR {selectedProjectorHud.pj.throwRatio.toFixed(2)}:1 ({selectedProjectorHud.frustum.fovHorizDeg}°×{selectedProjectorHud.frustum.fovVertDeg}°)
+            </span>
+            <span className="text-white">
+              Throw <strong>{selectedProjectorHud.frustum.axialThrowM.toFixed(2)}m</strong>
+            </span>
+            <span className="text-emerald-300">
+              Size <strong>{selectedProjectorHud.frustum.nominalWidthM.toFixed(2)}×{selectedProjectorHud.frustum.nominalHeightM.toFixed(2)}m</strong> ({selectedProjectorHud.frustum.diagInches}&quot;)
+            </span>
+            <span className="text-slate-300">
+              Pitch {selectedProjectorHud.frustum.pitchDeg}° · Yaw {selectedProjectorHud.frustum.yawDeg}° · VShift {selectedProjectorHud.frustum.effectiveVShiftPct}%
+            </span>
+            <span className="text-amber-300">
+              {selectedProjectorHud.effLm} lm → <strong>{selectedProjectorHud.frustum.centerLux} lx</strong> · {selectedProjectorHud.frustum.pixelDensityMmPerPx} mm/px
+            </span>
+            <span
+              className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                selectedProjectorHud.frustum.clearance === 'ok'
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'bg-rose-500/25 text-rose-200'
+              }`}
+            >
+              {selectedProjectorHud.frustum.clearance === 'ok'
+                ? 'SPEC OK'
+                : selectedProjectorHud.frustum.clearance.toUpperCase()}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Bottom-Center Interactive 3D Editor, Gizmo Mode & Placement Toolbar */}
       <div
         data-testid="viewport-tool-bar"
         className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 flex-wrap items-center gap-1 rounded-lg border border-slate-700/90 bg-[#0d121b]/95 px-1.5 py-1 text-[11px] shadow-xl backdrop-blur"
       >
+        {hasTransformableSelection && onGizmoModeChange && (
+          <div
+            data-testid="gizmo-mode-switcher"
+            className="mr-1 flex items-center gap-0.5 border-r border-slate-700 pr-1.5"
+          >
+            {([
+              ['translate', 'gizmo-mode-translate', 'Move (G)'],
+              ['rotate', 'gizmo-mode-rotate', 'Rotate (R)'],
+              ['aim', 'gizmo-mode-aim', 'Aim (T)'],
+            ] as const).map(([gm, tid, lbl]) => (
+              <button
+                key={gm}
+                type="button"
+                data-testid={tid}
+                onClick={() => onGizmoModeChange(gm)}
+                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                  gizmoMode === gm
+                    ? 'bg-amber-500/30 text-amber-200 ring-1 ring-amber-400/60'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        )}
         {([
           ['select', 'tool-select-btn', 'Select / Edit 3D'],
           ['pick-target', 'tool-pick-target-btn', 'Pick Wall / Floor'],
@@ -1728,6 +2300,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             {label}
           </button>
         ))}
+        {onAddScaleFigure && project.workspaceMode !== 'simulate' && (
+          <button
+            type="button"
+            data-testid="viewport-add-person-btn"
+            onClick={() => onAddScaleFigure('adult')}
+            title="Place a draggable 1.72m human scale figure onto the venue floor"
+            className="rounded border border-slate-700 bg-slate-800/80 px-2 py-1 text-[10px] font-medium text-cyan-200 hover:border-cyan-500/50 hover:bg-slate-800"
+          >
+            + Person
+          </button>
+        )}
         {(activeTool === 'place-1click' || activeTool === 'place-2click') && (
           <select
             aria-label="Projector model for 3D click placement"
@@ -1881,7 +2464,52 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         >
           Fit
         </button>
+        {onFocusSelected && (
+          <button
+            type="button"
+            data-testid="viewport-focus-btn"
+            onClick={() => onFocusSelected()}
+            title="Focus selected projector, layer, or person (F)"
+            className="rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-medium text-cyan-200 hover:border-cyan-500/50"
+          >
+            Focus (F)
+          </button>
+        )}
       </div>
+
+      {/* Fast Camera View Preset Strip (Drone, Top, Front, Side, Walk, Lens POV) */}
+      {onCameraModeChange && (
+        <div
+          data-testid="viewport-camera-presets"
+          className="pointer-events-auto absolute right-3 top-11 z-10 flex flex-wrap items-center gap-0.5 rounded-md border border-slate-800 bg-[#090d14]/90 p-0.5 text-[10px] shadow backdrop-blur"
+        >
+          {([
+            ['free-3d', 'Orbit [1]'],
+            ['drone', 'Fly [V]'],
+            ['top-ortho', 'Plan [2]'],
+            ['front-ortho', 'Front [3]'],
+            ['right-ortho', 'Right [4]'],
+            ['left-ortho', 'Left [5]'],
+            ['back-ortho', 'Back [6]'],
+            ['walkthrough', 'Eye [8]'],
+            ['lens-pov', 'Lens [P]'],
+          ] as const).map(([camMode, lbl]) => (
+            <button
+              key={camMode}
+              type="button"
+              data-testid={`cam-preset-${camMode}`}
+              onClick={() => onCameraModeChange(camMode)}
+              className={`rounded px-1.5 py-0.5 font-medium transition ${
+                project.cameraMode === camMode
+                  ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/50'
+                  : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+              }`}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Drag & Drop 3D Overlay */}
       {dragOver && (
@@ -1903,7 +2531,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         <div
           data-testid="import-3d-banner"
           role="status"
-          className={`pointer-events-auto absolute right-3 top-12 z-20 max-w-sm rounded-lg border px-3 py-2 text-xs shadow-xl backdrop-blur ${
+          className={`pointer-events-auto absolute right-3 top-20 z-20 max-w-sm rounded-lg border px-3 py-2 text-xs shadow-xl backdrop-blur ${
             importBanner.status === 'error'
               ? 'border-rose-500/50 bg-rose-950/90 text-rose-100'
               : importBanner.status === 'warning'

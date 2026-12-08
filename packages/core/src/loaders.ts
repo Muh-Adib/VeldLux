@@ -53,6 +53,17 @@ function synthesizeInteriorFloorIfOpenBottom(
 ): { buffer: LayerMeshBuffer | null; zones: WalkableFloorZone[] } {
   if (wallBuffers.length === 0) return { buffer: null, zones: [] };
 
+  // If a dedicated floor layer already exists (e.g. L-shaped GLB/OBJ where floor < 22% of outer AABB),
+  // never synthesize a duplicate coplanar floor mesh that would z-fight with the real floor!
+  const hasExplicitFloorLayer = wallBuffers.some(
+    (wb) =>
+      wb.positions.length >= 18 &&
+      /(?:^|[-_\s])(floor|lantai|slab)(?:$|[-_\s])/i.test(`${wb.layerId} ${wb.name}`),
+  );
+  if (hasExplicitFloorLayer) {
+    return { buffer: null, zones: [] };
+  }
+
   // Check if wallBuffers already contain a broad upward-facing floor near min.y
   let floorAreaEstimate = 0;
   const floorYTarget = Math.max(0, interiorBounds.min.y);
@@ -61,7 +72,7 @@ function synthesizeInteriorFloorIfOpenBottom(
     const n = wb.normals;
     for (let i = 0; i < p.length; i += 9) {
       const avgY = (p[i + 1] + p[i + 4] + p[i + 7]) / 3;
-      if (Math.abs(n[i + 1]) > 0.85 && Math.abs(avgY - floorYTarget) < 0.35) {
+      if (Math.abs(n[i + 1]) > 0.85 && avgY >= interiorBounds.min.y - 0.25 && avgY <= floorYTarget + 0.85) {
         const ax = p[i + 3] - p[i];
         const az = p[i + 5] - p[i + 2];
         const bx = p[i + 6] - p[i];
@@ -74,7 +85,7 @@ function synthesizeInteriorFloorIfOpenBottom(
   const bboxArea =
     (interiorBounds.max.x - interiorBounds.min.x) *
     (interiorBounds.max.z - interiorBounds.min.z);
-  if (floorAreaEstimate > bboxArea * 0.22) {
+  if (floorAreaEstimate > Math.min(bboxArea * 0.22, 36)) {
     return { buffer: null, zones: [] };
   }
 

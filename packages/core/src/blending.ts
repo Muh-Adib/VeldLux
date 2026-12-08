@@ -1,3 +1,4 @@
+import { effectiveHeadVShiftPct } from './catalog';
 import { ensureDefaultMagicSplashMesh, resolveVenueFloorZones } from './geometry';
 import { floorFootprintXZ, measureHead, projectorRasterRay , computeProjectorBasis } from './optics';
 import type {
@@ -744,7 +745,7 @@ export function solveWallRectCornerPin(
   const tr = Math.max(0.15, head.throwRatio);
   const aspect = Math.max(0.25, head.resX / Math.max(1, head.resY));
   const sh = (head.hShiftPct ?? 0) / 100;
-  const sv = (head.vShiftPct ?? 0) / 100;
+  const sv = effectiveHeadVShiftPct(head) / 100;
 
   const projectPt = (pt: Vec3): Vec2 | null => {
     const dx = pt.x - head.position.x;

@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { computeAtmosphereExtinction } from './atmosphere';
-import { getProjectorSpec, hydrateProjectorHead, validateHeadAgainstSpec } from './catalog';
+import {
+  effectiveHeadLumens,
+  effectiveHeadVShiftPct,
+  getProjectorSpec,
+  hydrateProjectorHead,
+  validateHeadAgainstSpec,
+} from './catalog';
 import { checkClearance, findNearestTruss, raycastVenue } from './geometry';
 import type {
   LensDistribution13Pt,
@@ -77,8 +83,58 @@ export function headForwardVector(head: ProjectorHead): Vec3 {
 }
 
 /**
+ * Computes exact `[qx, qy, qz, qw]` quaternion from `computeProjectorBasis(head)` (`'YXZ'` / Nadir),
+ * guaranteeing that 3D projector visual meshes & rotation gizmos NEVER suffer from `'XYZ'` sideways roll!
+ */
+export function computeProjectorQuaternion(head: ProjectorHead): [number, number, number, number] {
+  const basis = computeProjectorBasis(head);
+  const m = new THREE.Matrix4().set(
+    basis.right.x, basis.up.x, basis.backward.x, 0,
+    basis.right.y, basis.up.y, basis.backward.y, 0,
+    basis.right.z, basis.up.z, basis.backward.z, 0,
+    0, 0, 0, 1,
+  );
+  const q = new THREE.Quaternion().setFromRotationMatrix(m);
+  return [q.x, q.y, q.z, q.w];
+}
+
+/**
+ * Decomposes a rotated world quaternion back into VeldLux `'YXZ'` `(pitchDeg, yawDeg, rollDeg)`
+ * and automatically unlocks `nadir -> wall` if the user pitches a nadir projector away from -90°.
+ */
+export function decomposeProjectorQuaternion(
+  quat: [number, number, number, number],
+  currentHead: Pick<ProjectorHead, 'mountMode' | 'isPortrait'>,
+): { mountMode: 'wall' | 'nadir'; pitchDeg: number; yawDeg: number; rollDeg: number } {
+  const q = new THREE.Quaternion(quat[0], quat[1], quat[2], quat[3]).normalize();
+  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+
+  if (currentHead.mountMode === 'nadir' && fwd.y < -0.9985) {
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+    const rawHeading = Math.atan2(right.z, right.x) * RAD2DEG - (currentHead.isPortrait ? 90 : 0);
+    return {
+      mountMode: 'nadir',
+      pitchDeg: -90,
+      yawDeg: Math.round(rawHeading * 10) / 10,
+      rollDeg: 0,
+    };
+  }
+
+  const euler = new THREE.Euler().setFromQuaternion(q, 'YXZ');
+  const pitchDeg = Math.round(euler.x * RAD2DEG * 10) / 10;
+  const yawDeg = Math.round(euler.y * RAD2DEG * 10) / 10;
+  const rollDeg = Math.round((euler.z * RAD2DEG - (currentHead.isPortrait ? 90 : 0)) * 10) / 10;
+  return {
+    mountMode: 'wall',
+    pitchDeg,
+    yawDeg,
+    rollDeg,
+  };
+}
+
+/**
  * Computes exact world-space unit ray direction for normalized raster coordinate (u, v) in [0..1]^2,
- * accounting for off-axis lens shift (`hShiftPct`, `vShiftPct`) WITHOUT tilting the optical axis!
+ * accounting for off-axis lens shift (`hShiftPct`, `vShiftPct`, and `nativeVOffsetPct`) WITHOUT tilting the optical axis!
  * (u=0 left, u=1 right, v=0 bottom, v=1 top).
  */
 export function projectorRasterRay(head: ProjectorHead, u: number, v: number): Vec3 {
@@ -86,7 +142,7 @@ export function projectorRasterRay(head: ProjectorHead, u: number, v: number): V
   const tr = Math.max(0.15, head.throwRatio);
   const aspect = Math.max(0.25, head.resX / Math.max(1, head.resY));
   const sh = (head.hShiftPct ?? 0) / 100;
-  const sv = (head.vShiftPct ?? 0) / 100;
+  const sv = effectiveHeadVShiftPct(head) / 100;
 
   const cx = ((2 * u - 1) + 2 * sh) / (2 * tr);
   const cy = ((2 * v - 1) + 2 * sv) / (2 * tr * aspect);
@@ -120,7 +176,7 @@ export function computeProjectorMatrices(
   const tr = Math.max(0.15, head.throwRatio);
   const aspect = Math.max(0.25, head.resX / Math.max(1, head.resY));
   const sh = (head.hShiftPct ?? 0) / 100;
-  const sv = (head.vShiftPct ?? 0) / 100;
+  const sv = effectiveHeadVShiftPct(head) / 100;
 
   const w0 = near / (2 * tr);
   const h0 = near / (2 * tr * aspect);
@@ -236,10 +292,7 @@ export function measureHead(
     ),
   );
 
-  const effLumens =
-    head.lumens *
-    ((head.brightnessFactorPct ?? 100) / 100) *
-    Math.max(1, head.stackCount ?? 1);
+  const effLumens = effectiveHeadLumens(head);
 
   const ext = computeAtmosphereExtinction(options.fogDensity ?? 0, options.relativeHumidityPct ?? 50);
   const atten = ext.extinctionBeta > 0 ? ext.transmissionAtDistance(shiftedDistanceM) : 1.0;
@@ -311,15 +364,16 @@ export function measureHead(
 export function sampleLensView13Pt(
   head: ProjectorHead,
   venue: Venue,
+  options: { fogDensity?: number; relativeHumidityPct?: number } = {},
 ): LensDistribution13Pt {
   const basis = computeProjectorBasis(head);
   const tr = Math.max(0.15, head.throwRatio);
   const aspect = Math.max(0.25, head.resX / Math.max(1, head.resY));
-  const effLumens =
-    head.lumens *
-    ((head.brightnessFactorPct ?? 100) / 100) *
-    Math.max(1, head.stackCount ?? 1);
+  const effLumens = effectiveHeadLumens(head);
   const gain = venue.screenGain ?? 1.0;
+  const fogDensity = options.fogDensity ?? 0;
+  const rh = options.relativeHumidityPct ?? 50;
+  const ext = computeAtmosphereExtinction(fogDensity, rh);
 
   const gridSpec: Array<[string, string, number, number]> = [
     ['tl', 'TL', 0.1, 0.9],
@@ -358,10 +412,11 @@ export function sampleLensView13Pt(
       -dir.x * hit.hitNormal.x - dir.y * hit.hitNormal.y - dir.z * hit.hitNormal.z,
     );
 
-    // Exact flux-conserving rectilinear Jacobian:
-    // E = Phi * TR^2 * AR * (r * cos(theta_inc) / z_axial^3)
+    // Exact flux-conserving rectilinear Jacobian + Beer-Lambert atmospheric extinction:
+    // E = Phi * TR^2 * AR * (r * cos(theta_inc) / z_axial^3) * exp(-beta * r)
+    const atten = ext.extinctionBeta > 0 ? ext.transmissionAtDistance(r) : 1.0;
     const lux = onFace
-      ? Math.round(effLumens * tr * tr * aspect * ((r * cosInc) / (zAxial * zAxial * zAxial)))
+      ? Math.round(effLumens * tr * tr * aspect * ((r * cosInc) / (zAxial * zAxial * zAxial)) * atten)
       : 0;
     const nit = Math.round(((lux * venue.reflectance * gain) / Math.PI) * 10) / 10;
     const mmPerPx = Math.round(
@@ -403,16 +458,162 @@ export function sampleLensView13Pt(
     assumptions: [
       `reflectance=${venue.reflectance ?? 0.6}`,
       `screenGain=${gain}`,
-      `fogDensity=0 (not modeled in 13-point lens view)`,
+      `fogDensity=${fogDensity}`,
+      `relativeHumidityPct=${rh}`,
       'all values are estimated by simulation, not measured on site',
     ],
     samples,
   };
 }
 
+export interface ProjectorFrustumGeometry {
+  origin: Vec3;
+  opticalAxisEnd: Vec3;
+  shiftedCenterEnd: Vec3;
+  /** 3D surface hit corners in [SW (0,0), SE (1,0), NE (1,1), NW (0,1)] order */
+  rawCorners3D: [Vec3, Vec3, Vec3, Vec3];
+  /** Active CornerPin warped quad 3D corners in [SW, SE, NE, NW] order when cornerPin.enabled */
+  activeQuad3D: [Vec3, Vec3, Vec3, Vec3] | null;
+  axialThrowM: number;
+  shiftedThrowM: number;
+  nominalWidthM: number;
+  nominalHeightM: number;
+  actualBottomWidthM: number;
+  actualTopWidthM: number;
+  actualHeightM: number;
+  diagInches: number;
+  fovHorizDeg: number;
+  fovVertDeg: number;
+  pitchDeg: number;
+  yawDeg: number;
+  rollDeg: number;
+  effectiveVShiftPct: number;
+  surfaceTiltDeg: number;
+  pixelDensityMmPerPx: number;
+  centerLux: number;
+  specValid: boolean;
+  specIssues: string[];
+  clearance: ThrowTelemetry['clearance'];
+}
+
+/**
+ * Computes exact 3D projection frustum rays, surface hit footprint, active CornerPin quad,
+ * and real physical throw/width/height/FOV/pitch telemetry in 1:1 meters.
+ */
+export function computeProjectorFrustumGeometry(
+  head: ProjectorHead,
+  venue: Venue,
+  ambientLux = 0,
+): ProjectorFrustumGeometry {
+  const basis = computeProjectorBasis(head);
+  const tel = measureHead(head, venue, ambientLux);
+  const tr = Math.max(0.15, head.throwRatio);
+  const aspect = Math.max(0.25, head.resX / Math.max(1, head.resY));
+  const maxCornerDist = Math.max(tel.axialThrowM * 2.4, 14);
+
+  const traceRasterPt = (u: number, v: number): Vec3 => {
+    const dir = projectorRasterRay(head, u, v);
+    const hit = raycastVenue(head.position, dir, venue);
+    if (hit.hit && hit.distanceM > 0.15 && hit.distanceM <= maxCornerDist) {
+      return hit.hitPoint;
+    }
+    // Intersect with target hit plane `(P - hitPoint) . hitNormal = 0` so open-edge corners stay finite
+    const denom =
+      dir.x * tel.hitNormal.x + dir.y * tel.hitNormal.y + dir.z * tel.hitNormal.z;
+    if (Math.abs(denom) > 0.08) {
+      const tPlane =
+        ((tel.hitPoint.x - head.position.x) * tel.hitNormal.x +
+          (tel.hitPoint.y - head.position.y) * tel.hitNormal.y +
+          (tel.hitPoint.z - head.position.z) * tel.hitNormal.z) /
+        denom;
+      if (tPlane > 0.2 && tPlane <= maxCornerDist) {
+        return {
+          x: head.position.x + dir.x * tPlane,
+          y: head.position.y + dir.y * tPlane,
+          z: head.position.z + dir.z * tPlane,
+        };
+      }
+    }
+    // Fallback to perpendicular axial throw plane `(P - origin) . forward = axialThrowM`
+    const fDot = Math.max(
+      0.15,
+      dir.x * basis.forward.x + dir.y * basis.forward.y + dir.z * basis.forward.z,
+    );
+    const tAxial = Math.min(maxCornerDist, tel.axialThrowM / fDot);
+    return {
+      x: head.position.x + dir.x * tAxial,
+      y: head.position.y + dir.y * tAxial,
+      z: head.position.z + dir.z * tAxial,
+    };
+  };
+
+  const sw = traceRasterPt(0, 0);
+  const se = traceRasterPt(1, 0);
+  const ne = traceRasterPt(1, 1);
+  const nw = traceRasterPt(0, 1);
+
+  const dist3 = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  const actualBottomWidthM = Math.round(dist3(sw, se) * 1000) / 1000;
+  const actualTopWidthM = Math.round(dist3(nw, ne) * 1000) / 1000;
+  const actualHeightM = Math.round(((dist3(sw, nw) + dist3(se, ne)) * 0.5) * 1000) / 1000;
+
+  let activeQuad3D: [Vec3, Vec3, Vec3, Vec3] | null = null;
+  if (head.cornerPin?.enabled) {
+    const cp = head.cornerPin;
+    activeQuad3D = [
+      traceRasterPt(cp.sw.u, cp.sw.v),
+      traceRasterPt(cp.se.u, cp.se.v),
+      traceRasterPt(cp.ne.u, cp.ne.v),
+      traceRasterPt(cp.nw.u, cp.nw.v),
+    ];
+  }
+
+  const opticalAxisEnd: Vec3 = {
+    x: head.position.x + basis.forward.x * tel.axialThrowM,
+    y: head.position.y + basis.forward.y * tel.axialThrowM,
+    z: head.position.z + basis.forward.z * tel.axialThrowM,
+  };
+
+  const specCheck = validateHeadAgainstSpec(
+    head.specId,
+    head.throwRatio,
+    head.vShiftPct,
+    head.hShiftPct,
+    { beamWidthM: tel.beamWidthM, beamHeightM: tel.beamHeightM },
+  );
+
+  return {
+    origin: { ...head.position },
+    opticalAxisEnd,
+    shiftedCenterEnd: tel.hitPoint,
+    rawCorners3D: [sw, se, ne, nw],
+    activeQuad3D,
+    axialThrowM: tel.axialThrowM,
+    shiftedThrowM: tel.shiftedDistanceM ?? tel.axialThrowM,
+    nominalWidthM: tel.beamWidthM,
+    nominalHeightM: tel.beamHeightM,
+    actualBottomWidthM,
+    actualTopWidthM,
+    actualHeightM,
+    diagInches: Math.round(Math.hypot(tel.beamWidthM, tel.beamHeightM) * 39.3700787),
+    fovHorizDeg: Math.round(2 * Math.atan(1 / (2 * tr)) * RAD2DEG * 10) / 10,
+    fovVertDeg: Math.round(2 * Math.atan(1 / (2 * tr * aspect)) * RAD2DEG * 10) / 10,
+    pitchDeg: head.mountMode === 'nadir' ? -90 : head.pitchDeg,
+    yawDeg: head.yawDeg,
+    rollDeg: head.rollDeg,
+    effectiveVShiftPct: effectiveHeadVShiftPct(head),
+    surfaceTiltDeg: tel.surfaceTiltDeg,
+    pixelDensityMmPerPx: tel.pixelDensityMmPerPx,
+    centerLux: tel.centerLux,
+    specValid: specCheck.valid,
+    specIssues: specCheck.issues,
+    clearance: tel.clearance,
+  };
+}
+
 /**
  * Computes floor footprint (XZ rectangle) for a nadir floor projector,
- * respecting `hShiftPct` and `vShiftPct` offsets!
+ * respecting `hShiftPct`, `vShiftPct`, and `nativeVOffsetPct` offsets!
  */
 export function floorFootprintXZ(
   head: ProjectorHead,
@@ -426,7 +627,7 @@ export function floorFootprintXZ(
   const h = w / aspect;
 
   const sh = (head.hShiftPct ?? 0) / 100;
-  const sv = (head.vShiftPct ?? 0) / 100;
+  const sv = effectiveHeadVShiftPct(head) / 100;
   const cx = head.position.x + basis.right.x * (w * sh) + basis.up.x * (h * sv);
   const cz = head.position.z + basis.right.z * (w * sh) + basis.up.z * (h * sv);
 

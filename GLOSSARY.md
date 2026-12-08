@@ -71,7 +71,7 @@ A false-color radiometric surface overlay displaying point-by-point `Illuminance
 A non-projection show lighting or atmospheric device mounted in the Venue—specifically `LED PAR`, `LED Panel`, `Fountain Wash`, `Moving Head`, or `Fog Machine`—with photometric beam angle, color, intensity, and occlusion-verified aim target.
 
 ### Play Dock
-The six-stage show-preparation workflow governing every `Screen Group`: `1 Outputs`, `2 Surfaces`, `3 Input`, `4 Soft Edge`, `5 Masks`, and `6 Show`.
+The six-stage engineering workflow governing every VeldLux project: `1 Venue` (3D/CAD import, 2-point `1:1` scale verification, roof cutaway), `2 Projectors` (independent-first rigging & datasheet optical schedule), `3 Mapping` (per-head & shared-group signal routing and calibration grids), `4 Refine` (interactive `Corner Pin` homography, auto-keystone rectification, and custom `Polygon Mask` drawing), `5 Groups (Opt)` (optional `Shared Canvas` UV slicing & `Soft Edge` blending), and `6 Show & Walk` (dynamic venue walkthrough, `Drone Camera`, and production `Show Cue` stack).
 
 ### Tech Rider
 An exportable engineering handover report summarizing Venue dimensions, hardware bill of materials, projector/fixture coordinates, rigging elevations, seam percentages, and photometric coverage.
@@ -83,7 +83,19 @@ The persistent multi-project store (browser IndexedDB) holding every saved `Veld
 The project-management dialog listing all `Project Library` entries (with `New Project`, `Refresh`, per-project `Open`, `Rename`, `Delete`), mirroring FieldLux's cloud Projects modal locally.
 
 ### Transform Gizmo
-The interactive 3-axis drag handle attached to the selected `Projector Head` or `Stage Fixture` in the viewport. Uses commit-on-release: one atomic position command per drag, with 0.1 m snapping; locked objects are not draggable.
+The interactive 3D manipulation handle attached to the selected `Projector Head`, `Stage Fixture`, or `Scale Figure` in the viewport, supporting three modes: `Translate [G]` (XYZ position with per-axis lock enforcement), `Rotate [R]` (gimbal-free `'YXZ'` `Yaw → Pitch → Roll` attitude), and `Aim Target [T]` (3D surface target point dragging). Streams 60 FPS preview updates during drag and commits one atomic undoable command on pointer release.
+
+### Scale Figure
+A user-placed, selectable, gizmo-draggable `1:1` human reference model (`Adult 1.72 m` or `Child 1.20 m`) positioned on walkable floor zones—never hardcoded at the scene origin—that casts physical human occlusion shadows inside projector depth maps.
+
+### Drone Camera
+A free-flying 6-DOF editor camera mode (`WASD` planar flight, `Q/E` vertical elevation, `Shift` sprint, pointer-drag `'YXZ'` look) complementing `Free 3D` orbit, six orthographic elevations (`Top`, `Front`, `Right`, `Left`, `Back`, `Section`), `Walkthrough` (`1.65 m` eye level), and `Lens POV` (exact projector optical axis and vertical FOV).
+
+### Chassis Orientation (Native DLP Offset)
+The physical mounting posture of a wall-rigged `Projector Head` (`Ceiling Inverted`, `Tabletop Upright`, or `On-Axis`). Base-aligned DLP short-throw projectors carry a built-in upward optical offset (`nativeVOffsetPct`, e.g., `+50%` = `100%` above lens centerline); mounting `Ceiling Inverted` flips this offset downward (`-50%`) so the projector chassis hangs level (`Pitch = 0°`) below the ceiling while illuminating the full wall below.
+
+### Power Mode
+The per-projector light-source output setting (`Normal 100%`, `Eco`, or `Custom Dimmer %`) combined with `stackCount` (`1–4×`) to determine `effectiveHeadLumens`. Directly drives physical inverse-square (`1/d²`), cosine incidence (`cos θ`), and Beer-Lambert fog illuminance in both `Throw Telemetry` and the real-time WebGL projection shader.
 
 ### Media Library
 The persistent media asset store (`veldlux-media` browser IndexedDB) holding uploaded videos and images as blobs, referenced from `Screen Group` media via `media-library://<assetId>` URLs and rehydrated through object URLs. Bounded by browser origin storage quota; deletion is blocked while referenced by the active project, undo/redo history, local draft, saved projects, or (once Batch 2 Version History lands) saved version snapshots.

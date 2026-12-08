@@ -210,7 +210,10 @@ export const LensViewModal: React.FC<{
   onClose: () => void;
 }> = ({ head, project, onClose }) => {
   useEscapeClose(onClose);
-  const dist = sampleLensView13Pt(head, project.venue);
+  const dist = sampleLensView13Pt(head, project.venue, {
+    fogDensity: project.fogDensity,
+    relativeHumidityPct: project.atmosphere?.relativeHumidityPct,
+  });
   const ansi9 = dist.samples.slice(0, 9);
   const corners4 = dist.samples.slice(9);
 

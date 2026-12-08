@@ -531,7 +531,19 @@ server.tool(
       return { content: [{ type: 'text', text: JSON.stringify({ error: 'Projector not found' }) }] };
     }
     return {
-      content: [{ type: 'text', text: JSON.stringify(sampleLensView13Pt(head, s.venue), null, 2) }],
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            sampleLensView13Pt(head, s.venue, {
+              fogDensity: s.fogDensity,
+              relativeHumidityPct: s.atmosphere?.relativeHumidityPct,
+            }),
+            null,
+            2,
+          ),
+        },
+      ],
     };
   },
 );

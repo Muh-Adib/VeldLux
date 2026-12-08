@@ -623,6 +623,7 @@ export function rescaleVenuePhysical(venue: Venue, factor: number): Venue {
   return {
     ...venue,
     id: nextId,
+    ceilingClipY: venue.ceilingClipY !== undefined ? venue.ceilingClipY * factor : undefined,
     bounds: scaleBox(venue.bounds, factor),
     layers: venue.layers.map((l) => ({
       ...l,
@@ -653,4 +654,136 @@ export function rescaleVenuePhysical(venue: Venue, factor: number): Venue {
       floorY: fz.floorY !== undefined ? fz.floorY * factor : undefined,
     })),
   };
+}
+
+interface BinaryVenueLayerManifest {
+  layerId: string;
+  name: string;
+  posFloats: number;
+  normFloats: number;
+  indexUints: number;
+  sourceMaterial?: LayerSourceMaterial;
+}
+
+interface BinaryVenueManifest {
+  venueId: string;
+  layers: BinaryVenueLayerManifest[];
+}
+
+const VLM_MAGIC_0 = 0x56; // 'V'
+const VLM_MAGIC_1 = 0x4c; // 'L'
+const VLM_MAGIC_2 = 0x4d; // 'M'
+const VLM_MAGIC_3 = 0x31; // '1'
+
+/**
+ * Packs `LayerMeshBuffer[]` (`positions`, `normals`, optional `indices`) into a compact
+ * 4-byte-aligned `VLM1` binary payload so browser tabs can stream exact 3D `MeshBVH`
+ * geometry to authenticated remote MCP sessions (`/api/sessions/:id/venue-mesh`).
+ */
+export function encodeVenueMeshBinary(venueId: string, buffers: LayerMeshBuffer[]): Uint8Array {
+  const manifest: BinaryVenueManifest = {
+    venueId,
+    layers: buffers.map((b) => ({
+      layerId: b.layerId,
+      name: b.name,
+      posFloats: b.positions.length,
+      normFloats: b.normals.length,
+      indexUints: b.indices?.length ?? 0,
+      sourceMaterial: b.sourceMaterial,
+    })),
+  };
+  const headerBytes = new TextEncoder().encode(JSON.stringify(manifest));
+  const paddedHeaderLen = Math.ceil(headerBytes.byteLength / 4) * 4;
+  let dataByteLen = 0;
+  for (const b of buffers) {
+    dataByteLen += b.positions.byteLength + b.normals.byteLength + (b.indices?.byteLength ?? 0);
+  }
+
+  const totalLen = 8 + paddedHeaderLen + dataByteLen;
+  const out = new Uint8Array(totalLen);
+  out[0] = VLM_MAGIC_0;
+  out[1] = VLM_MAGIC_1;
+  out[2] = VLM_MAGIC_2;
+  out[3] = VLM_MAGIC_3;
+  new DataView(out.buffer).setUint32(4, headerBytes.byteLength, true);
+  out.set(headerBytes, 8);
+
+  let offset = 8 + paddedHeaderLen;
+  for (const b of buffers) {
+    out.set(new Uint8Array(b.positions.buffer, b.positions.byteOffset, b.positions.byteLength), offset);
+    offset += b.positions.byteLength;
+    out.set(new Uint8Array(b.normals.buffer, b.normals.byteOffset, b.normals.byteLength), offset);
+    offset += b.normals.byteLength;
+    if (b.indices && b.indices.length > 0) {
+      out.set(new Uint8Array(b.indices.buffer, b.indices.byteOffset, b.indices.byteLength), offset);
+      offset += b.indices.byteLength;
+    }
+  }
+  return out;
+}
+
+/**
+ * Decodes a `VLM1` binary payload back into `LayerMeshBuffer[]` for server-side `MeshBVH` registration.
+ */
+export function decodeVenueMeshBinary(
+  input: Uint8Array | ArrayBuffer,
+): { venueId: string; buffers: LayerMeshBuffer[] } {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (
+    bytes.byteLength < 12 ||
+    bytes[0] !== VLM_MAGIC_0 ||
+    bytes[1] !== VLM_MAGIC_1 ||
+    bytes[2] !== VLM_MAGIC_2 ||
+    bytes[3] !== VLM_MAGIC_3
+  ) {
+    throw new Error('Invalid VLM1 venue mesh binary header');
+  }
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const headerLen = view.getUint32(4, true);
+  const paddedHeaderLen = Math.ceil(headerLen / 4) * 4;
+  if (8 + paddedHeaderLen > bytes.byteLength) {
+    throw new Error('Truncated VLM1 venue mesh manifest');
+  }
+
+  const manifestJson = new TextDecoder().decode(bytes.subarray(8, 8 + headerLen));
+  const manifest = JSON.parse(manifestJson) as BinaryVenueManifest;
+  if (!manifest || typeof manifest.venueId !== 'string' || !Array.isArray(manifest.layers)) {
+    throw new Error('Malformed VLM1 venue mesh manifest');
+  }
+
+  // Copy payload slice onto a guaranteed 4-byte-aligned ArrayBuffer before constructing typed arrays
+  const dataBytes = bytes.subarray(8 + paddedHeaderLen);
+  const aligned = new ArrayBuffer(dataBytes.byteLength);
+  new Uint8Array(aligned).set(dataBytes);
+
+  const buffers: LayerMeshBuffer[] = [];
+  let offset = 0;
+  for (const lm of manifest.layers) {
+    const posBytes = lm.posFloats * 4;
+    const normBytes = lm.normFloats * 4;
+    const idxBytes = (lm.indexUints ?? 0) * 4;
+    if (offset + posBytes + normBytes + idxBytes > aligned.byteLength) {
+      throw new Error(`Truncated VLM1 mesh buffer for layer "${lm.layerId}"`);
+    }
+    const positions = new Float32Array(aligned, offset, lm.posFloats);
+    offset += posBytes;
+    const normals = new Float32Array(aligned, offset, lm.normFloats);
+    offset += normBytes;
+    let indices: Uint32Array | undefined;
+    if (lm.indexUints > 0) {
+      indices = new Uint32Array(aligned, offset, lm.indexUints);
+      offset += idxBytes;
+    }
+    buffers.push({
+      layerId: lm.layerId,
+      name: lm.name,
+      positions,
+      normals,
+      indices,
+      sourceMaterial: lm.sourceMaterial,
+    });
+  }
+
+  return { venueId: manifest.venueId, buffers };
 }

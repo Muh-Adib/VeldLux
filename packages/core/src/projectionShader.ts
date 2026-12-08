@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { computeAtmosphereExtinction } from './atmosphere';
 import { evaluatePolygonMasks, solveInverseHomography } from './blending';
+import { effectiveHeadLumens } from './catalog';
 import { computeProjectorMatrices } from './optics';
 import type {
   HeatmapMode,
@@ -336,11 +337,8 @@ export function packProjectorsForGpu(
     paramData[rowBase + 26] = invH[8];
     paramData[rowBase + 27] = Math.max(0.25, head.resX / Math.max(1, head.resY));
 
-    // Texel 7: world position + effective lumens
-    const effLumens =
-      head.lumens *
-      ((head.brightnessFactorPct ?? 100) / 100) *
-      Math.max(1, head.stackCount ?? 1);
+    // Texel 7: world position + effective lumens (powerMode / dimmer / stackCount)
+    const effLumens = effectiveHeadLumens(head);
     paramData[rowBase + 28] = head.position.x;
     paramData[rowBase + 29] = head.position.y;
     paramData[rowBase + 30] = head.position.z;
@@ -678,9 +676,12 @@ void main() {
     float aspect = h2.w;
     float zAxial = max(0.15, dot(rVec, fwdKind.xyz));
     float atten = uFogBeta > 0.0 ? exp(-uFogBeta * rDist) : 1.0;
-    float lux = posLum.w * tr * tr * aspect * ((rDist * cosInc) / (zAxial * zAxial * zAxial)) * weight * atten;
+    float rawLux = posLum.w * tr * tr * aspect * ((rDist * cosInc) / (zAxial * zAxial * zAxial)) * atten;
+    float lux = rawLux * weight;
     totalLux += lux;
-    projCoverage = max(projCoverage, weight);
+    float projNit = (rawLux * uReflectance * uScreenGain) / 3.14159265;
+    float projGain = clamp(projNit / 52.0, 0.0, 2.4);
+    projCoverage = max(projCoverage, weight * clamp(projGain, 0.0, 1.0));
 
     float pitch = (1000.0 * rDist) / (tr * max(1.0, meta.w) * max(0.15, cosInc));
     bestMmPerPx = min(bestMmPerPx, pitch);
@@ -719,8 +720,7 @@ void main() {
       }
     }
 
-    float optGain = clamp((lux / 210.0) * uScreenGain * (0.45 + 0.55 * uReflectance), 0.0, 2.2);
-    accumProjRgb += texRgb * weight * mix(0.88, optGain, 0.45);
+    accumProjRgb += texRgb * weight * projGain;
   }
 
   // Physical base shading factor (used for Heatmap & Simulation mode — unaffected by studio brightness)
@@ -845,6 +845,9 @@ export function createVenueReceiverMaterial(params: {
     vertexShader: VERTEX_SHADER,
     fragmentShader: FRAGMENT_SHADER,
     side: THREE.DoubleSide,
+    polygonOffset: Boolean(params.isFloorLayer),
+    polygonOffsetFactor: params.isFloorLayer ? -1 : 0,
+    polygonOffsetUnits: params.isFloorLayer ? -1 : 0,
     uniforms: {
       uActiveCount: { value: params.packed.activeCount },
       uProjTable: { value: params.packed.paramTexture },
@@ -876,7 +879,11 @@ export function createVenueReceiverMaterial(params: {
       uHeatmapTargetLux: { value: params.project.heatmapTargetLux ?? 220 },
       uFaceNormalOverlay: { value: params.project.faceNormalOverlay ? 1 : 0 },
       uClipCeilingLid: { value: params.project.venue.ceilingLidHidden !== false ? 1 : 0 },
-      uCeilingClipY: { value: Math.min(3.65, (params.project.venue.bounds.max.y ?? 5.5) - 0.6) },
+      uCeilingClipY: {
+        value:
+          params.project.venue.ceilingClipY ??
+          Math.max(2.4, (params.project.venue.bounds.max.y ?? 5.5) - 0.45),
+      },
       uVisualMode: { value: VISUAL_MODE_ID[vMode] },
       uViewportBrightness: { value: params.viewportBrightness ?? 1.0 },
       uIsFloor: { value: params.isFloorLayer ? 1.0 : 0.0 },
@@ -937,7 +944,9 @@ export function updateVenueReceiverUniforms(
   u.uHeatmapTargetLux.value = project.heatmapTargetLux ?? 220;
   u.uFaceNormalOverlay.value = project.faceNormalOverlay ? 1 : 0;
   u.uClipCeilingLid.value = project.venue.ceilingLidHidden !== false ? 1 : 0;
-  u.uCeilingClipY.value = Math.min(3.65, (project.venue.bounds.max.y ?? 5.5) - 0.6);
+  u.uCeilingClipY.value =
+    project.venue.ceilingClipY ??
+    Math.max(2.4, (project.venue.bounds.max.y ?? 5.5) - 0.45);
 
   if (visualOptions) {
     if (visualOptions.visualMode && u.uVisualMode) {

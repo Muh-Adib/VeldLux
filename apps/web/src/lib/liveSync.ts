@@ -1,4 +1,11 @@
-import type { ProjectCommand, SyncMessage, VeldLuxProject } from '@veldlux/core';
+import {
+  encodeVenueMeshBinary,
+  getVenueMeshBuffers,
+  type LayerMeshBuffer,
+  type ProjectCommand,
+  type SyncMessage,
+  type VeldLuxProject,
+} from '@veldlux/core';
 
 export interface LiveSyncSessionInfo {
   sessionId: string;
@@ -13,6 +20,7 @@ export interface LiveSyncClient {
   getSessionInfo: () => LiveSyncSessionInfo | null;
   getAuthHeaders: () => Record<string, string>;
   syncSnapshot: (state: VeldLuxProject) => void;
+  uploadVenueMesh: (venueId: string, buffers?: LayerMeshBuffer[] | null) => Promise<boolean>;
   rotateToken: () => Promise<LiveSyncSessionInfo | null>;
   createNewSession: (project?: VeldLuxProject) => Promise<LiveSyncSessionInfo | null>;
   sendCommand: (cmd: ProjectCommand) => void;
@@ -264,11 +272,13 @@ export function connectLiveSync(
       ws.onopen = () => {
         onStatus(true);
         if (activeSession && opts.getInitialProject) {
+          const initialProj = opts.getInitialProject();
           sendRaw({
             type: 'SYNC_SNAPSHOT',
             originClientId: clientId,
-            state: opts.getInitialProject(),
+            state: initialProj,
           });
+          void pushVenueMeshToSession(activeSession, initialProj.venue.id);
         }
       };
       ws.onmessage = (ev) => {
@@ -306,6 +316,45 @@ export function connectLiveSync(
     } catch {
       onStatus(false);
     }
+  };
+
+  let lastUploadedMeshKey = '';
+
+  const pushVenueMeshToSession = async (
+    targetSession: LiveSyncSessionInfo | null,
+    venueId: string,
+    explicitBuffers?: LayerMeshBuffer[] | null,
+  ): Promise<boolean> => {
+    if (!targetSession?.sessionId || !targetSession.token || typeof fetch !== 'function') {
+      return false;
+    }
+    const buffers = explicitBuffers ?? getVenueMeshBuffers(venueId);
+    if (!buffers || buffers.length === 0) return false;
+    const totalFloats = buffers.reduce((s, b) => s + b.positions.length, 0);
+    const uploadKey = `${targetSession.sessionId}::${venueId}::${buffers.length}::${totalFloats}`;
+    if (lastUploadedMeshKey === uploadKey) return true;
+
+    try {
+      const binary = encodeVenueMeshBinary(venueId, buffers);
+      const res = await fetch(
+        `${apiBase}/api/sessions/${encodeURIComponent(targetSession.sessionId)}/venue-mesh`,
+        {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${targetSession.token}`,
+            'content-type': 'application/octet-stream',
+          },
+          body: binary as unknown as BodyInit,
+        },
+      );
+      if (res.ok) {
+        lastUploadedMeshKey = uploadKey;
+        return true;
+      }
+    } catch {
+      // Non-fatal: JSON state sync continues even if binary upload is interrupted
+    }
+    return false;
   };
 
   const bootstrap = async () => {
@@ -361,6 +410,10 @@ export function connectLiveSync(
     },
     syncSnapshot(state: VeldLuxProject) {
       sendRaw({ type: 'SYNC_SNAPSHOT', originClientId: clientId, state });
+      void pushVenueMeshToSession(sessionInfo, state.venue.id);
+    },
+    uploadVenueMesh(venueId: string, buffers?: LayerMeshBuffer[] | null) {
+      return pushVenueMeshToSession(sessionInfo, venueId, buffers);
     },
     async rotateToken() {
       if (!sessionInfo || typeof fetch !== 'function') return sessionInfo;

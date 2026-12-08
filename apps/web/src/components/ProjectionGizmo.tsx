@@ -1,36 +1,86 @@
-import React, { useRef, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { TransformControls } from '@react-three/drei';
 import * as THREE from 'three';
-import type { ProjectorHead, StageFixture, VeldLuxProject } from '@veldlux/core';
+import {
+  computeProjectorQuaternion,
+  decomposeProjectorQuaternion,
+  effectiveHeadVShiftPct,
+  measureHead,
+  type ProjectorHead,
+  type ScaleFigure,
+  type StageFixture,
+  type Vec3,
+  type VeldLuxProject,
+} from '@veldlux/core';
 
-/**
- * ProjectionGizmo — 3-axis drag gizmo for the selected projector/fixture.
- *
- * Research basis: docs/research/TRANSFORMCONTROLS-COMMENT-STORE.md
- * - Commit-on-release: snapshot `before` on mouseDown, dispatch ONE atomic
- *   UPSERT_PROJECTORS / UPSERT_FIXTURES command on mouseUp (never per-frame).
- * - Nadir-mount projectors: translate X/Z only (Y via truss snap); wall-mount:
- *   full translate. Locked projectors are not draggable.
- * - Snap: 0.1 m translation, 5° rotation. Diff before/after to skip no-ops.
- */
+export type GizmoTransformMode = 'translate' | 'rotate' | 'aim';
 
-interface Snap {
-  p: [number, number, number];
+const RAD2DEG = 180 / Math.PI;
+const DEG2RAD = Math.PI / 180;
+
+function solveAimAnglesToTarget(
+  head: ProjectorHead,
+  target: Vec3,
+): { mountMode: 'wall' | 'nadir'; pitchDeg: number; yawDeg: number } {
+  const dx = target.x - head.position.x;
+  const dy = target.y - head.position.y;
+  const dz = target.z - head.position.z;
+  const horiz = Math.hypot(dx, dz);
+
+  // Near-vertical straight down -> clean gimbal-lock-free nadir
+  if (horiz < 0.08 && dy < -0.2) {
+    return { mountMode: 'nadir', pitchDeg: -90, yawDeg: head.yawDeg };
+  }
+
+  // Forward optical axis = (-sin(yaw)*cos(pitch), sin(pitch), -cos(yaw)*cos(pitch))
+  const yawDeg = Math.round(Math.atan2(-dx, -dz) * RAD2DEG * 10) / 10;
+  const tr = Math.max(0.15, head.throwRatio);
+  const aspect = Math.max(0.25, head.resX / Math.max(1, head.resY));
+  const sv = effectiveHeadVShiftPct(head) / 100;
+  const rayElevRad = Math.atan2(dy, Math.max(0.05, horiz));
+  const shiftElevRad = Math.atan(sv / (tr * aspect));
+  const pitchDeg = Math.max(
+    -89,
+    Math.min(89, Math.round((rayElevRad - shiftElevRad) * RAD2DEG * 10) / 10),
+  );
+
+  return { mountMode: 'wall', pitchDeg, yawDeg };
 }
 
-const same = (a: Snap, b: Snap) =>
-  a.p[0] === b.p[0] && a.p[1] === b.p[1] && a.p[2] === b.p[2];
-
+/**
+ * ProjectionGizmo — 3D Translate (`G`), True-YXZ Rotate (`R`), and Surface Aim Target (`T`) gizmo
+ * for Projectors, Stage Fixtures, and Placeable Human Scale Figures.
+ *
+ * - Live 60 FPS visual preview (`onPreviewProjector`) during drag so projector chassis, frustum lines,
+ *   and GPU projection light respond instantaneously.
+ * - Commit-on-release (`onMouseUp`): dispatches ONE atomic store command per drag so `Ctrl+Z` stays single-step.
+ * - Respects per-axis `lockedAxes` individually (`px/py/pz`, `rx/ry/rz`) instead of hiding the gizmo.
+ */
 const ProjectionGizmo: React.FC<{
   project: VeldLuxProject;
   selectedId: string | null;
+  gizmoMode?: GizmoTransformMode;
   gridSnapM?: number;
+  onPreviewProjector?: (head: ProjectorHead | null) => void;
   onUpdateProjector: (head: Partial<ProjectorHead> & { id: string }) => void;
   onUpdateFixture: (fixture: Partial<StageFixture> & { id: string }) => void;
-}> = ({ project, selectedId, gridSnapM = 0.1, onUpdateProjector, onUpdateFixture }) => {
-  const before = useRef<Snap | null>(null);
-  const projRef = useRef<THREE.Object3D>(null!);
-  const fixRef = useRef<THREE.Object3D>(null!);
+  onUpdateScaleFigure?: (figure: ScaleFigure) => void;
+  onDraggingChange?: (dragging: boolean) => void;
+}> = ({
+  project,
+  selectedId,
+  gizmoMode = 'translate',
+  gridSnapM = 0.25,
+  onPreviewProjector,
+  onUpdateProjector,
+  onUpdateFixture,
+  onUpdateScaleFigure,
+  onDraggingChange,
+}) => {
+  const isDraggingRef = useRef(false);
+  const objRef = useRef<THREE.Object3D>(null!);
+  const pendingPatchRef = useRef<Partial<ProjectorHead> | null>(null);
+  const startVecRef = useRef<[number, number, number] | null>(null);
 
   const projector = useMemo(
     () => project.projectors.find((p) => p.id === selectedId) ?? null,
@@ -40,70 +90,318 @@ const ProjectionGizmo: React.FC<{
     () => project.fixtures.find((f) => f.id === selectedId) ?? null,
     [project.fixtures, selectedId],
   );
+  const scaleFigure = useMemo(
+    () => (project.scaleFigures ?? []).find((s) => s.id === selectedId) ?? null,
+    [project.scaleFigures, selectedId],
+  );
 
+  const aimHitPoint = useMemo(() => {
+    if (!projector || gizmoMode !== 'aim') return null;
+    return measureHead(projector, project.venue, project.ambientLux).hitPoint;
+  }, [projector, gizmoMode, project.venue, project.ambientLux]);
+
+  // Keep proxy Object3D synchronized with authoritative state whenever not actively dragging
+  useEffect(() => {
+    if (isDraggingRef.current || !objRef.current) return;
+    const o = objRef.current;
+
+    if (projector) {
+      if (gizmoMode === 'aim' && aimHitPoint) {
+        o.position.set(aimHitPoint.x, aimHitPoint.y, aimHitPoint.z);
+        o.quaternion.identity();
+      } else {
+        o.position.set(projector.position.x, projector.position.y, projector.position.z);
+        const [qx, qy, qz, qw] = computeProjectorQuaternion(projector);
+        o.quaternion.set(qx, qy, qz, qw);
+      }
+      o.updateMatrixWorld();
+      return;
+    }
+
+    if (fixture) {
+      const pt = gizmoMode === 'aim' ? fixture.target : fixture.position;
+      o.position.set(pt.x, pt.y, pt.z);
+      o.quaternion.identity();
+      o.updateMatrixWorld();
+      return;
+    }
+
+    if (scaleFigure) {
+      o.position.set(scaleFigure.position.x, scaleFigure.position.y, scaleFigure.position.z);
+      o.quaternion.setFromEuler(new THREE.Euler(0, scaleFigure.yawDeg * DEG2RAD, 0, 'YXZ'));
+      o.updateMatrixWorld();
+    }
+  }, [projector, fixture, scaleFigure, gizmoMode, aimHitPoint]);
+
+  useEffect(() => {
+    return () => {
+      onPreviewProjector?.(null);
+      onDraggingChange?.(false);
+    };
+  }, [selectedId, gizmoMode, onPreviewProjector, onDraggingChange]);
+
+  /* ==========================================================================
+   * 1. Projector Gizmo (Translate / Rotate YXZ / Surface Aim Target)
+   * ======================================================================== */
   if (projector) {
-    const locked = projector.locked === true || projector.lockedAxes != null;
-    if (locked) return null;
+    if (projector.locked === true) return null;
+    const la = projector.lockedAxes;
+
+    if (gizmoMode === 'aim') {
+      if (la?.rx && la?.ry) return null;
+      const targetPt = aimHitPoint ?? projector.position;
+      return (
+        <>
+          <object3D ref={objRef} position={[targetPt.x, targetPt.y, targetPt.z]} />
+          <TransformControls
+            object={objRef}
+            mode="translate"
+            size={1.05}
+            translationSnap={gridSnapM > 0 ? Math.min(0.1, gridSnapM) : null}
+            onMouseDown={() => {
+              isDraggingRef.current = true;
+              pendingPatchRef.current = null;
+              onDraggingChange?.(true);
+            }}
+            onObjectChange={() => {
+              const o = objRef.current;
+              if (!o || !isDraggingRef.current) return;
+              const solved = solveAimAnglesToTarget(projector, {
+                x: o.position.x,
+                y: o.position.y,
+                z: o.position.z,
+              });
+              const patch: Partial<ProjectorHead> = {
+                mountMode: solved.mountMode,
+                pitchDeg: la?.rx ? projector.pitchDeg : solved.pitchDeg,
+                yawDeg: la?.ry ? projector.yawDeg : solved.yawDeg,
+              };
+              pendingPatchRef.current = patch;
+              onPreviewProjector?.({ ...projector, ...patch });
+            }}
+            onMouseUp={() => {
+              isDraggingRef.current = false;
+              onDraggingChange?.(false);
+              onPreviewProjector?.(null);
+              const patch = pendingPatchRef.current;
+              pendingPatchRef.current = null;
+              if (patch) {
+                onUpdateProjector({ id: projector.id, ...patch });
+              }
+            }}
+          />
+        </>
+      );
+    }
+
+    if (gizmoMode === 'rotate') {
+      if (la?.rx && la?.ry && la?.rz) return null;
+      return (
+        <>
+          <object3D
+            ref={objRef}
+            position={[projector.position.x, projector.position.y, projector.position.z]}
+          />
+          <TransformControls
+            object={objRef}
+            mode="rotate"
+            space="local"
+            size={1.15}
+            rotationSnap={gridSnapM > 0 ? 5 * DEG2RAD : null}
+            showX={!la?.rx}
+            showY={!la?.ry}
+            showZ={!la?.rz}
+            onMouseDown={() => {
+              isDraggingRef.current = true;
+              pendingPatchRef.current = null;
+              onDraggingChange?.(true);
+            }}
+            onObjectChange={() => {
+              const o = objRef.current;
+              if (!o || !isDraggingRef.current) return;
+              const dec = decomposeProjectorQuaternion(
+                [o.quaternion.x, o.quaternion.y, o.quaternion.z, o.quaternion.w],
+                projector,
+              );
+              const patch: Partial<ProjectorHead> = {
+                mountMode: la?.rx && projector.mountMode === 'nadir' ? 'nadir' : dec.mountMode,
+                pitchDeg: la?.rx ? projector.pitchDeg : dec.pitchDeg,
+                yawDeg: la?.ry ? projector.yawDeg : dec.yawDeg,
+                rollDeg: la?.rz ? projector.rollDeg : dec.rollDeg,
+              };
+              pendingPatchRef.current = patch;
+              onPreviewProjector?.({ ...projector, ...patch });
+            }}
+            onMouseUp={() => {
+              isDraggingRef.current = false;
+              onDraggingChange?.(false);
+              onPreviewProjector?.(null);
+              const patch = pendingPatchRef.current;
+              pendingPatchRef.current = null;
+              if (
+                patch &&
+                (patch.pitchDeg !== projector.pitchDeg ||
+                  patch.yawDeg !== projector.yawDeg ||
+                  patch.rollDeg !== projector.rollDeg ||
+                  patch.mountMode !== projector.mountMode)
+              ) {
+                onUpdateProjector({ id: projector.id, ...patch });
+              }
+            }}
+          />
+        </>
+      );
+    }
+
+    // Default: Translate (X/Y/Z) respecting individual axis locks
+    if (la?.px && la?.py && la?.pz) return null;
     return (
-      <TransformControls
-        object={projRef}
-        mode="translate"
-        size={1.4}
-        translationSnap={gridSnapM > 0 ? gridSnapM : null}
-        showY={projector.mountMode !== 'nadir'}
-        showZ={true}
-        onMouseDown={() => {
-          before.current = { p: [projector.position.x, projector.position.y, projector.position.z] };
-        }}
-        onMouseUp={() => {
-          const b = before.current;
-          const o = projRef.current;
-          if (!b || !o) return;
-          const to: Snap = { p: [o.position.x, o.position.y, o.position.z] };
-          if (!same(b, to)) {
-            onUpdateProjector({
-              id: projector.id,
-              position: { x: to.p[0], y: to.p[1], z: to.p[2] },
-            });
-          }
-        }}
-      >
+      <>
         <object3D
-          ref={projRef}
+          ref={objRef}
           position={[projector.position.x, projector.position.y, projector.position.z]}
         />
-      </TransformControls>
+        <TransformControls
+          object={objRef}
+          mode="translate"
+          space="world"
+          size={1.2}
+          translationSnap={gridSnapM > 0 ? gridSnapM : null}
+          showX={!la?.px}
+          showY={!la?.py}
+          showZ={!la?.pz}
+          onMouseDown={() => {
+            isDraggingRef.current = true;
+            pendingPatchRef.current = null;
+            startVecRef.current = [projector.position.x, projector.position.y, projector.position.z];
+            onDraggingChange?.(true);
+          }}
+          onObjectChange={() => {
+            const o = objRef.current;
+            if (!o || !isDraggingRef.current) return;
+            const nextPos: Vec3 = {
+              x: la?.px ? projector.position.x : Math.round(o.position.x * 1000) / 1000,
+              y: la?.py ? projector.position.y : Math.round(o.position.y * 1000) / 1000,
+              z: la?.pz ? projector.position.z : Math.round(o.position.z * 1000) / 1000,
+            };
+            pendingPatchRef.current = { position: nextPos };
+            onPreviewProjector?.({ ...projector, position: nextPos });
+          }}
+          onMouseUp={() => {
+            isDraggingRef.current = false;
+            onDraggingChange?.(false);
+            onPreviewProjector?.(null);
+            const patch = pendingPatchRef.current;
+            const start = startVecRef.current;
+            pendingPatchRef.current = null;
+            if (
+              patch?.position &&
+              (!start ||
+                patch.position.x !== start[0] ||
+                patch.position.y !== start[1] ||
+                patch.position.z !== start[2])
+            ) {
+              onUpdateProjector({ id: projector.id, position: patch.position });
+            }
+          }}
+        />
+      </>
     );
   }
 
+  /* ==========================================================================
+   * 2. Stage Fixture Gizmo (Translate Mount or Aim Target)
+   * ======================================================================== */
   if (fixture) {
+    const isAim = gizmoMode === 'aim';
+    const curPt = isAim ? fixture.target : fixture.position;
     return (
-      <TransformControls
-        object={fixRef}
-        mode="translate"
-        size={1.4}
-        translationSnap={gridSnapM > 0 ? gridSnapM : null}
-        onMouseDown={() => {
-          before.current = { p: [fixture.position.x, fixture.position.y, fixture.position.z] };
-        }}
-        onMouseUp={() => {
-          const b = before.current;
-          const o = fixRef.current;
-          if (!b || !o) return;
-          const to: Snap = { p: [o.position.x, o.position.y, o.position.z] };
-          if (!same(b, to)) {
-            onUpdateFixture({
-              id: fixture.id,
-              position: { x: to.p[0], y: to.p[1], z: to.p[2] },
-            });
-          }
-        }}
-      >
-        <object3D
-          ref={fixRef}
-          position={[fixture.position.x, fixture.position.y, fixture.position.z]}
+      <>
+        <object3D ref={objRef} position={[curPt.x, curPt.y, curPt.z]} />
+        <TransformControls
+          object={objRef}
+          mode="translate"
+          size={1.15}
+          translationSnap={gridSnapM > 0 ? gridSnapM : null}
+          onMouseDown={() => {
+            isDraggingRef.current = true;
+            startVecRef.current = [curPt.x, curPt.y, curPt.z];
+            onDraggingChange?.(true);
+          }}
+          onMouseUp={() => {
+            isDraggingRef.current = false;
+            onDraggingChange?.(false);
+            const o = objRef.current;
+            const start = startVecRef.current;
+            if (!o || !start) return;
+            const nx = Math.round(o.position.x * 1000) / 1000;
+            const ny = Math.round(o.position.y * 1000) / 1000;
+            const nz = Math.round(o.position.z * 1000) / 1000;
+            if (nx !== start[0] || ny !== start[1] || nz !== start[2]) {
+              onUpdateFixture(
+                isAim
+                  ? { id: fixture.id, target: { x: nx, y: ny, z: nz } }
+                  : { id: fixture.id, position: { x: nx, y: ny, z: nz } },
+              );
+            }
+          }}
         />
-      </TransformControls>
+      </>
+    );
+  }
+
+  /* ==========================================================================
+   * 3. Placeable Human ScaleFigure Gizmo (Move X/Y/Z or Rotate Heading)
+   * ======================================================================== */
+  if (scaleFigure && onUpdateScaleFigure) {
+    const isRot = gizmoMode === 'rotate';
+    return (
+      <>
+        <object3D
+          ref={objRef}
+          position={[scaleFigure.position.x, scaleFigure.position.y, scaleFigure.position.z]}
+        />
+        <TransformControls
+          object={objRef}
+          mode={isRot ? 'rotate' : 'translate'}
+          size={1.0}
+          translationSnap={gridSnapM > 0 ? gridSnapM : null}
+          rotationSnap={gridSnapM > 0 ? 15 * DEG2RAD : null}
+          showX={!isRot}
+          showY={true}
+          showZ={!isRot}
+          onMouseDown={() => {
+            isDraggingRef.current = true;
+            startVecRef.current = [
+              scaleFigure.position.x,
+              scaleFigure.position.y,
+              scaleFigure.position.z,
+            ];
+            onDraggingChange?.(true);
+          }}
+          onMouseUp={() => {
+            isDraggingRef.current = false;
+            onDraggingChange?.(false);
+            const o = objRef.current;
+            if (!o) return;
+            if (isRot) {
+              const eul = new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ');
+              const nextYaw = Math.round(eul.y * RAD2DEG * 10) / 10;
+              if (nextYaw !== scaleFigure.yawDeg) {
+                onUpdateScaleFigure({ ...scaleFigure, yawDeg: nextYaw });
+              }
+            } else {
+              const nx = Math.round(o.position.x * 1000) / 1000;
+              const ny = Math.round(o.position.y * 1000) / 1000;
+              const nz = Math.round(o.position.z * 1000) / 1000;
+              onUpdateScaleFigure({
+                ...scaleFigure,
+                position: { x: nx, y: ny, z: nz },
+              });
+            }
+          }}
+        />
+      </>
     );
   }
 

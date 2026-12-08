@@ -6,7 +6,7 @@
     "veldlux-mcp": "./src/server.ts"
   },
   "scripts": {
-    "build": "bunx tsc --noEmit",
+    "build": "bun ./node_modules/typescript/lib/tsc.js --noEmit",
     "start": "bun run src/server.ts"
   },
   "dependencies": {

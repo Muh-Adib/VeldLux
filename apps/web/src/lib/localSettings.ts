@@ -82,11 +82,12 @@ export const DEFAULT_LOCAL_PROFILES: LocalAccountProfile[] = [
 ];
 
 export const KEYBOARD_SHORTCUT_REFERENCE = [
-  { keys: '1 / 2 / 3 / 4', actionId: 'Kamera 3D / Top 1:1 / Section / Walk', actionEn: 'Camera 3D / Top 1:1 / Section / Walk' },
+  { keys: '1..6 / 0', actionId: 'View 3D (1), Top (2), Front (3), Right (4), Left (5), Back (6), Section (0)', actionEn: 'View 3D (1), Top (2), Front (3), Right (4), Left (5), Back (6), Section (0)' },
+  { keys: '7 (V) / 8 / 9 (P) / F', actionId: 'Drone Free-Fly (V), Walk 1.65m (8), Lens POV (P), Focus Objek (F)', actionEn: 'Drone Free-Fly (V), Walk 1.65m (8), Lens POV (P), Focus Selected (F)' },
+  { keys: 'W A S D / Q E / Shift', actionId: 'Gerak bebas kamera di 3D, Drone & Walk (Shift = 3× cepat)', actionEn: 'Free camera flight in 3D, Drone & Walk (Shift = 3× boost)' },
+  { keys: 'G / R / T', actionId: 'Gizmo 3D: Geser Posisi (G), Rotasi Pitch/Yaw/Roll (R), Aim Target (T)', actionEn: '3D Gizmo: Move (G), Rotate Pitch/Yaw/Roll (R), Aim Target (T)' },
   { keys: 'Shift+1 / Shift+2 / Esc', actionId: 'Design <-> Simulate (Esc keluar Simulate)', actionEn: 'Design <-> Simulate (Esc returns Design)' },
-  { keys: 'Ctrl+S / Ctrl+Shift+S', actionId: 'Simpan Proyek / Save As', actionEn: 'Save Project / Save As' },
-  { keys: 'Ctrl+Z / Ctrl+Shift+Z', actionId: 'Undo / Redo atomik', actionEn: 'Atomic Undo / Redo' },
-  { keys: 'W / A / S / D / Q / E', actionId: 'Navigasi kamera mode Walk 1.65m', actionEn: 'Walk 1.65m camera movement' },
+  { keys: 'Ctrl+S / Ctrl+Z / Ctrl+Shift+Z', actionId: 'Simpan Proyek & Undo / Redo atomik', actionEn: 'Save Project & Atomic Undo / Redo' },
 ] as const;
 
 export function createDefaultSettings(): VeldLuxSettings {
@@ -104,9 +105,9 @@ export function createDefaultSettings(): VeldLuxSettings {
     autosaveIntervalSec: 60,
     viewportPrefs: {
       showTrusses: true,
-      showSoffits: true,
-      showBeams: false,
-      humanReferenceVisible: true,
+      showSoffits: false,
+      showBeams: true,
+      humanReferenceVisible: false,
       visualMode: 'studio',
       viewportBrightness: 1.0,
     },

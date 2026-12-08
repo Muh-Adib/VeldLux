@@ -11,7 +11,7 @@
     "build": "bun run --filter @veldlux/core build && bun run --filter @veldlux/mcp-server build && bun run --filter @veldlux/web build",
     "test": "bun test packages/core/test packages/mcp-server/test apps/web/test",
     "test:e2e": "bun test apps/web/e2e",
-    "typecheck": "bunx tsc -p packages/core/tsconfig.json --noEmit && bunx tsc -p packages/mcp-server/tsconfig.json --noEmit && bunx tsc -p apps/web/tsconfig.json --noEmit",
+    "typecheck": "bun ./packages/core/node_modules/typescript/lib/tsc.js -p packages/core/tsconfig.json --noEmit && bun ./packages/mcp-server/node_modules/typescript/lib/tsc.js -p packages/mcp-server/tsconfig.json --noEmit && bun ./apps/web/node_modules/typescript/lib/tsc.js -p apps/web/tsconfig.json --noEmit",
     "mcp": "bun run packages/mcp-server/src/server.ts",
     "mcp:daemon": "VELDLUX_BRIDGE_ONLY=1 bun run packages/mcp-server/src/server.ts"
   },

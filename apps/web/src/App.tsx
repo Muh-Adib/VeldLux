@@ -12,6 +12,7 @@ import {
   parseDxfToFloorPlan,
   ProjectStore,
   registerVenueMeshBuffers,
+  resolveVenueFloorZones,
   toggleSurfaceTargetFromPick,
   toMediaLibraryRef,
   type FixtureKind,
@@ -23,12 +24,14 @@ import {
   type ProjectCommand,
   type ProjectionTargetPartition,
   type ProjectorHead,
+  type ScaleFigure,
   type Vec3,
   type VeldLuxProject,
   type Venue,
   type ViewportVisualMode,
 } from '@veldlux/core';
 import { InspectorPanel } from './components/InspectorPanel';
+import type { GizmoTransformMode } from './components/ProjectionGizmo';
 import { LayersPanel } from './components/LayersPanel';
 import { PlayDock } from './components/PlayDock';
 import {
@@ -125,6 +128,8 @@ export const App: React.FC = () => {
   const [visualMode, setVisualMode] = useState<ViewportVisualMode>(() => settings.viewportPrefs.visualMode);
   const [viewportBrightness, setViewportBrightness] = useState<number>(() => settings.viewportPrefs.viewportBrightness);
   const [fitCameraTick, setFitCameraTick] = useState(0);
+  const [focusSelectedTick, setFocusSelectedTick] = useState(0);
+  const [gizmoMode, setGizmoMode] = useState<GizmoTransformMode>('translate');
   const [addProjectorOpen, setAddProjectorOpen] = useState(false);
   const [importBanner, setImportBanner] = useState<Import3DBannerState | null>(null);
   const lastImportRef = useRef<{ bytes: ArrayBuffer; fileName: string; modelUrl?: string } | null>(null);
@@ -281,6 +286,7 @@ export const App: React.FC = () => {
             venue: realVenue,
           });
           store.dispatch({ type: 'DETECT_ALL_SURFACES' });
+          void syncRef.current?.uploadVenueMesh('venue-wahana', wahanaBuffers);
         }
       } catch {
         // Fallback analytic/BVH mesh remains active offline
@@ -329,6 +335,7 @@ export const App: React.FC = () => {
       });
       store.dispatch({ type: 'DETECT_ALL_SURFACES' });
       syncRef.current?.syncSnapshot(store.getState());
+      void syncRef.current?.uploadVenueMesh('venue-wahana', realWahanaRef.current.buffers);
     }
   }, [project.venue.id, project.venue.layers.length, store]);
 
@@ -393,6 +400,7 @@ export const App: React.FC = () => {
         rawSnapshot as VeldLuxProject,
       );
       dispatch({ type: 'REPLACE_PROJECT', project: rehydrated });
+      void syncRef.current?.uploadVenueMesh(rehydrated.venue.id);
       savedRevisionRef.current = store.getState().revision;
       setSaveStatus('saved');
       setMissingAssets(missing);
@@ -538,16 +546,73 @@ export const App: React.FC = () => {
         dispatch({ type: 'DELETE_VENUE_LAYER', layerId: selectedLayerId });
         setSelectedLayerId(null);
         flashNotice('Deleted 3D object (Ctrl+Z to undo)');
-      } else if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
-        if (['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
-        const modes: CameraMode[] = ['free-3d', 'top-ortho', 'section', 'walkthrough'];
+      } else if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        selectedId &&
+        (store.getState().scaleFigures ?? []).some((f) => f.id === selectedId)
+      ) {
+        if (store.getState().workspaceMode === 'simulate') {
+          flashNotice('Simulate mode — switch to Design to delete scale figures');
+          return;
+        }
         e.preventDefault();
-        dispatch({ type: 'SET_CAMERA_MODE', mode: modes[Number(e.key) - 1] });
+        dispatch({ type: 'DELETE_SCALE_FIGURE', id: selectedId });
+        setSelectedId(null);
+        flashNotice('Removed human scale figure (Ctrl+Z to undo)');
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const lower = e.key.toLowerCase();
+        const camByDigit: Record<string, [CameraMode, string]> = {
+          '1': ['free-3d', 'Free 3D Orbit'],
+          '2': ['top-ortho', 'Top Orthographic'],
+          '3': ['front-ortho', 'Front Elevation'],
+          '4': ['right-ortho', 'Right Elevation'],
+          '5': ['left-ortho', 'Left Elevation'],
+          '6': ['back-ortho', 'Back Elevation'],
+          '7': ['drone', 'Drone Free-Fly (WASD + Q/E + Drag Look)'],
+          '8': ['walkthrough', 'Visitor Walkthrough (1.65 m)'],
+          '9': ['lens-pov', 'Projector Lens POV'],
+          '0': ['section', 'Section Elevation'],
+        };
+        if (camByDigit[e.key]) {
+          const [mode, label] = camByDigit[e.key]!;
+          e.preventDefault();
+          dispatch({ type: 'SET_CAMERA_MODE', mode });
+          flashNotice(`View: ${label}`);
+        } else if (lower === 'v') {
+          e.preventDefault();
+          const nextMode: CameraMode =
+            store.getState().cameraMode === 'drone' ? 'free-3d' : 'drone';
+          dispatch({ type: 'SET_CAMERA_MODE', mode: nextMode });
+          flashNotice(
+            nextMode === 'drone'
+              ? 'View: Drone Free-Fly (WASD + Q/E + Drag Look)'
+              : 'View: Free 3D Orbit',
+          );
+        } else if (lower === 'p') {
+          e.preventDefault();
+          dispatch({ type: 'SET_CAMERA_MODE', mode: 'lens-pov' });
+          flashNotice('View: Projector Lens POV');
+        } else if (lower === 'f') {
+          e.preventDefault();
+          setFocusSelectedTick((n) => n + 1);
+        } else if (lower === 'g') {
+          e.preventDefault();
+          setGizmoMode('translate');
+          flashNotice('Gizmo: Move / Translate (G)');
+        } else if (lower === 'r') {
+          e.preventDefault();
+          setGizmoMode('rotate');
+          flashNotice('Gizmo: Rotate Pitch / Yaw / Roll (R)');
+        } else if (lower === 't') {
+          e.preventDefault();
+          setGizmoMode('aim');
+          flashNotice('Gizmo: Surface Aim Target (T)');
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleUndo, handleRedo, handleSaveProject, openSaveAsDialog, measureMode, projectsOpen, settingsOpen, dispatch, store, flashNotice, settings.shortcutsEnabled, selectedLayerId, viewportTool, pendingMountPoint]);
+  }, [handleUndo, handleRedo, handleSaveProject, openSaveAsDialog, measureMode, projectsOpen, settingsOpen, dispatch, store, flashNotice, settings.shortcutsEnabled, selectedLayerId, selectedId, viewportTool, pendingMountPoint]);
 
 
   const qc = useMemo(() => store.runQcAudit(), [project, store]);
@@ -669,6 +734,8 @@ export const App: React.FC = () => {
       if (relinkVenueId) {
         const cur = store.getState().venue;
         if (cur.id === relinkVenueId) {
+          const relinkBufs = getVenueMeshBuffers(parsed.id);
+          if (relinkBufs) registerVenueMeshBuffers(cur.id, relinkBufs);
           // Preserve saved identity + metadata; take only fresh geometry.
           const mergedVenue: Venue = {
             ...cur,
@@ -678,6 +745,7 @@ export const App: React.FC = () => {
             modelUrl: modelUrl ?? cur.modelUrl,
           };
           dispatch({ type: 'SET_VENUE', venue: mergedVenue });
+          void syncRef.current?.uploadVenueMesh(mergedVenue.id, relinkBufs);
           setImportBanner(null);
           setFitCameraTick((n) => n + 1);
           flashNotice(
@@ -693,6 +761,7 @@ export const App: React.FC = () => {
       }
 
       dispatch({ type: 'SET_VENUE', venue: parsed });
+      void syncRef.current?.uploadVenueMesh(parsed.id);
       setFitCameraTick((n) => n + 1);
       const sx = (parsed.bounds.max.x - parsed.bounds.min.x).toFixed(1);
       const sy = (parsed.bounds.max.y - parsed.bounds.min.y).toFixed(1);
@@ -715,6 +784,7 @@ export const App: React.FC = () => {
               type: 'SET_VENUE',
               venue: { ...reParsed, sourceUnit, scaleFactor },
             });
+            void syncRef.current?.uploadVenueMesh(reParsed.id);
             setFitCameraTick((n) => n + 1);
             const rx = (reParsed.bounds.max.x - reParsed.bounds.min.x).toFixed(1);
             const ry = (reParsed.bounds.max.y - reParsed.bounds.min.y).toFixed(1);
@@ -773,6 +843,7 @@ export const App: React.FC = () => {
         const converted = importFlxJson(raw, project.venue);
         const rehydr = await rehydrateProjectAssets(converted);
         dispatch({ type: 'REPLACE_PROJECT', project: rehydr.project });
+        void syncRef.current?.uploadVenueMesh(rehydr.project.venue.id);
         savedRevisionRef.current = store.getState().revision;
         setSaveStatus('saved');
         setMissingAssets(rehydr.missingAssets);
@@ -878,6 +949,46 @@ export const App: React.FC = () => {
     if (selectedLayerId === layerId) setSelectedLayerId(null);
     flashNotice('Deleted 3D object (Ctrl+Z or Restore in Scene Layers to undo)');
   };
+
+  const handleAddScaleFigure = useCallback(
+    (kind: ScaleFigure['kind'] = 'adult') => {
+      const cur = store.getState();
+      if (cur.workspaceMode === 'simulate') {
+        flashNotice('Simulate mode — switch to Design to place human scale figures');
+        return;
+      }
+      const existing = cur.scaleFigures ?? [];
+      const zones = resolveVenueFloorZones(cur.venue);
+      const b = cur.venue.bounds;
+      let px = (b.min.x + b.max.x) * 0.5;
+      let pz = (b.min.z + b.max.z) * 0.5;
+      if (zones.length > 0) {
+        const z = zones[existing.length % zones.length]!;
+        px = (z.minX + z.maxX) * 0.5;
+        pz = (z.minZ + z.maxZ) * 0.5;
+      }
+      const offsetIdx = existing.length;
+      px = Math.round((px + ((offsetIdx % 3) - 1) * 0.85) * 100) / 100;
+      pz = Math.round((pz + (Math.floor(offsetIdx / 3) % 3) * 0.85) * 100) / 100;
+      const py = Math.round(b.min.y * 100) / 100;
+      const heightM = kind === 'child' ? 1.2 : 1.72;
+      const id = `person-${Date.now().toString(36).slice(-4)}-${offsetIdx + 1}`;
+      const fig: ScaleFigure = {
+        id,
+        name: `${kind === 'child' ? 'Child' : 'Visitor'} ${offsetIdx + 1}`,
+        kind,
+        heightM,
+        position: { x: px, y: py, z: pz },
+        yawDeg: 0,
+      };
+      dispatch({ type: 'UPSERT_SCALE_FIGURES', figures: [fig] });
+      setSelectedId(id);
+      setSelectedLayerId(null);
+      setGizmoMode('translate');
+      flashNotice(`Added ${fig.name} (${heightM.toFixed(2)} m) — drag gizmo to reposition`);
+    },
+    [dispatch, flashNotice, store],
+  );
 
   const handleAddQuickFixture = (kind: FixtureKind) => {
     const b = project.venue.bounds;
@@ -1414,6 +1525,15 @@ export const App: React.FC = () => {
                 fixtures: [fx as StageFixture],
               })
             }
+            gizmoMode={gizmoMode}
+            onGizmoModeChange={setGizmoMode}
+            onCameraModeChange={(mode) => dispatch({ type: 'SET_CAMERA_MODE', mode })}
+            focusSelectedTick={focusSelectedTick}
+            onFocusSelected={() => setFocusSelectedTick((n) => n + 1)}
+            onUpdateScaleFigure={(figure) =>
+              dispatch({ type: 'UPSERT_SCALE_FIGURES', figures: [figure] })
+            }
+            onAddScaleFigure={handleAddScaleFigure}
           />
         </main>
 
@@ -1678,6 +1798,20 @@ export const App: React.FC = () => {
               }
               onUngroupProjectors={(projectorIds) => dispatch({ type: 'UNGROUP_PROJECTORS', projectorIds })}
               onOpenMediaManager={() => setMediaManagerOpen(true)}
+              onUpdateScaleFigure={(figure) =>
+                dispatch({ type: 'UPSERT_SCALE_FIGURES', figures: [figure] })
+              }
+              onDeleteScaleFigure={(id) => {
+                if (project.workspaceMode === 'simulate') return;
+                dispatch({ type: 'DELETE_SCALE_FIGURE', id });
+                if (selectedId === id) setSelectedId(null);
+              }}
+              onAddScaleFigure={handleAddScaleFigure}
+              onSelectObject={(id) => {
+                setSelectedId(id);
+                if (id) setSelectedLayerId(null);
+              }}
+              onCameraMode={(mode) => dispatch({ type: 'SET_CAMERA_MODE', mode })}
               gridSnapM={settings.gridSnapM}
             />
           </>
@@ -1727,12 +1861,44 @@ export const App: React.FC = () => {
             mediaKind,
           })
         }
+        onUpdateProjector={(head) => dispatch({ type: 'UPSERT_PROJECTORS', projectors: [head] })}
+        onSnapProjectorToTruss={(id) => dispatch({ type: 'SNAP_PROJECTOR_TO_TRUSS', id })}
         onOpenAddProjector={() => setAddProjectorOpen(true)}
         onOpenPlacementTool={() => setPlacementModalOpen(true)}
         onOpenFeasibilityPlanner={() => setFeasibilityOpen(true)}
+        onOpenFloorPlanStudio={() => setFloorPlanModalOpen(true)}
+        onOpenMediaManager={() => setMediaManagerOpen(true)}
         onOpenLensView={(head) => setLensViewHeadId(head.id)}
         onImport3DFile={(file) => void handleImport3DModel(file)}
         onFitCamera={() => setFitCameraTick((n) => n + 1)}
+        onFocusSelected={() => setFocusSelectedTick((n) => n + 1)}
+        onCameraMode={(mode) => dispatch({ type: 'SET_CAMERA_MODE', mode })}
+        onPatchEnvironment={(patch) => dispatch({ type: 'SET_ENVIRONMENT', patch })}
+        onEnable1to1={() => dispatch({ type: 'ENABLE_CALIBRATION_1TO1' })}
+        onViewportToolChange={handleViewportToolChange}
+        measureMode={measureMode}
+        measurePts={measurePts}
+        onRescaleVenueByReference={(realDistanceM, measuredDistanceM, note) => {
+          const factor = realDistanceM / Math.max(1e-4, measuredDistanceM);
+          dispatch({ type: 'RESIZE_VENUE_PHYSICAL', factor, mode: 'scale-with-devices' });
+          dispatch({
+            type: 'VERIFY_VENUE_SCALE',
+            verified: true,
+            reference: `${note || '2-Pt Reference'} (${realDistanceM.toFixed(2)} m)`,
+          });
+          void syncRef.current?.uploadVenueMesh(store.getState().venue.id);
+          setMeasureMode(false);
+          setViewportTool('select');
+          setFitCameraTick((n) => n + 1);
+          flashNotice(
+            `Rescaled venue 1:1 (${factor.toFixed(4)}×: ${measuredDistanceM.toFixed(2)} m → ${realDistanceM.toFixed(2)} m)`,
+          );
+        }}
+        onVerifyVenueScale={(verified, reference) => {
+          dispatch({ type: 'VERIFY_VENUE_SCALE', verified, reference });
+          flashNotice(`Venue scale verified (${reference ?? '1:1'})`);
+        }}
+        onAddScaleFigure={handleAddScaleFigure}
         onCreateGroupFromSelection={(name, ids, orientation = 'custom', color = '#22d3ee') =>
           dispatch({
             type: 'CREATE_GROUP_FROM_SELECTION',
@@ -1823,6 +1989,7 @@ export const App: React.FC = () => {
           getAuthHeaders={() => syncRef.current?.getAuthHeaders() ?? {}}
           onExtrude={(spec: FloorPlanSpec, venueName: string) => {
             dispatch({ type: 'EXTRUDE_FLOOR_PLAN', spec, venueName });
+            void syncRef.current?.uploadVenueMesh(store.getState().venue.id);
             setFitCameraTick((n) => n + 1);
             flashNotice(`Extruded 2D Floor Plan into 3D Venue "${venueName}"`);
           }}
