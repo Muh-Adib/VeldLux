@@ -13,6 +13,13 @@ import type {
   Venue,
 } from './types';
 
+export type OpticalFeasibilityStatus =
+  | 'feasible-under-known-inputs'
+  | 'conditionally-feasible'
+  | 'outside-optical-limits'
+  | 'insufficient-data'
+  | 'requires-field-verification';
+
 export interface PartitionProjectorPlanResult {
   partition: ProjectionTargetPartition;
   specId: string;
@@ -21,6 +28,8 @@ export interface PartitionProjectorPlanResult {
   throwFit: 'ok' | 'too-short' | 'too-long';
   footprintW: number;
   footprintH: number;
+  imageDiagInches: number;
+  withinScreenSizeRange: boolean;
   cols: number;
   rows: number;
   stackCount: number;
@@ -35,6 +44,9 @@ export interface PartitionProjectorPlanResult {
   contrastRatio: number;
   grade: FeasibilityGrade;
   pixelPitchMm: number;
+  angularPixelArcmin: number;
+  readabilityAssessment: string;
+  opticalStatus: OpticalFeasibilityStatus;
   maxAmbientLuxForGoodCr: number;
   totalPowerWatts: number;
   provenance: 'estimated:simulation';
@@ -189,7 +201,33 @@ export function evaluatePartitionProjectorPlan(
 
   const pixelPitchMm = round2((footprintW * 1000) / Math.max(1, spec.resX));
   const viewDistM = options.viewingDistanceM ?? atmosphere.viewingDistanceM ?? Math.max(2.5, throwD * 0.8);
+  const imageDiagInches = Math.round(Math.hypot(footprintW, footprintH) * 39.3700787);
+  const withinScreenSizeRange = spec.screenSizeDiagInchRange
+    ? imageDiagInches >= spec.screenSizeDiagInchRange[0] - 1 &&
+      imageDiagInches <= spec.screenSizeDiagInchRange[1] + 1
+    : true;
+  const angularPixelArcmin = round2(
+    (pixelPitchMm / 1000 / Math.max(0.5, viewDistM)) * (180 / Math.PI) * 60,
+  );
   const totalPowerWatts = projectorCount * spec.powerWatts;
+
+  let readabilityAssessment = 'Terbaca jelas (detail visual & kontras memadai pada jarak pandang asumsi).';
+  if (grade === 'unreadable-fail') {
+    readabilityAssessment = 'Tidak terbaca oleh mata manusia akibat rasio kontras < 7:1 di bawah ambient saat ini.';
+  } else if (grade === 'basic-marginal') {
+    readabilityAssessment = 'Keterbacaan marjinal (7–14:1): hanya elemen grafis besar, teks kecil sulit terbaca.';
+  } else if (angularPixelArcmin > 4.0) {
+    readabilityAssessment = `Kontras memadai (${contrastRatio}:1), namun piksel ${angularPixelArcmin} arcmin (>4') akan tampak kasar dari jarak ${round1(viewDistM)} m.`;
+  }
+
+  let opticalStatus: OpticalFeasibilityStatus = 'feasible-under-known-inputs';
+  if (throwFit !== 'ok' || !withinScreenSizeRange) {
+    opticalStatus = 'outside-optical-limits';
+  } else if (grade === 'unreadable-fail' || grade === 'basic-marginal') {
+    opticalStatus = 'conditionally-feasible';
+  } else if (spec.id === 'custom-free-lens') {
+    opticalStatus = 'insufficient-data';
+  }
 
   const recommendations: string[] = [];
   if (grade === 'unreadable-fail' || grade === 'basic-marginal') {
@@ -197,10 +235,18 @@ export function evaluatePartitionProjectorPlan(
       `Kontras rendah (${contrastRatio}:1). Turunkan cahaya sekitar ke <= ${maxAmbientLuxForGoodCr} lx, naikkan lumen / stack (${stackCount + 1}×), atau pakai permukaan ber-reflectance tinggi (Cat Putih / Screen Matte >= 0.72).`,
     );
   }
-  if (atmosphere.relativeHumidityPct >= 80 || atmosphere.fogDensity >= 0.35) {
+  if (!withinScreenSizeRange && spec.screenSizeDiagInchRange) {
     recommendations.push(
-      `Atmosfer lembab/berkabut (RH ${atmosphere.relativeHumidityPct}%, fog ${Math.round(atmosphere.fogDensity * 100)}%) menurunkan transmisi ke ${transmissionPct}% pada jarak ${round1(throwD)} m.`,
+      `Ukuran gambar ${imageDiagInches}" di luar rentang rating ${spec.brand} ${spec.model} (${spec.screenSizeDiagInchRange[0]}–${spec.screenSizeDiagInchRange[1]}"). Sesuaikan jarak atau bagi sub-zona.`,
     );
+  }
+  if (ext.extinctionBeta > 0) {
+    recommendations.push(
+      `${ext.basis} -> transmisi ${transmissionPct}% pada ${round1(throwD)} m.`,
+    );
+  }
+  if (atmosphere.relativeHumidityPct >= 75) {
+    recommendations.push(ext.humidityCaveat);
   }
   if (throwFit === 'too-short') {
     recommendations.push(
@@ -209,7 +255,7 @@ export function evaluatePartitionProjectorPlan(
   }
   if (pixelPitchMm > Math.max(1.8, viewDistM * 0.65)) {
     recommendations.push(
-      `Pixel pitch ${pixelPitchMm} mm/px agak besar untuk jarak pandang ${round1(viewDistM)} m — pertimbangkan split grid lebih rapat atau resolusi 4K.`,
+      `Pixel pitch ${pixelPitchMm} mm/px (${angularPixelArcmin} arcmin) agak besar untuk jarak pandang ${round1(viewDistM)} m — pertimbangkan split grid lebih rapat atau resolusi lebih tinggi.`,
     );
   }
 
@@ -221,6 +267,8 @@ export function evaluatePartitionProjectorPlan(
     throwFit,
     footprintW: round2(footprintW),
     footprintH: round2(footprintH),
+    imageDiagInches,
+    withinScreenSizeRange,
     cols,
     rows,
     stackCount,
@@ -235,24 +283,30 @@ export function evaluatePartitionProjectorPlan(
     contrastRatio,
     grade,
     pixelPitchMm,
+    angularPixelArcmin,
+    readabilityAssessment,
+    opticalStatus,
     maxAmbientLuxForGoodCr,
     totalPowerWatts,
     provenance: 'estimated:simulation',
     assumptions: [
-      `spec=${spec.brand} ${spec.model} (${spec.lumens}lm, TR ${spec.throwRatioMin}-${spec.throwRatioMax})`,
+      `spec=${spec.brand} ${spec.model} (${spec.lumens}lm, TR ${spec.throwRatioMin}-${spec.throwRatioMax}, src=${spec.sourceRef ?? 'catalog'})`,
       `material=${partition.materialPresetId} (refl=${refl}, gain=${gain})`,
       `ambientLux=${ambientLux} (${atmosphere.ambientLuxProvenance})`,
-      `humidity=${atmosphere.relativeHumidityPct}%, fog=${atmosphere.fogDensity}`,
+      `atmosphere=${ext.basis}`,
+      `viewingDist=${round1(viewDistM)}m (${angularPixelArcmin} arcmin/px)`,
     ],
     recommendations,
   };
 }
 
 const DEFAULT_COMPARE_IDS = [
+  'viewsonic-lsd400hd-st',
+  'viewsonic-lsc600wu-st',
+  'viewsonic-lsc601wu',
   'epson-eb-l630su',
   'epson-eb-pu1007b-elplu03s',
   'epson-eb-pu2010b-elplu04',
-  'panasonic-pt-rq25k-et-d3lew60',
   'barco-udx-w26-lens-045',
 ];
 

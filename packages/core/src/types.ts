@@ -30,7 +30,9 @@ export type CameraMode = 'free-3d' | 'top-ortho' | 'section' | 'walkthrough';
  */
 export type WorkspaceMode = 'design' | 'simulate';
 
-export type DisplayUnit = 'm' | 'mm';
+export type DisplayUnit = 'm' | 'cm' | 'mm';
+
+export type VenueResizeMode = 'venue-only' | 'scale-with-devices' | 'reoptimize';
 
 export type HeatmapMode = 'off' | 'lux' | 'nit' | 'mm-per-px' | 'contrast-ratio';
 
@@ -265,14 +267,33 @@ export interface ProjectorSpec {
   model: string;
   lens: string;
   lumens: number;
+  centerLumens?: number;
   resX: number;
   resY: number;
+  aspectRatioLabel?: string;
+  technology?: string;
+  lightSource?: string;
+  lightSourceLifeHours?: number;
   throwRatioMin: number;
   throwRatioMax: number;
+  lensType?: 'fixed' | 'interchangeable';
+  opticalZoom?: number;
+  focalLengthMmRange?: [number, number] | null;
+  fNumberRange?: [number, number] | null;
+  vShiftMinPct?: number;
   vShiftMaxPct: number;
   hShiftMaxPct: number;
+  screenSizeDiagInchRange?: [number, number];
+  throwDistance100InchM?: [number, number];
   powerWatts: number;
   nativeContrast?: number;
+  dimensionsMm?: [number, number, number];
+  weightKg?: number;
+  priceIdr?: number;
+  ipRating?: string;
+  connectivity?: string[];
+  provenance?: 'manufacturer-verified' | 'user-provided' | 'estimated';
+  sourceRef?: string;
   notes?: string;
 }
 

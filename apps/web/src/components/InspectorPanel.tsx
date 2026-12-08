@@ -97,9 +97,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const isSimulate = project.workspaceMode === 'simulate';
   const maybeSnap = (m: number) => (gridSnapM > 0 ? snapToGrid(m, gridSnapM as 0 | 0.1 | 0.25 | 0.5 | 1.0) : m);
   const asideStyle = widthPx ? { width: `${widthPx}px` } : undefined;
-  const unitMult = project.displayUnit === 'mm' ? 1000 : 1;
+  const unitMult =
+    project.displayUnit === 'mm' ? 1000 : project.displayUnit === 'cm' ? 100 : 1;
   const fmt = (m: number) =>
-    project.displayUnit === 'mm' ? String(Math.round(m * 1000)) : m.toFixed(2);
+    project.displayUnit === 'mm'
+      ? String(Math.round(m * 1000))
+      : project.displayUnit === 'cm'
+        ? (m * 100).toFixed(1)
+        : m.toFixed(2);
   const parse = (raw: string) => {
     const n = Number(raw);
     return Number.isFinite(n) ? n / unitMult : 0;

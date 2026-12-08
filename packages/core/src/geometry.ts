@@ -579,3 +579,78 @@ export function resolveVenueFloorZones(venue: Venue): WalkableFloorZone[] {
     },
   ];
 }
+
+function scaleBox(b: Box3Bounds, factor: number): Box3Bounds {
+  return {
+    min: { x: b.min.x * factor, y: b.min.y * factor, z: b.min.z * factor },
+    max: { x: b.max.x * factor, y: b.max.y * factor, z: b.max.z * factor },
+  };
+}
+
+let resizeSeq = 0;
+
+/**
+ * Physically resizes a Venue in 1:1 world meters while keeping its previous
+ * buffer entry intact under the prior `venue.id` so single-step Undo/Redo
+ * cleanly restores exact original geometry & bounds.
+ */
+export function rescaleVenuePhysical(venue: Venue, factor: number): Venue {
+  if (!Number.isFinite(factor) || factor <= 0.001 || factor >= 1000) {
+    throw new Error(`Invalid physical resize factor: ${factor}`);
+  }
+  if (Math.abs(factor - 1) < 1e-6) return venue;
+
+  ensureDefaultMagicSplashMesh(venue);
+  const baseId = venue.id.split('@r')[0];
+  resizeSeq += 1;
+  const nextId = `${baseId}@r${resizeSeq}`;
+
+  const existingBuffers = getVenueMeshBuffers(venue.id);
+  if (existingBuffers && existingBuffers.length > 0) {
+    const scaledBuffers: LayerMeshBuffer[] = existingBuffers.map((buf) => {
+      const nextPos = new Float32Array(buf.positions.length);
+      for (let i = 0; i < buf.positions.length; i++) {
+        nextPos[i] = buf.positions[i]! * factor;
+      }
+      return {
+        ...buf,
+        positions: nextPos,
+      };
+    });
+    registerVenueMeshBuffers(nextId, scaledBuffers);
+  }
+
+  return {
+    ...venue,
+    id: nextId,
+    bounds: scaleBox(venue.bounds, factor),
+    layers: venue.layers.map((l) => ({
+      ...l,
+      bounds: scaleBox(l.bounds, factor),
+    })),
+    trusses: venue.trusses.map((t) => ({
+      ...t,
+      position: {
+        x: t.position.x * factor,
+        y: t.position.y * factor,
+        z: t.position.z * factor,
+      },
+      spanLength: t.spanLength * factor,
+      yBottom: t.yBottom * factor,
+      yRig: t.yRig * factor,
+    })),
+    soffits: venue.soffits.map((s) => ({
+      ...s,
+      bounds: scaleBox(s.bounds, factor),
+      undersideY: s.undersideY * factor,
+    })),
+    floorZones: venue.floorZones?.map((fz) => ({
+      ...fz,
+      minX: fz.minX * factor,
+      maxX: fz.maxX * factor,
+      minZ: fz.minZ * factor,
+      maxZ: fz.maxZ * factor,
+      floorY: fz.floorY !== undefined ? fz.floorY * factor : undefined,
+    })),
+  };
+}

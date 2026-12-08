@@ -10,10 +10,11 @@ import {
   hydrateProjectorHead,
   matchCatalogSpecByModelAndThrow,
 } from './catalog';
-import { classifyVenueLayers, detectScaleFactor, resolveVenueFloorZones } from './geometry';
+import { classifyVenueLayers, detectScaleFactor, rescaleVenuePhysical, resolveVenueFloorZones } from './geometry';
 import { auditStageFixtures, hydrateStageFixture } from './lighting';
 import { extrudeVenueFromFloorPlan } from './modeling2d';
 import { measureHead, snapHeadToNearestTruss, solveFloorGrid, solveWallSpan } from './optics';
+import { planVenueProjectorsAndFeasibility, materializePartitionPlanToHeads } from './feasibility';
 import { evaluateSurfacePhotometrics } from './photometrics';
 import type {
   AmbientPreset,
@@ -38,6 +39,7 @@ import type {
   SurfaceMaterialOverride,
   VeldLuxProject,
   Venue,
+  VenueResizeMode,
   WorkspaceMode,
 } from './types';
 
@@ -151,6 +153,7 @@ export type ProjectCommand =
       replaceExistingPlanHeads?: boolean;
     }
   | { type: 'SET_VENUE'; venue: Venue }
+  | { type: 'RESIZE_VENUE_PHYSICAL'; factor: number; mode: VenueResizeMode }
   | { type: 'VERIFY_VENUE_SCALE'; verified: boolean; reference?: string }
   | { type: 'EXTRUDE_FLOOR_PLAN'; spec: FloorPlanSpec; venueName?: string }
   | { type: 'REPLACE_PROJECT'; project: VeldLuxProject };
@@ -484,6 +487,7 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'SET_LAYER_MATERIAL',
   'APPLY_PARTITION_PLAN',
   'SET_VENUE',
+  'RESIZE_VENUE_PHYSICAL',
   'VERIFY_VENUE_SCALE',
   'EXTRUDE_FLOOR_PLAN',
 ]);
@@ -1105,6 +1109,88 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
     }
     case 'SET_VENUE':
       return recomputeSurfacesInState({ ...state, venue: cmd.venue });
+    case 'RESIZE_VENUE_PHYSICAL': {
+      const f = cmd.factor;
+      if (!Number.isFinite(f) || f <= 0.001 || f >= 1000 || Math.abs(f - 1) < 1e-6) {
+        return state;
+      }
+      const nextVenue = rescaleVenuePhysical(state.venue, f);
+      const nextPartitions = state.targetPartitions?.map((tp) => {
+        const w = Math.round(tp.widthM * f * 100) / 100;
+        const h = Math.round(tp.heightM * f * 100) / 100;
+        return {
+          ...tp,
+          bounds: {
+            min: { x: tp.bounds.min.x * f, y: tp.bounds.min.y * f, z: tp.bounds.min.z * f },
+            max: { x: tp.bounds.max.x * f, y: tp.bounds.max.y * f, z: tp.bounds.max.z * f },
+          },
+          widthM: w,
+          heightM: h,
+          areaM2: Math.round(w * h * 100) / 100,
+          availableThrowM: Math.round(tp.availableThrowM * f * 100) / 100,
+          mountY: Math.round(tp.mountY * f * 100) / 100,
+        };
+      });
+      const nextDatum = state.stageDatum
+        ? {
+            ...state.stageDatum,
+            originM: {
+              x: state.stageDatum.originM.x * f,
+              y: state.stageDatum.originM.y * f,
+              z: state.stageDatum.originM.z * f,
+            },
+          }
+        : undefined;
+
+      let nextProjectors = state.projectors;
+      let nextGroups = state.groups;
+      let nextFixtures = state.fixtures;
+
+      if (cmd.mode === 'scale-with-devices') {
+        nextProjectors = state.projectors.map((p) => ({
+          ...p,
+          position: {
+            x: p.position.x * f,
+            y: p.position.y * f,
+            z: p.position.z * f,
+          },
+        }));
+        nextFixtures = state.fixtures.map((fx) => ({
+          ...fx,
+          position: {
+            x: fx.position.x * f,
+            y: fx.position.y * f,
+            z: fx.position.z * f,
+          },
+          target: {
+            x: fx.target.x * f,
+            y: fx.target.y * f,
+            z: fx.target.z * f,
+          },
+        }));
+      } else if (cmd.mode === 'reoptimize') {
+        const specId = state.projectors[0]?.specId ?? 'epson-eb-l630su';
+        const plan = planVenueProjectorsAndFeasibility(
+          { ...state, venue: nextVenue, targetPartitions: nextPartitions },
+          { specId, partitions: nextPartitions },
+        );
+        const mat = materializePartitionPlanToHeads(nextVenue, plan, {
+          createGroupsPerPartition: state.groups.length > 0,
+        });
+        nextProjectors = mat.heads;
+        nextGroups = mat.groups;
+      }
+
+      return recomputeSurfacesInState({
+        ...state,
+        venue: nextVenue,
+        targetPartitions: nextPartitions,
+        stageDatum: nextDatum,
+        projectors: nextProjectors,
+        groups: nextGroups,
+        fixtures: nextFixtures,
+      });
+    }
     case 'VERIFY_VENUE_SCALE':
       return {
         ...state,
@@ -1382,7 +1468,10 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     revision: 1,
     id: String(raw.projectId ?? 'imported-veldlux'),
     name: String(raw.name ?? 'Imported FieldLux Project'),
-    displayUnit: ext?.displayUnit === 'm' || ext?.displayUnit === 'mm' ? ext.displayUnit : 'mm',
+    displayUnit:
+      ext?.displayUnit === 'm' || ext?.displayUnit === 'cm' || ext?.displayUnit === 'mm'
+        ? ext.displayUnit
+        : 'mm',
     ambientLux: Number(settings.ambientLux ?? 50),
     layoutBrightness: Number(settings.layoutViewBrightness ?? 0.45),
     heatmapMaxLux: Number(settings.heatmapMaxLux ?? 300),

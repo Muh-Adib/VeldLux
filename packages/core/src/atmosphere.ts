@@ -13,45 +13,45 @@ export const LIGHTING_SCENARIO_PRESETS: Record<
 > = {
   'dark-room': {
     id: 'dark-room',
-    label: 'Dark Room / Blackbox (2 lx)',
+    label: 'Blackout / Dark Room (2 lx)',
     ambientLux: 2,
-    description: 'Ruangan gelap terkontrol / blackbox show.',
-  },
-  'indoor-dim': {
-    id: 'indoor-dim',
-    label: 'Indoor Dim / Gallery (30 lx)',
-    ambientLux: 30,
-    description: 'Museum, galeri temaram, atau dark-ride dengan safety light.',
-  },
-  'indoor-bright': {
-    id: 'indoor-bright',
-    label: 'Indoor Bright / Atrium (200 lx)',
-    ambientLux: 200,
-    description: 'Mall atrium, lobby terang, atau area kerja indoor.',
+    description: 'Blackout terkontrol (lampu kerja & umum mati, hanya safety glow).',
   },
   'outdoor-night': {
     id: 'outdoor-night',
-    label: 'Outdoor Night / Facade (15 lx)',
+    label: 'Malam / Outdoor Night (15 lx)',
     ambientLux: 15,
-    description: 'Eksterior malam hari dengan lampu jalan/sekitar rendah.',
+    description: 'Lingkungan malam dengan cahaya latar rendah dari koridor / sekeliling.',
+  },
+  'indoor-dim': {
+    id: 'indoor-dim',
+    label: 'Rehearsal / Indoor Dim (30 lx)',
+    ambientLux: 30,
+    description: 'Kondisi latihan atau galeri temaram dengan lampu keselamatan aktif.',
+  },
+  'indoor-bright': {
+    id: 'indoor-bright',
+    label: 'Artificial Lights ON / Indoor Bright (200 lx)',
+    ambientLux: 200,
+    description: 'Lampu ruangan / atrium dinyalakan penuh.',
   },
   'dusk-twilight': {
     id: 'dusk-twilight',
-    label: 'Dusk / Senja (350 lx)',
+    label: 'Senja / Dusk Twilight (350 lx)',
     ambientLux: 350,
-    description: 'Senja atau ruang semi-terbuka sebelum gelap penuh.',
+    description: 'Cahaya senja atau area semi-terbuka sebelum gelap penuh.',
   },
   'overcast-daylight': {
     id: 'overcast-daylight',
-    label: 'Overcast Daylight (5.000 lx)',
+    label: 'Siang Mendung / Overcast (5.000 lx)',
     ambientLux: 5000,
-    description: 'Siang hari mendung / area outdoor teduh.',
+    description: 'Siang hari berawan / area teduh dekat bukaan besar.',
   },
   'bright-daylight': {
     id: 'bright-daylight',
-    label: 'Bright Daylight (25.000 lx)',
+    label: 'Siang Terang / Bright Daylight (25.000 lx)',
     ambientLux: 25000,
-    description: 'Cahaya matahari siang terbuka (sangat menantang untuk proyeksi).',
+    description: 'Cahaya siang terbuka langsung (proyeksi tidak terbaca).',
   },
 };
 
@@ -60,7 +60,9 @@ export interface AtmospherePresetMeta {
   label: string;
   relativeHumidityPct: number;
   fogDensity: number;
+  visibilityM: number | null;
   temperatureC: number;
+  aerosolKind: 'clear-air' | 'water-mist' | 'theatrical-haze' | 'dense-fog';
   note: string;
 }
 
@@ -70,43 +72,53 @@ export const ATMOSPHERE_PRESETS: Record<
 > = {
   'dry-indoor': {
     id: 'dry-indoor',
-    label: 'Dry Indoor / AC (RH 45%)',
+    label: 'Clear Air / AC Indoor (RH 45%)',
     relativeHumidityPct: 45,
     fogDensity: 0,
+    visibilityM: null,
     temperatureC: 23,
-    note: 'Udara AC standar tanpa kabut.',
+    aerosolKind: 'clear-air',
+    note: 'Udara jernih tanpa partikel kabut/aerosol (atenuasi optik ≈ 0 pada jarak indoor).',
   },
   'humid-waterpark': {
     id: 'humid-waterpark',
-    label: 'Humid / Waterpark (RH 85%)',
+    label: 'Waterpark / Humid Mist Ringan (RH 85%)',
     relativeHumidityPct: 85,
     fogDensity: 0.18,
+    visibilityM: 120,
     temperatureC: 29,
-    note: 'Kelembaban tinggi + uap/mist ringan area kolam.',
+    aerosolKind: 'water-mist',
+    note: 'Memodelkan mist air / semprotan ringan (visibility asumsi 120 m). RH saja tanpa aerosol tidak menurunkan lux.',
   },
   'stage-haze': {
     id: 'stage-haze',
-    label: 'Stage Haze Ringan (RH 60%)',
+    label: 'Stage Haze Ringan (Visibility ~60 m)',
     relativeHumidityPct: 60,
     fogDensity: 0.35,
+    visibilityM: 60,
     temperatureC: 24,
-    note: 'Hazer panggung untuk menampakkan berkas sinar.',
-  },
-  'heavy-fog': {
-    id: 'heavy-fog',
-    label: 'Heavy Fog / Efek Kabut Tebal (RH 92%)',
-    relativeHumidityPct: 92,
-    fogDensity: 0.7,
-    temperatureC: 24,
-    note: 'Atmosfer berkabut tebal yang melemahkan kontras & lumen jarak jauh.',
+    aerosolKind: 'theatrical-haze',
+    note: 'Hazer panggung ringan untuk menampakkan berkas sinar.',
   },
   'outdoor-mist': {
     id: 'outdoor-mist',
-    label: 'Outdoor Night Mist / Embun (RH 95%)',
+    label: 'Outdoor Mist / Embun Tebal (Visibility ~40 m)',
     relativeHumidityPct: 95,
     fogDensity: 0.5,
+    visibilityM: 40,
     temperatureC: 22,
-    note: 'Kabut tipis / embun malam outdoor dengan kelembaban tinggi.',
+    aerosolKind: 'water-mist',
+    note: 'Mist atau embun sedang (visibility asumsi 40 m).',
+  },
+  'heavy-fog': {
+    id: 'heavy-fog',
+    label: 'Heavy Fog / Kabut Tebal (Visibility ~18 m)',
+    relativeHumidityPct: 92,
+    fogDensity: 0.7,
+    visibilityM: 18,
+    temperatureC: 24,
+    aerosolKind: 'dense-fog',
+    note: 'Kabut tebal yang melemahkan kontras & lumen secara signifikan.',
   },
 };
 
@@ -114,13 +126,23 @@ export interface AtmosphereExtinction {
   extinctionBeta: number;
   fogBeta: number;
   humidityBeta: number;
+  visibilityM: number | null;
+  aerosolState: 'clear-air' | 'haze-or-mist' | 'dense-fog';
+  basis: string;
+  humidityCaveat: string;
   veilingScatterFraction: number;
   transmissionAtDistance: (distanceM: number) => number;
 }
 
 /**
- * Pure Beer-Lambert + high-humidity Mie/mist attenuation & veiling scatter model.
- * Keeps `humidityBeta === 0` for RH <= 60% so existing zero-fog tests remain exact.
+ * Koschmieder-grounded atmospheric optical extinction (`beta = 3.912 / V_m` scaled
+ * conservatively from explicit `fogDensity` particulate/aerosol concentration).
+ *
+ * Scientific audit rule (`Section 11`):
+ * Relative humidity (`% RH`) alone WITHOUT liquid aerosol / mist / haze (`fogDensity == 0`)
+ * produces **0** added particulate extinction in dry/clear indoor spans (`<= 50 m`), and emits
+ * an explicit `humidityCaveat` warning when `RH >= 75%` that condensation / mist must be
+ * confirmed on site rather than guessed from RH alone.
  */
 export function computeAtmosphereExtinction(
   fogDensity = 0,
@@ -131,19 +153,37 @@ export function computeAtmosphereExtinction(
     0,
     Math.min(100, Number.isFinite(relativeHumidityPct) ? relativeHumidityPct : 50),
   );
-  const humidityExcess = Math.max(0, (clampedRh - 60) / 40);
+
+  // When particulate/aerosol fogDensity === 0, air is optically clear regardless of RH alone
+  // (water vapor molecular absorption in visible 400-700nm bands over 2-30m indoor throws is negligible).
+  // Linear optical depth coefficient `0.045 m^-1 per unit fogDensity` matches Koschmieder visibility
+  // `V = 3.912 / beta` (~87 m at fog=1.0) and stays identical to F-08 Beer-Lambert parity.
   const fogBeta = clampedFog * 0.045;
-  const humidityBeta = humidityExcess * humidityExcess * 0.035;
-  const extinctionBeta = fogBeta + humidityBeta;
-  const veilingScatterFraction = Math.min(
-    0.08,
-    clampedFog * 0.045 + humidityExcess * humidityExcess * 0.03,
-  );
+  const humidityBeta = 0; // Explicitly zero from RH alone; aerosol/mist must be modeled via fogDensity/visibility.
+  const extinctionBeta = fogBeta;
+  const visibilityM = extinctionBeta > 1e-4 ? Math.round((3.912 / extinctionBeta) * 10) / 10 : null;
+  const veilingScatterFraction = Math.min(0.1, clampedFog * 0.055);
+  const aerosolState: AtmosphereExtinction['aerosolState'] =
+    clampedFog <= 0.005 ? 'clear-air' : clampedFog >= 0.55 ? 'dense-fog' : 'haze-or-mist';
+
+  const humidityCaveat =
+    clampedRh >= 75 && clampedFog <= 0.005
+      ? `RH ${Math.round(clampedRh)}% tinggi, namun clear-air tanpa aerosol diasumsikan 0 ekstinsi; jika ada mist/embun air nyata di venue, setel kepadatan Mist/Fog secara eksplisit.`
+      : clampedRh >= 75
+        ? `Kelembaban tinggi (RH ${Math.round(clampedRh)}%) + partikulat mist/fog: risiko kondensasi optik/IP-rating tetap perlu verifikasi lapangan.`
+        : 'Udara jernih / kelembaban normal.';
 
   return {
     extinctionBeta,
     fogBeta,
     humidityBeta,
+    visibilityM,
+    aerosolState,
+    basis:
+      extinctionBeta > 0
+        ? `Koschmieder visibility estimate (V=${visibilityM} m, beta=${extinctionBeta.toFixed(4)} m^-1, forward aerosol concentration only)`
+        : 'Clear air (0 aerosol/mist extinction; visible-band water vapor absorption negligible over <50 m)',
+    humidityCaveat,
     veilingScatterFraction,
     transmissionAtDistance: (distanceM: number) =>
       Math.exp(-extinctionBeta * Math.max(0, Number.isFinite(distanceM) ? distanceM : 0)),
@@ -165,7 +205,14 @@ export function resolveDefaultAtmosphereSettings(
     (s) => Math.abs(s.ambientLux - ambientLux) <= 0.5,
   );
   return {
-    preset: fogDensity >= 0.55 ? 'heavy-fog' : fogDensity >= 0.25 ? 'stage-haze' : fogDensity > 0.05 ? 'humid-waterpark' : 'dry-indoor',
+    preset:
+      fogDensity >= 0.55
+        ? 'heavy-fog'
+        : fogDensity >= 0.25
+          ? 'stage-haze'
+          : fogDensity > 0.05
+            ? 'humid-waterpark'
+            : 'dry-indoor',
     relativeHumidityPct: fogDensity > 0.4 ? 85 : 48,
     fogDensity: Math.max(0, Math.min(1, fogDensity)),
     temperatureC: 24,

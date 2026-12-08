@@ -6,6 +6,7 @@ import type {
   HeatmapMode,
   HeatmapScale,
   ScreenGroup,
+  Vec3,
   VeldLuxProject,
   ViewportVisualMode,
 } from './types';
@@ -14,6 +15,7 @@ export const MAX_GPU_PROJECTORS = 64;
 export const MAX_GPU_SCREEN_GROUPS = 12;
 export const MAX_GPU_TEXTURE_SLOTS = 12;
 export const UNMAPPED_MEDIA_SLOT = -1;
+export const MAX_SHADOW_DIST_M = 90.0;
 const TABLE_WIDTH = 12; // 12 RGBA32F texels per projector row
 const MASK_ATLAS_GRID = 8; // 8x8 tiles = 64 projectors
 const MASK_TILE_PX = 48; // 384x384 RGBA8 mask LUT texture
@@ -205,6 +207,7 @@ export interface PackedProjectorGpuData {
   paramTexture: THREE.DataTexture;
   maskAtlasTexture: THREE.DataTexture;
   shadowMatrices: THREE.Matrix4[];
+  shadowPositions: Vec3[];
 }
 
 export function packProjectorsForGpu(
@@ -243,14 +246,16 @@ export function packProjectorsForGpu(
     .slice(0, MAX_GPU_PROJECTORS);
 
   const shadowMatrices: THREE.Matrix4[] = [];
+  const shadowPositions: Vec3[] = [];
 
   for (let i = 0; i < activeHeads.length; i++) {
     const head = activeHeads[i];
     const group = head.groupId ? groupMap.get(head.groupId) : undefined;
     const isGrouped = Boolean(group);
-    const matrices = computeProjectorMatrices(head, 0.2, 85);
+    const matrices = computeProjectorMatrices(head, 0.2, MAX_SHADOW_DIST_M);
     const invH = solveInverseHomography(head.cornerPin);
     shadowMatrices.push(matrices.viewProjMatrix);
+    shadowPositions.push({ x: head.position.x, y: head.position.y, z: head.position.z });
 
     const rowBase = i * TABLE_WIDTH * 4;
     const vp = matrices.viewProjMatrix.elements;
@@ -284,8 +289,13 @@ export function packProjectorsForGpu(
     paramData[rowBase + 30] = head.position.z;
     paramData[rowBase + 31] = effLumens;
 
-    // Texel 8: optical forward axis + mountKind (1 = floor/nadir, 0 = wall)
-    const isFloor = head.mountMode === 'nadir' || group?.orientation === 'floor' ? 1.0 : 0.0;
+    // Texel 8: optical forward axis + mountKind (0=free/independent, 1=floor/nadir, 2=grouped vertical wall)
+    const isFloor =
+      head.mountMode === 'nadir' || group?.orientation === 'floor'
+        ? 1.0
+        : isGrouped
+          ? 2.0
+          : 0.0;
     paramData[rowBase + 32] = matrices.basis.forward.x;
     paramData[rowBase + 33] = matrices.basis.forward.y;
     paramData[rowBase + 34] = matrices.basis.forward.z;
@@ -358,6 +368,7 @@ export function packProjectorsForGpu(
     paramTexture,
     maskAtlasTexture,
     shadowMatrices,
+    shadowPositions,
   };
 }
 
@@ -452,6 +463,11 @@ vec3 sampleSlotTexture(int slot, vec2 uv) {
   return texture2D(uGroupTex11, cUv).rgb;
 }
 
+float unpackDepth24(vec3 rgb) {
+  vec3 bytes = floor(rgb * 255.0 + 0.5);
+  return bytes.r / 256.0 + bytes.g / 65536.0 + bytes.b / 16777216.0;
+}
+
 vec3 turboColormap(float x) {
   float t = clamp(x, 0.0, 1.0);
   vec3 c0 = vec3(0.114, 0.062, 0.480);
@@ -527,17 +543,19 @@ void main() {
 
     vec3 surfN = nW;
     float rawDot = dot(surfN, -rVec / rDist);
-    if (abs(nW.y) < 0.5 && rawDot < 0.0) {
+    // Allow double-sided / reversed-normal receivers to receive light when unoccluded;
+    // linear 24-bit shadow atlas blocks opaque back-walls below.
+    if (rawDot < 0.0) {
       surfN = -surfN;
       rawDot = -rawDot;
     }
     float cosInc = max(0.0, rawDot);
-    if (cosInc <= 0.01) continue;
+    if (cosInc <= 0.02) continue;
 
     float wFold = 1.0;
-    if (fwdKind.w > 0.5) {
+    if (fwdKind.w > 0.5 && fwdKind.w < 1.5) {
       wFold = smoothstep(0.1392, 0.1736, surfN.y);
-    } else {
+    } else if (fwdKind.w >= 1.5) {
       float horizNorm = length(surfN.xz);
       wFold = smoothstep(0.1392, 0.1736, horizNorm);
     }
@@ -548,10 +566,10 @@ void main() {
       float tileCol = mod(float(i), 8.0);
       float tileRow = floor(float(i) / 8.0);
       vec2 shadowUv = (vec2(tileCol, tileRow) + clamp(rawUv, 0.004, 0.996)) / 8.0;
-      float storedDepth = texture2D(uShadowAtlas, shadowUv).r;
-      float fragDepth = 0.5 * (ndc.z + 1.0);
-      float bias = max(0.0025, 0.009 * (1.0 - cosInc));
-      if (fragDepth - bias > storedDepth) {
+      float storedNorm = unpackDepth24(texture2D(uShadowAtlas, shadowUv).rgb);
+      float storedDistM = storedNorm * 90.0;
+      float biasM = max(0.03, 0.10 * (1.0 - cosInc)) + 0.004 * rDist;
+      if (storedNorm < 0.999 && (rDist - biasM > storedDistM)) {
         vis = 0.0;
       }
     }

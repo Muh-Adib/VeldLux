@@ -11,6 +11,7 @@ import {
   getVenueMeshBuffers,
   headForwardVector,
   MAX_GPU_TEXTURE_SLOTS,
+  MAX_SHADOW_DIST_M,
   measureHead,
   packProjectorsForGpu,
   resolveProjectorMediaSlots,
@@ -77,41 +78,45 @@ interface Viewport3DProps {
   importBanner?: Import3DBannerState | null;
 }
 
-const SHADOW_ATLAS_SIZE = 2048;
-const SHADOW_TILE = 256; // 8x8 tiles = 64 projectors
+const SHADOW_ATLAS_FALLBACK = 2048;
 const EMPTY_LAYER_BUFFERS: LayerMeshBuffer[] = [];
 
 const DEPTH_PACK_VERT = /* glsl */ `
-varying float vClipZ;
-varying float vClipW;
 varying vec3 vWorldPos;
 varying vec3 vWorldNorm;
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorldPos = wp.xyz;
   vWorldNorm = normalize(mat3(modelMatrix) * normal);
-  vec4 cp = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  vClipZ = cp.z;
-  vClipW = cp.w;
-  gl_Position = cp;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
 
 const DEPTH_PACK_FRAG = /* glsl */ `
 precision highp float;
-varying float vClipZ;
-varying float vClipW;
 varying vec3 vWorldPos;
 varying vec3 vWorldNorm;
 uniform int uClipCeilingLid;
 uniform float uCeilingClipY;
+uniform vec3 uProjPos;
+uniform float uMaxShadowDist;
+
+vec3 packDepth24(float v) {
+  float x = clamp(v, 0.0, 1.0 - 1.0 / 16777216.0);
+  float s = x * 256.0;
+  float r = floor(s);
+  s = fract(s) * 256.0;
+  float g = floor(s);
+  float b = floor(fract(s) * 256.0);
+  return vec3(r, g, b) / 255.0;
+}
+
 void main() {
   if (uClipCeilingLid == 1 && vWorldPos.y > uCeilingClipY && abs(vWorldNorm.y) > 0.75) {
     discard;
   }
-  float ndcZ = vClipZ / max(0.0001, vClipW);
-  float d = clamp(0.5 * (ndcZ + 1.0), 0.0, 1.0);
-  gl_FragColor = vec4(d, d, d, 1.0);
+  float normDist = clamp(length(vWorldPos - uProjPos) / max(1.0, uMaxShadowDist), 0.0, 1.0);
+  gl_FragColor = vec4(packDepth24(normDist), 1.0);
 }
 `;
 
@@ -318,16 +323,28 @@ function VenueMeshRenderer({
     return next;
   }, [project, headSlotMap, gpuEpoch]);
 
-  // 8x8 Depth Shadow Atlas RenderTarget (rendered cleanly on state change, not every idle frame!)
+  // 8x8 24-bit Linear Depth Shadow Atlas (4096 -> 512px/tile on desktop GPU, 2048 -> 256px/tile on SwiftShader)
+  const shadowAtlasSize = useMemo(() => {
+    try {
+      const ctx = gl.getContext();
+      const dbg = ctx.getExtension('WEBGL_debug_renderer_info');
+      const rendererStr = dbg ? String(ctx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '') : '';
+      if (/swiftshader/i.test(rendererStr)) return SHADOW_ATLAS_FALLBACK;
+      return gl.capabilities.maxTextureSize >= 4096 ? 4096 : SHADOW_ATLAS_FALLBACK;
+    } catch {
+      return SHADOW_ATLAS_FALLBACK;
+    }
+  }, [gl]);
+
   const shadowAtlasRT = useMemo(() => {
-    return new THREE.WebGLRenderTarget(SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE, {
+    return new THREE.WebGLRenderTarget(shadowAtlasSize, shadowAtlasSize, {
       minFilter: THREE.NearestFilter,
       magFilter: THREE.NearestFilter,
       format: THREE.RGBAFormat,
-      type: THREE.HalfFloatType,
+      type: THREE.UnsignedByteType,
       depthBuffer: true,
     });
-  }, [gpuEpoch]);
+  }, [shadowAtlasSize, gpuEpoch]);
 
   useEffect(() => {
     return () => shadowAtlasRT.dispose();
@@ -344,19 +361,22 @@ function VenueMeshRenderer({
       uniforms: {
         uClipCeilingLid: { value: project.venue.ceilingLidHidden === false ? 0 : 1 },
         uCeilingClipY: { value: Math.min(3.65, project.venue.bounds.max.y - 0.6) },
+        uProjPos: { value: new THREE.Vector3() },
+        uMaxShadowDist: { value: MAX_SHADOW_DIST_M },
       },
     });
 
     const hasIsolated = project.venue.layers.some((l) => l.isolated);
     for (const layer of project.venue.layers) {
-      // Overhead steel trusses are rigging mounts (projectors hang on drop brackets beneath them);
-      // receiver walls, interior floors, KOL columns ('occluder'), and soffits cast physical shadows.
+      // Overhead steel trusses are rigging mounts; ALL visible receiver & occluder
+      // geometry (walls, floors, columns, props, partitions) cast real first-hit shadows!
       if (layer.role === 'excluded' || layer.role === 'truss' || !layer.visible) continue;
-      if (layer.id.includes('floor') || layer.id === 'layer-magic-splash1') continue;
       if (hasIsolated && !layer.isolated) continue;
       const geo = layerGeometries.get(layer.id);
       if (geo) {
-        shadowScene.add(new THREE.Mesh(geo, depthMat));
+        const caster = new THREE.Mesh(geo, depthMat);
+        caster.frustumCulled = false;
+        shadowScene.add(caster);
       }
     }
     // Also add explicit soffit boxes into shadow caster scene
@@ -366,7 +386,9 @@ function VenueMeshRenderer({
       const bg = new THREE.BoxGeometry(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
       bg.translate((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
       extraGeos.push(bg);
-      shadowScene.add(new THREE.Mesh(bg, depthMat));
+      const soffitMesh = new THREE.Mesh(bg, depthMat);
+      soffitMesh.frustumCulled = false;
+      shadowScene.add(soffitMesh);
     }
 
     const cam = new THREE.Camera();
@@ -377,6 +399,7 @@ function VenueMeshRenderer({
     const prevClearColor = gl.getClearColor(new THREE.Color());
     const prevClearAlpha = gl.getClearAlpha();
 
+    const tileSize = Math.floor(shadowAtlasSize / 8);
     gl.setRenderTarget(shadowAtlasRT);
     gl.setScissorTest(false);
     gl.setClearColor(new THREE.Color(1, 1, 1), 1);
@@ -386,12 +409,14 @@ function VenueMeshRenderer({
     for (let i = 0; i < packed.shadowMatrices.length; i++) {
       const col = i % 8;
       const row = Math.floor(i / 8);
-      const vx = col * SHADOW_TILE;
-      const vy = row * SHADOW_TILE;
-      gl.setViewport(vx, vy, SHADOW_TILE, SHADOW_TILE);
-      gl.setScissor(vx, vy, SHADOW_TILE, SHADOW_TILE);
+      const vx = col * tileSize;
+      const vy = row * tileSize;
+      gl.setViewport(vx, vy, tileSize, tileSize);
+      gl.setScissor(vx, vy, tileSize, tileSize);
       gl.clear(true, true, false);
 
+      const pos = packed.shadowPositions[i];
+      if (pos) depthMat.uniforms.uProjPos.value.set(pos.x, pos.y, pos.z);
       cam.projectionMatrix.copy(packed.shadowMatrices[i]);
       cam.projectionMatrixInverse.copy(packed.shadowMatrices[i]).invert();
       gl.render(shadowScene, cam);
@@ -408,10 +433,13 @@ function VenueMeshRenderer({
   }, [
     gl,
     shadowAtlasRT,
+    shadowAtlasSize,
     packed,
     layerGeometries,
     project.venue.layers,
     project.venue.soffits,
+    project.venue.ceilingLidHidden,
+    project.venue.bounds.max.y,
     showTrusses,
   ]);
 
@@ -1225,7 +1253,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           Measured Distance:{' '}
           {project.displayUnit === 'mm'
             ? `${Math.round(measureDistM * 1000)} mm`
-            : `${measureDistM.toFixed(3)} m`}
+            : project.displayUnit === 'cm'
+              ? `${(measureDistM * 100).toFixed(1)} cm`
+              : `${measureDistM.toFixed(3)} m`}
         </div>
       )}
 
