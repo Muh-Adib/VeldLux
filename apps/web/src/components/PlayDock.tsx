@@ -2738,7 +2738,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                 <div className="min-w-[210px] flex-1">
                   <div className="flex justify-between text-slate-200">
                     <span className="font-medium">
-                      Visitor Path (`WASD` + `Q/E` · `Shift` Sprint)
+                      Visitor Path (WASD + Q/E · Shift Sprint)
                     </span>
                     <span className="font-mono text-cyan-300">
                       {Math.round(walkthroughProgress * 100)}%

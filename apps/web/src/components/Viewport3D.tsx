@@ -22,6 +22,7 @@ import {
   PROJECTOR_CATALOG,
   resolveProjectorMediaSlots,
   resolveStageDatum,
+  resolveVenueFloorZones,
   updateVenueReceiverUniforms,
   type CameraMode,
   type LayerMeshBuffer,
@@ -1634,6 +1635,8 @@ function CameraRig({
     [project.scaleFigures, selectedId],
   );
 
+  const floorZones = useMemo(() => resolveVenueFloorZones(project.venue), [project.venue]);
+
   const walkPos = useMemo((): [number, number, number] => {
     if (selectedScaleFigure) {
       return [
@@ -1644,10 +1647,30 @@ function CameraRig({
     }
     const t = Math.max(0, Math.min(1, walkthroughProgress));
     if (!isWahana) {
+      if (floorZones.length >= 2) {
+        const scaled = t * (floorZones.length - 1);
+        const idx = Math.min(floorZones.length - 2, Math.floor(scaled));
+        const frac = scaled - idx;
+        const z0 = floorZones[idx]!;
+        const z1 = floorZones[idx + 1]!;
+        const x0 = (z0.minX + z0.maxX) * 0.5;
+        const x1 = (z1.minX + z1.maxX) * 0.5;
+        const y0 = (z0.floorY ?? venueBounds.min.y) + 1.65;
+        const y1 = (z1.floorY ?? venueBounds.min.y) + 1.65;
+        const cz0 = (z0.minZ + z0.maxZ) * 0.5;
+        const cz1 = (z1.minZ + z1.maxZ) * 0.5;
+        return [
+          x0 + (x1 - x0) * frac,
+          y0 + (y1 - y0) * frac,
+          cz0 + (cz1 - cz0) * frac,
+        ];
+      }
+      const fz0 = floorZones[0];
       return [
-        venueBounds.min.x + 1.5 + t * Math.max(2, venueBounds.max.x - venueBounds.min.x - 3),
-        venueBounds.min.y + 1.65,
-        cz,
+        (fz0 ? fz0.minX + 1.0 : venueBounds.min.x + 1.5) +
+          t * Math.max(2, (fz0 ? fz0.maxX - fz0.minX - 2.0 : venueBounds.max.x - venueBounds.min.x - 3)),
+        (fz0?.floorY ?? venueBounds.min.y) + 1.65,
+        fz0 ? (fz0.minZ + fz0.maxZ) * 0.5 : cz,
       ];
     }
     if (t < 0.65) {
@@ -1656,22 +1679,34 @@ function CameraRig({
     }
     const k = (t - 0.65) / 0.35;
     return [44.5 - k * 23.5, 1.65, -101.45];
-  }, [selectedScaleFigure, walkthroughProgress, isWahana, venueBounds, cz]);
+  }, [selectedScaleFigure, walkthroughProgress, isWahana, floorZones, venueBounds, cz]);
 
   const walkTarget = useMemo((): [number, number, number] => {
     if (selectedScaleFigure) {
       const rad = (selectedScaleFigure.yawDeg * Math.PI) / 180;
       const eyeY = selectedScaleFigure.position.y + Math.max(1.0, selectedScaleFigure.heightM - 0.11);
       return [
-        selectedScaleFigure.position.x - Math.sin(rad) * 1.2,
-        eyeY,
-        selectedScaleFigure.position.z - Math.cos(rad) * 1.2,
+        selectedScaleFigure.position.x - Math.sin(rad) * 2.4,
+        eyeY - 0.14,
+        selectedScaleFigure.position.z - Math.cos(rad) * 2.4,
       ];
+    }
+    if (!isWahana && floorZones.length >= 2) {
+      const scaled = Math.max(0, Math.min(1, walkthroughProgress)) * (floorZones.length - 1);
+      const idx = Math.min(floorZones.length - 2, Math.floor(scaled));
+      const z0 = floorZones[idx]!;
+      const z1 = floorZones[idx + 1]!;
+      let dx = (z1.minX + z1.maxX) * 0.5 - (z0.minX + z0.maxX) * 0.5;
+      let dz = (z1.minZ + z1.maxZ) * 0.5 - (z0.minZ + z0.maxZ) * 0.5;
+      const len = Math.hypot(dx, dz) || 1;
+      dx /= len;
+      dz /= len;
+      return [walkPos[0] + dx * 2.4, walkPos[1] - 0.12, walkPos[2] + dz * 2.4];
     }
     const dx = isWahana ? (walkthroughProgress < 0.65 ? -0.16 : -1.0) : 1.0;
     const dz = isWahana ? (walkthroughProgress < 0.65 ? -0.98 : 0.0) : 0.0;
-    return [walkPos[0] + dx * 1.2, walkPos[1], walkPos[2] + dz * 1.2];
-  }, [selectedScaleFigure, walkthroughProgress, isWahana, walkPos]);
+    return [walkPos[0] + dx * 2.4, walkPos[1] - 0.12, walkPos[2] + dz * 2.4];
+  }, [selectedScaleFigure, walkthroughProgress, isWahana, floorZones, walkPos]);
 
   const orthoZoom = Math.max(4, Math.min(36, 480 / Math.max(spanX, spanZ)));
   const elevZoom = Math.max(6, Math.min(42, 460 / Math.max(spanX, spanY * 2.2, spanZ)));
@@ -1991,18 +2026,20 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </mesh>
         )}
 
-        {/* User-placed & draggable Human Scale Figures (no default center anomaly!) */}
-        {(effectiveProject.scaleFigures ?? []).map((fig) => (
-          <ScaleFigureVisual
-            key={fig.id}
-            figure={fig}
-            selected={selectedId === fig.id}
-            onSelect={() => {
-              onSelectLayer?.(null);
-              onSelect(fig.id);
-            }}
-          />
-        ))}
+        {/* User-placed & draggable Human Scale Figures (hidden only when occupying that figure's own 1st-person eye POV) */}
+        {(effectiveProject.scaleFigures ?? [])
+          .filter((fig) => !(effectiveProject.cameraMode === 'walkthrough' && selectedId === fig.id))
+          .map((fig) => (
+            <ScaleFigureVisual
+              key={fig.id}
+              figure={fig}
+              selected={selectedId === fig.id}
+              onSelect={() => {
+                onSelectLayer?.(null);
+                onSelect(fig.id);
+              }}
+            />
+          ))}
 
         {effectiveProject.humanReferenceVisible === true &&
           (effectiveProject.scaleFigures?.length ?? 0) === 0 && (

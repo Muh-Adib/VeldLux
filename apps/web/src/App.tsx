@@ -11,6 +11,7 @@ import {
   loadVenueFrom3DAsset,
   parseDxfToFloorPlan,
   ProjectStore,
+  raycastVenue,
   registerVenueMeshBuffers,
   resolveVenueFloorZones,
   toggleSurfaceTargetFromPick,
@@ -962,15 +963,27 @@ export const App: React.FC = () => {
       const b = cur.venue.bounds;
       let px = (b.min.x + b.max.x) * 0.5;
       let pz = (b.min.z + b.max.z) * 0.5;
+      let baseFloorY = b.min.y;
+      let defaultYawDeg = 0;
       if (zones.length > 0) {
         const z = zones[existing.length % zones.length]!;
         px = (z.minX + z.maxX) * 0.5;
         pz = (z.minZ + z.maxZ) * 0.5;
+        if (z.floorY !== undefined) baseFloorY = z.floorY;
+        if (z.maxX - z.minX > z.maxZ - z.minZ) defaultYawDeg = -90;
       }
       const offsetIdx = existing.length;
       px = Math.round((px + ((offsetIdx % 3) - 1) * 0.85) * 100) / 100;
       pz = Math.round((pz + (Math.floor(offsetIdx / 3) % 3) * 0.85) * 100) / 100;
-      const py = Math.round(b.min.y * 100) / 100;
+      const floorHit = raycastVenue(
+        { x: px, y: Math.min(b.max.y - 0.1, baseFloorY + 2.6), z: pz },
+        { x: 0, y: -1, z: 0 },
+        cur.venue,
+        ['receiver'],
+      );
+      const snappedY =
+        floorHit.hit && floorHit.hitNormal.y > 0.5 ? floorHit.hitPoint.y : baseFloorY;
+      const py = Math.round(snappedY * 100) / 100;
       const heightM = kind === 'child' ? 1.2 : 1.72;
       const id = `person-${Date.now().toString(36).slice(-4)}-${offsetIdx + 1}`;
       const fig: ScaleFigure = {
@@ -979,7 +992,7 @@ export const App: React.FC = () => {
         kind,
         heightM,
         position: { x: px, y: py, z: pz },
-        yawDeg: 0,
+        yawDeg: defaultYawDeg,
       };
       dispatch({ type: 'UPSERT_SCALE_FIGURES', figures: [fig] });
       setSelectedId(id);
@@ -1447,12 +1460,12 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {/* Non-blocking status pill */}
+          {/* Non-blocking status pill (left-aligned below layer toggles so it never overlaps camera presets) */}
           {statusNotice && (
             <div
               role="status"
               aria-live="polite"
-              className="pointer-events-none absolute left-1/2 top-12 z-30 -translate-x-1/2 rounded-full border border-cyan-500/40 bg-[#0d121b]/95 px-3.5 py-1 text-xs font-medium text-cyan-200 shadow-lg"
+              className="pointer-events-none absolute left-3 top-11 z-30 rounded-full border border-cyan-500/40 bg-[#0d121b]/95 px-3.5 py-1 text-xs font-medium text-cyan-200 shadow-lg"
             >
               {statusNotice}
             </div>
