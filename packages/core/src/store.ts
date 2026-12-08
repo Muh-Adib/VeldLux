@@ -551,11 +551,13 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
             ? raw.name.trim()
             : `PJ-${String(baseIndex + idx + 1).padStart(2, '0')}`;
         const position = raw.position ?? { x: 0, y: 3.2, z: 0 };
+        const resolvedGroupId =
+          raw.groupId && state.groups.some((g) => g.id === raw.groupId) ? raw.groupId : '';
         return hydrateProjectorHead({
           ...raw,
           id,
           name,
-          groupId: '',
+          groupId: resolvedGroupId,
           position,
           mediaMode: raw.mediaMode ?? (raw.customMediaUrl ? 'custom-media' : 'calibration-1to1'),
           fitMode: raw.fitMode ?? 'stretch',
@@ -1158,11 +1160,13 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
         name: String(o.name ?? `Projector ${projectors.length + 1}`),
         specId: matchedSpec.id,
         groupId:
-          o.blendGroupId !== undefined
-            ? String(o.blendGroupId)
-            : groups.length > 0
-              ? (isNadir ? groups[groups.length - 1]!.id : groups[0]!.id)
-              : '',
+          typeof o.blendGroupId === 'string'
+            ? o.blendGroupId
+            : o.blendGroupId === null
+              ? ''
+              : groups.length > 0
+                ? (isNadir ? groups[groups.length - 1]!.id : groups[0]!.id)
+                : '',
         power: o.isPoweredOn !== false && o.power !== false,
         beamPreview: o.beamVisible !== false,
         locked: Boolean(o.isLocked),

@@ -614,6 +614,10 @@ export const App: React.FC = () => {
         scaleFactor: parsed.scaleFactor,
         sourceUnit: parsed.sourceUnit,
         onAdjustScale: async (scaleFactor, sourceUnit) => {
+          if (store.getState().workspaceMode === 'simulate') {
+            flashNotice('Simulate mode — switch to Design to adjust venue scale');
+            return;
+          }
           try {
             const reParsed = await buildParsedVenue(scaleFactor);
             dispatch({
@@ -1577,9 +1581,19 @@ export const App: React.FC = () => {
         <PlacementToolModal
           project={project}
           onApplyHeads={(heads) => {
+            const validGroupIds = new Set(store.getState().groups.map((g) => g.id));
+            const groupedCount = heads.filter((h) => Boolean(h.groupId && validGroupIds.has(h.groupId))).length;
             dispatch({ type: 'ADD_PROJECTOR', projectors: heads });
             if (heads[0]?.id) setSelectedId(heads[0].id);
-            flashNotice(`Added ${heads.length} independent calibrated Projector Heads`);
+            if (groupedCount === 0) {
+              flashNotice(`Added ${heads.length} independent calibrated Projector Heads`);
+            } else if (groupedCount === heads.length) {
+              flashNotice(`Added ${heads.length} grouped calibrated Projector Heads`);
+            } else {
+              flashNotice(
+                `Added ${heads.length} calibrated Projector Heads (${groupedCount} grouped, ${heads.length - groupedCount} independent)`,
+              );
+            }
           }}
           onClose={() => setPlacementModalOpen(false)}
         />

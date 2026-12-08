@@ -353,17 +353,25 @@ export const PlayDock: React.FC<PlayDockProps> = ({
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {onImport3DFile && (
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 font-semibold text-cyan-200 hover:bg-cyan-500/25">
+                <label
+                  aria-disabled={isSimulate}
+                  className={`inline-flex items-center gap-1.5 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 font-semibold text-cyan-200 ${
+                    isSimulate
+                      ? 'cursor-not-allowed opacity-40'
+                      : 'cursor-pointer hover:bg-cyan-500/25'
+                  }`}
+                >
                   <Upload className="h-3.5 w-3.5" />
                   Import 3D / DXF
                   <input
                     type="file"
                     accept=".fbx,.glb,.gltf,.obj,.dxf,.dwg"
+                    disabled={isSimulate}
                     className="hidden"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
                       e.target.value = '';
-                      if (f) onImport3DFile(f);
+                      if (f && !isSimulate) onImport3DFile(f);
                     }}
                   />
                 </label>
@@ -618,16 +626,21 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                           try {
                             const meta = await saveMediaAsset(f);
                             setLibraryAssets((prev) => [meta, ...prev.filter((x) => x.id !== meta.id)]);
-                            if (meta.kind !== 'model') {
-                              onSetProjectorMedia(
-                                pj.id,
-                                'custom-media',
-                                toMediaLibraryRef(meta.id),
-                                meta.name,
-                                pj.fitMode,
-                                meta.kind,
-                              );
+                            if (meta.kind === 'model') {
+                              const msg = `"${meta.name}" is a 3D model — import it onto the 3D viewport instead of projector media.`;
+                              setUploadError(msg);
+                              onNotify?.(msg);
+                              return;
                             }
+                            setUploadError(null);
+                            onSetProjectorMedia(
+                              pj.id,
+                              'custom-media',
+                              toMediaLibraryRef(meta.id),
+                              meta.name,
+                              pj.fitMode,
+                              meta.kind,
+                            );
                             onNotify?.(`Assigned "${meta.name}" to ${pj.name}`);
                           } catch (err) {
                             setUploadError(String(err));
@@ -945,14 +958,14 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                       </div>
                     );
                   })()}
-                {uploadError && (
-                  <p className="mt-1 truncate text-[10px] text-rose-400" role="alert">
-                    {uploadError}
-                  </p>
-                )}
               </div>
             );
           })}
+          {uploadError && (
+            <p className="w-full basis-full text-[11px] text-rose-400" role="alert">
+              {uploadError}
+            </p>
+          )}
           </>
         )}
 

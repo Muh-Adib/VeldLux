@@ -14,6 +14,7 @@ import {
   collectAllMediaReferences,
   findMissingMediaGroups,
   findMissingMediaProjectors,
+  isIndependentProjector,
   toMediaLibraryRef,
   type VeldLuxProject,
 } from '@veldlux/core';
@@ -559,20 +560,24 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
             })}
           </ul>
 
-          {assigning && tab === 'active' && (
+          {assigning && tab === 'active' && (() => {
+            const independentProjectors = projectors.filter((pj) =>
+              isIndependentProjector({ groupId: pj.groupId ?? '' }, groups),
+            );
+            return (
             <div className="mt-3 rounded-lg border border-cyan-500/30 bg-cyan-950/20 p-3 space-y-2">
-              {(!onAssignProjector || projectors.length === 0) && groups.length === 0 && (
+              {(!onAssignProjector || independentProjectors.length === 0) && groups.length === 0 && (
                 <p className="text-[11px] text-amber-200">
-                  Belum ada proyektor atau grup target — tambahkan proyektor terlebih dahulu.
+                  Belum ada proyektor independen atau grup target — tambahkan proyektor terlebih dahulu.
                 </p>
               )}
-              {onAssignProjector && projectors.length > 0 && (
+              {onAssignProjector && independentProjectors.length > 0 && (
                 <div>
                   <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-cyan-300">
                     Assign ke Proyektor Independen
                   </p>
                   <div className="flex flex-wrap gap-1.5">
-                    {projectors.map((pj) => (
+                    {independentProjectors.map((pj) => (
                       <button
                         key={pj.id}
                         type="button"
@@ -619,7 +624,8 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
                 </div>
               )}
             </div>
-          )}
+            );
+          })()}
         </div>
       </div>
     </div>

@@ -41,6 +41,7 @@ export interface LayerMeshBuffer {
 export interface VenueMeshRuntime {
   venueId: string;
   layers: Map<string, LayerMeshBuffer>;
+  cachedBuffers: LayerMeshBuffer[];
   /** Cached BVH per role-signature + visibility mask */
   bvhCache: Map<
     string,
@@ -86,6 +87,7 @@ export function registerVenueMeshBuffers(venueId: string, buffers: LayerMeshBuff
   VENUE_MESH_REGISTRY.set(venueId, {
     venueId,
     layers: map,
+    cachedBuffers: Array.from(map.values()),
     bvhCache: new Map(),
   });
 }
@@ -93,7 +95,7 @@ export function registerVenueMeshBuffers(venueId: string, buffers: LayerMeshBuff
 export function getVenueMeshBuffers(venueId: string): LayerMeshBuffer[] | null {
   const rt = VENUE_MESH_REGISTRY.get(venueId);
   if (!rt || rt.layers.size === 0) return null;
-  return Array.from(rt.layers.values());
+  return rt.cachedBuffers;
 }
 
 export function hasVenueMeshBuffers(venueId: string): boolean {

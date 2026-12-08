@@ -12,6 +12,7 @@ import type {
 export const MAX_GPU_PROJECTORS = 64;
 export const MAX_GPU_SCREEN_GROUPS = 12;
 export const MAX_GPU_TEXTURE_SLOTS = 12;
+export const UNMAPPED_MEDIA_SLOT = -1;
 const TABLE_WIDTH = 12; // 12 RGBA32F texels per projector row
 const MASK_ATLAS_GRID = 8; // 8x8 tiles = 64 projectors
 const MASK_TILE_PX = 48; // 384x384 RGBA8 mask LUT texture
@@ -40,54 +41,77 @@ const SLOT_COLORS = [
   '#f97316',
 ];
 
-/**
- * Resolves unified GPU texture slots across explicit ScreenGroups AND independent
- * ProjectorHeads (defaulting every ungrouped head to its own full-frame slot while
- * deduplicating identical `custom-media` URLs).
- */
-export function resolveProjectorMediaSlots(project: VeldLuxProject): {
+export interface ProjectorMediaSlotResolution {
   slots: MediaSlotSource[];
   headSlotMap: Map<string, number>;
-} {
+  unmappedProjectorIds: string[];
+  unmappedGroupIds: string[];
+  capacityExceeded: boolean;
+  maxSlots: number;
+  uniqueSourcesRequired: number;
+}
+
+/**
+ * Resolves unified GPU texture slots (max 12 hardware slots alongside static uniforms)
+ * across active ScreenGroups and active independent ProjectorHeads:
+ * - Empty or muted/non-solo groups NEVER consume GPU slots ahead of active heads.
+ * - Identical `custom-media` URLs (+ mediaKind) share one slot cleanly.
+ * - Any active source beyond the 12-slot GPU budget is explicitly marked
+ *   `UNMAPPED_MEDIA_SLOT` (`-1`) instead of silently aliasing to `idx % 12` or slot `0`.
+ */
+export function resolveProjectorMediaSlots(project: VeldLuxProject): ProjectorMediaSlotResolution {
   const slots: MediaSlotSource[] = [];
   const headSlotMap = new Map<string, number>();
   const groupSlotMap = new Map<string, number>();
   const urlSlotMap = new Map<string, number>();
+  const unmappedProjectorIds: string[] = [];
+  const unmappedGroupIdSet = new Set<string>();
+  const overflowSourceKeys = new Set<string>();
   const groupMap = new Map<string, ScreenGroup>(project.groups.map((g) => [g.id, g]));
+  const anySolo = project.groups.some((g) => g.solo);
 
-  // 1. Register active/explicit ScreenGroups first
-  for (const g of project.groups) {
-    if (slots.length >= MAX_GPU_TEXTURE_SLOTS) break;
-    const hasMembers = project.projectors.some((p) => p.groupId === g.id);
-    if (!hasMembers && project.groups.length > 4) continue;
-    const slot = slots.length;
-    slots.push({
-      slot,
-      kind: 'group',
-      ownerId: g.id,
-      label: g.name,
-      color: g.color,
-      mediaMode: g.mediaMode,
-      mediaUrl: g.mediaUrl,
-      mediaName: g.mediaName,
-      mediaKind: g.mediaKind,
-      fitMode: g.fitMode,
-    });
-    groupSlotMap.set(g.id, slot);
-    if (g.mediaMode === 'custom-media' && g.mediaUrl && !urlSlotMap.has(g.mediaUrl)) {
-      urlSlotMap.set(g.mediaUrl, slot);
-    }
-  }
+  const isHeadActive = (head: VeldLuxProject['projectors'][number]): boolean => {
+    if (!head.power) return false;
+    const grp = head.groupId ? groupMap.get(head.groupId) : undefined;
+    if (grp?.muted) return false;
+    if (anySolo && (!grp || !grp.solo)) return false;
+    return true;
+  };
 
-  // 2. Map every projector to either its group slot or an independent individual slot
+  const makeUrlKey = (
+    mediaMode: MediaSlotSource['mediaMode'],
+    mediaUrl: string | undefined,
+    mediaKind: MediaSlotSource['mediaKind'],
+  ): string | undefined => {
+    if (mediaMode !== 'custom-media' || !mediaUrl) return undefined;
+    return `${mediaKind ?? 'auto'}::${mediaUrl}`;
+  };
+
+  // Pass 1: Allocate slots strictly in active-head order so empty or muted groups
+  // never evict active heads, and overflow heads map deterministically to -1.
   project.projectors.forEach((head, idx) => {
+    if (!isHeadActive(head)) return;
+
     const grp = head.groupId ? groupMap.get(head.groupId) : undefined;
     if (grp) {
-      let gSlot = groupSlotMap.get(grp.id);
-      if (gSlot === undefined && slots.length < MAX_GPU_TEXTURE_SLOTS) {
-        gSlot = slots.length;
+      const existingGroupSlot = groupSlotMap.get(grp.id);
+      if (existingGroupSlot !== undefined) {
+        headSlotMap.set(head.id, existingGroupSlot);
+        return;
+      }
+
+      const grpUrlKey = makeUrlKey(grp.mediaMode, grp.mediaUrl, grp.mediaKind);
+      if (grpUrlKey && urlSlotMap.has(grpUrlKey)) {
+        const sharedSlot = urlSlotMap.get(grpUrlKey)!;
+        groupSlotMap.set(grp.id, sharedSlot);
+        headSlotMap.set(head.id, sharedSlot);
+        return;
+      }
+
+      if (slots.length < MAX_GPU_TEXTURE_SLOTS) {
+        const slot = slots.length;
         slots.push({
-          slot: gSlot,
+          slot,
           kind: 'group',
           ownerId: grp.id,
           label: grp.name,
@@ -98,18 +122,25 @@ export function resolveProjectorMediaSlots(project: VeldLuxProject): {
           mediaKind: grp.mediaKind,
           fitMode: grp.fitMode,
         });
-        groupSlotMap.set(grp.id, gSlot);
+        groupSlotMap.set(grp.id, slot);
+        if (grpUrlKey) urlSlotMap.set(grpUrlKey, slot);
+        headSlotMap.set(head.id, slot);
+      } else {
+        headSlotMap.set(head.id, UNMAPPED_MEDIA_SLOT);
+        unmappedGroupIdSet.add(grp.id);
+        unmappedProjectorIds.push(head.id);
+        overflowSourceKeys.add(grpUrlKey ?? `group:${grp.id}`);
       }
-      headSlotMap.set(head.id, gSlot ?? 0);
       return;
     }
 
     const mediaMode =
       head.mediaMode ?? (head.customMediaUrl ? 'custom-media' : 'calibration-1to1');
     const url = mediaMode === 'custom-media' ? head.customMediaUrl : undefined;
+    const urlKey = makeUrlKey(mediaMode, url, head.mediaKind);
 
-    if (url && urlSlotMap.has(url)) {
-      headSlotMap.set(head.id, urlSlotMap.get(url)!);
+    if (urlKey && urlSlotMap.has(urlKey)) {
+      headSlotMap.set(head.id, urlSlotMap.get(urlKey)!);
       return;
     }
 
@@ -127,14 +158,41 @@ export function resolveProjectorMediaSlots(project: VeldLuxProject): {
         mediaKind: head.mediaKind,
         fitMode: head.fitMode ?? 'stretch',
       });
-      if (url) urlSlotMap.set(url, slot);
+      if (urlKey) urlSlotMap.set(urlKey, slot);
       headSlotMap.set(head.id, slot);
     } else {
-      headSlotMap.set(head.id, idx % MAX_GPU_TEXTURE_SLOTS);
+      headSlotMap.set(head.id, UNMAPPED_MEDIA_SLOT);
+      unmappedProjectorIds.push(head.id);
+      overflowSourceKeys.add(urlKey ?? `head:${head.id}`);
     }
   });
 
-  return { slots, headSlotMap };
+  // Pass 2: Assign inactive/powered-off/muted heads to an already allocated shared slot if any,
+  // otherwise UNMAPPED_MEDIA_SLOT (never stealing GPU slots or raising overflow).
+  for (const head of project.projectors) {
+    if (headSlotMap.has(head.id)) continue;
+    const grp = head.groupId ? groupMap.get(head.groupId) : undefined;
+    if (grp) {
+      const gSlot = groupSlotMap.get(grp.id);
+      headSlotMap.set(head.id, gSlot ?? UNMAPPED_MEDIA_SLOT);
+      continue;
+    }
+    const mediaMode =
+      head.mediaMode ?? (head.customMediaUrl ? 'custom-media' : 'calibration-1to1');
+    const urlKey = makeUrlKey(mediaMode, head.customMediaUrl, head.mediaKind);
+    const sharedSlot = urlKey ? urlSlotMap.get(urlKey) : undefined;
+    headSlotMap.set(head.id, sharedSlot ?? UNMAPPED_MEDIA_SLOT);
+  }
+
+  return {
+    slots,
+    headSlotMap,
+    unmappedProjectorIds,
+    unmappedGroupIds: Array.from(unmappedGroupIdSet),
+    capacityExceeded: unmappedProjectorIds.length > 0,
+    maxSlots: MAX_GPU_TEXTURE_SLOTS,
+    uniqueSourcesRequired: slots.length + overflowSourceKeys.size,
+  };
 }
 
 /**
@@ -252,7 +310,7 @@ export function packProjectorsForGpu(
     const pat = head.patternOverlay ?? 'none';
     const patId =
       pat === 'border' ? 1 : pat === 'grid' ? 2 : pat === 'checkerboard' ? 3 : pat === 'crosshair' ? 4 : 0;
-    paramData[rowBase + 44] = headSlotMap.get(head.id) ?? 0;
+    paramData[rowBase + 44] = headSlotMap.get(head.id) ?? UNMAPPED_MEDIA_SLOT;
     paramData[rowBase + 45] = curveId;
     paramData[rowBase + 46] = patId;
     paramData[rowBase + 47] = head.resX;
@@ -377,6 +435,7 @@ float evalCurve(float t, float curveId) {
 }
 
 vec3 sampleSlotTexture(int slot, vec2 uv) {
+  if (slot < 0 || slot >= 12) return vec3(0.96, 0.58, 0.06);
   vec2 cUv = clamp(uv, 0.0, 1.0);
   if (slot == 0) return texture2D(uGroupTex0, cUv).rgb;
   if (slot == 1) return texture2D(uGroupTex1, cUv).rgb;
@@ -410,11 +469,11 @@ void main() {
     discard;
   }
 
-  vec3 nW = normalize(vWorldNormal);
-  if (length(nW) < 0.001) {
-    nW = vec3(0.0, 1.0, 0.0);
-  }
+  vec3 nW = length(vWorldNormal) < 0.001 ? vec3(0.0, 1.0, 0.0) : normalize(vWorldNormal);
   if (!gl_FrontFacing) {
+    nW = -nW;
+  }
+  if (uIsFloor > 0.5 && nW.y < 0.0 && cameraPosition.y > vWorldPos.y) {
     nW = -nW;
   }
 
@@ -539,7 +598,14 @@ void main() {
       mix(sliceRect.x, sliceRect.y, warpedUv.x),
       mix(sliceRect.z, sliceRect.w, warpedUv.y)
     );
-    vec3 texRgb = sampleSlotTexture(int(meta.x + 0.5), canvasUv);
+    int slotIdx = int(floor(meta.x + 0.5));
+    vec3 texRgb;
+    if (slotIdx < 0 || slotIdx >= 12) {
+      float stripe = step(0.5, fract((warpedUv.x + warpedUv.y) * 8.0));
+      texRgb = mix(vec3(0.015, 0.012, 0.010), vec3(0.96, 0.58, 0.06), stripe);
+    } else {
+      texRgb = sampleSlotTexture(slotIdx, canvasUv);
+    }
 
     int patId = int(meta.z + 0.5);
     if (patId == 1) {
@@ -653,7 +719,7 @@ FALLBACK_WHITE_TEX.needsUpdate = true;
 
 export function createVenueReceiverMaterial(params: {
   packed: PackedProjectorGpuData;
-  groupTextures: THREE.Texture[];
+  groupTextures: ReadonlyArray<THREE.Texture | null | undefined>;
   shadowAtlas?: THREE.Texture | null;
   project: VeldLuxProject;
   isFloorLayer?: boolean;
@@ -716,7 +782,7 @@ export function updateVenueReceiverUniforms(
   mat: THREE.ShaderMaterial,
   packed: PackedProjectorGpuData,
   project: VeldLuxProject,
-  groupTextures: THREE.Texture[],
+  groupTextures: ReadonlyArray<THREE.Texture | null | undefined>,
   shadowAtlas?: THREE.Texture | null,
   visualOptions?: {
     visualMode?: ViewportVisualMode;

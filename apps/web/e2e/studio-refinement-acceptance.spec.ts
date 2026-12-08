@@ -159,6 +159,14 @@ test('Scenarios A-F & H: Blank 0-group studio, bright 3D import, independent pro
   await expect(pageA.getByTestId('layers-groups-section')).toContainText('Projection Groups (0)');
   await expect(pageA.getByTestId('layers-independent-section')).toContainText('2');
 
+  // Undo restores group; Redo deletes it cleanly back to Independent
+  await pageA.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(pageA.getByTestId('layers-groups-section')).toContainText('Projection Groups (1)');
+  await expect(pageA.getByTestId('layers-groups-section')).toContainText('Custom Wall Blend');
+  await pageA.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(pageA.getByTestId('layers-groups-section')).toContainText('Projection Groups (0)');
+  await expect(pageA.getByTestId('layers-independent-section')).toContainText('2');
+
   // Scenario F: 6-step PlayDock navigation, grouped Export menu & panel collapse persistence
   for (const stepId of ['venue', 'projectors', 'mapping', 'refine', 'groups', 'show'] as const) {
     await pageA.getByTestId(`playdock-step-${stepId}`).click();

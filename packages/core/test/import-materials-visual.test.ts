@@ -6,6 +6,7 @@ import {
   measureHead,
   packProjectorsForGpu,
   parseVenueFrom3DBufferSync,
+  ProjectStore,
   updateVenueReceiverUniforms,
 } from '../src/index';
 
@@ -62,7 +63,23 @@ describe('Wave 1 — 3D Import Material Extraction, UV Preservation & 3-Mode Stu
   });
 
   test('createVenueReceiverMaterial exposes uVisualMode & uViewportBrightness cleanly separated from physical ambientLux', () => {
-    const project = createProjectFromPreset('blank-studio', { startWithoutGroups: false });
+    const store = new ProjectStore(createProjectFromPreset('blank-studio', { startWithoutGroups: false }));
+    store.dispatch({
+      type: 'ADD_PROJECTOR',
+      projectors: [
+        {
+          id: 'pj-visual-test',
+          name: 'Floor Test Head',
+          position: { x: 0, y: 3.5, z: 0 },
+          mountMode: 'nadir',
+          pitchDeg: -90,
+          yawDeg: 0,
+          rollDeg: 0,
+          lumens: 10000,
+        },
+      ],
+    });
+    const project = store.getState();
     const packed = packProjectorsForGpu(project);
 
     const matStudio = createVenueReceiverMaterial({
@@ -79,11 +96,11 @@ describe('Wave 1 — 3D Import Material Extraction, UV Preservation & 3-Mode Stu
 
     // Updating visualMode to 'original' and 'simulation' updates uniforms without mutating physical ambientLux
     const beforeAmbient = project.ambientLux;
-    const headBefore = project.projectors[0]
-      ? measureHead(project.projectors[0], project.venue, project.ambientLux, {
-          fogDensity: project.fogDensity ?? 0,
-        })
-      : null;
+    expect(project.projectors[0]).toBeDefined();
+    const headBefore = measureHead(project.projectors[0]!, project.venue, project.ambientLux, {
+      fogDensity: project.fogDensity ?? 0,
+    });
+    expect(headBefore.centerLux).toBeGreaterThan(0);
 
     updateVenueReceiverUniforms(matStudio, packed, project, [], null, {
       visualMode: 'original',
@@ -100,11 +117,9 @@ describe('Wave 1 — 3D Import Material Extraction, UV Preservation & 3-Mode Stu
     expect(matStudio.uniforms.uVisualMode.value).toBe(2);
     expect(project.ambientLux).toBe(beforeAmbient);
 
-    if (headBefore) {
-      const headAfter = measureHead(project.projectors[0], project.venue, project.ambientLux, {
-        fogDensity: project.fogDensity ?? 0,
-      });
-      expect(headAfter.centerLux).toBeCloseTo(headBefore.centerLux, 5);
-    }
+    const headAfter = measureHead(project.projectors[0]!, project.venue, project.ambientLux, {
+      fogDensity: project.fogDensity ?? 0,
+    });
+    expect(headAfter.centerLux).toBeCloseTo(headBefore.centerLux, 5);
   });
 });

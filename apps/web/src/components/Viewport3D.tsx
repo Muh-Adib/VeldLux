@@ -17,6 +17,7 @@ import {
   resolveStageDatum,
   updateVenueReceiverUniforms,
   type CameraMode,
+  type LayerMeshBuffer,
   type PackedProjectorGpuData,
   type ProjectorHead,
   type ScreenGroup,
@@ -78,6 +79,7 @@ interface Viewport3DProps {
 
 const SHADOW_ATLAS_SIZE = 2048;
 const SHADOW_TILE = 256; // 8x8 tiles = 64 projectors
+const EMPTY_LAYER_BUFFERS: LayerMeshBuffer[] = [];
 
 const DEPTH_PACK_VERT = /* glsl */ `
 varying float vClipZ;
@@ -141,6 +143,22 @@ function VenueMeshRenderer({
 }) {
   const { gl } = useThree();
   const [texTick, setTexTick] = useState(0);
+  const [strictRev, setStrictRev] = useState(0);
+  const strictDisposedRef = useRef(false);
+
+  // React StrictMode unmounts/remounts once in dev while keeping useMemo values unless deps change;
+  // bumping strictRev after cleanup ensures GPU geometries, textures, FBOs, and materials are never used after dispose().
+  useEffect(() => {
+    if (strictDisposedRef.current) {
+      strictDisposedRef.current = false;
+      setStrictRev((r) => r + 1);
+    }
+    return () => {
+      strictDisposedRef.current = true;
+    };
+  }, []);
+
+  const gpuEpoch = contextEpoch * 1024 + strictRev;
 
   useEffect(() => {
     return subscribeMediaTextureChanges(() => {
@@ -149,7 +167,7 @@ function VenueMeshRenderer({
   }, []);
 
   ensureDefaultMagicSplashMesh(project.venue);
-  const rawBuffers = getVenueMeshBuffers(project.venue.id) ?? [];
+  const rawBuffers = getVenueMeshBuffers(project.venue.id) ?? EMPTY_LAYER_BUFFERS;
 
   // Build BufferGeometries for all registered Venue layers (preserving UVs for Original Material mode)
   const layerGeometries = useMemo(() => {
@@ -171,7 +189,7 @@ function VenueMeshRenderer({
       map.set(buf.layerId, geo);
     }
     return map;
-  }, [rawBuffers, project.venue.id, project.revision, contextEpoch]);
+  }, [rawBuffers, project.venue.id, gpuEpoch]);
 
   useEffect(() => {
     return () => {
@@ -189,10 +207,74 @@ function VenueMeshRenderer({
     [project.groups],
   );
 
-  // Unified 12-slot texture table covering BOTH explicit ScreenGroups AND independent ProjectorHeads
+  const boundedSlots = useMemo(() => slots.slice(0, MAX_GPU_TEXTURE_SLOTS), [slots]);
+
+  // Serialize procedural slot descriptors so gizmo drags / slider tweaks NEVER regenerate or leak CanvasTextures
+  const proceduralSlotSignature = useMemo(() => {
+    return boundedSlots
+      .map((slot, idx) => {
+        if (slot.mediaMode === 'custom-media' && slot.mediaUrl) {
+          return `custom:${slot.slot}`;
+        }
+        if (slot.mediaMode === 'test-pattern') {
+          return `tp:${slot.slot}:${slot.label}:${slot.color}`;
+        }
+        if (slot.kind === 'group') {
+          const g = groupLookup.get(slot.ownerId);
+          if (g) return `cal-grp:${slot.slot}:${JSON.stringify(buildCalibrationSpec(g))}`;
+        }
+        const head = headMap.get(slot.ownerId);
+        if (head) {
+          return `cal-head:${slot.slot}:${idx}:${head.id}:${head.name}:${head.resX}x${head.resY}`;
+        }
+        return `tp:${slot.slot}:${slot.label}:${slot.color}`;
+      })
+      .join('\n');
+  }, [boundedSlots, groupLookup, headMap]);
+
+  const slotTexInputsRef = useRef({ boundedSlots, groupLookup, headMap });
+  slotTexInputsRef.current = { boundedSlots, groupLookup, headMap };
+
+  const proceduralTextures = useMemo(() => {
+    void proceduralSlotSignature;
+    void gpuEpoch;
+    const {
+      boundedSlots: curSlots,
+      groupLookup: curGroups,
+      headMap: curHeads,
+    } = slotTexInputsRef.current;
+
+    return curSlots.map((slot, idx): THREE.CanvasTexture | null => {
+      if (slot.mediaMode === 'custom-media' && slot.mediaUrl) {
+        return null;
+      }
+      if (slot.mediaMode === 'test-pattern') {
+        return createTechnicalPatternTexture(slot.label, slot.color);
+      }
+      if (slot.kind === 'group') {
+        const g = curGroups.get(slot.ownerId);
+        if (g) return createCalibrationTexture(buildCalibrationSpec(g));
+      }
+      const head = curHeads.get(slot.ownerId);
+      if (head) {
+        return createCalibrationTexture(buildHeadCalibrationSpec(head, idx));
+      }
+      return createTechnicalPatternTexture(slot.label, slot.color);
+    });
+  }, [proceduralSlotSignature, gpuEpoch]);
+
+  useEffect(() => {
+    return () => {
+      for (const tex of proceduralTextures) {
+        tex?.dispose();
+      }
+    };
+  }, [proceduralTextures]);
+
+  // Unified 12-slot texture table preserving exact slot index positions across custom media & procedural textures
   const groupTextures = useMemo(() => {
     void texTick;
-    return slots.slice(0, MAX_GPU_TEXTURE_SLOTS).map((slot, idx) => {
+    return boundedSlots.map((slot, idx): THREE.Texture | undefined => {
       if (slot.mediaMode === 'custom-media' && slot.mediaUrl) {
         return getOrLoadMediaTexture(
           slot.mediaUrl,
@@ -201,20 +283,9 @@ function VenueMeshRenderer({
           slot.mediaKind,
         );
       }
-      if (slot.mediaMode === 'test-pattern') {
-        return createTechnicalPatternTexture(slot.label, slot.color);
-      }
-      if (slot.kind === 'group') {
-        const g = groupLookup.get(slot.ownerId);
-        if (g) return createCalibrationTexture(buildCalibrationSpec(g));
-      }
-      const head = headMap.get(slot.ownerId);
-      if (head) {
-        return createCalibrationTexture(buildHeadCalibrationSpec(head, idx));
-      }
-      return createTechnicalPatternTexture(slot.label, slot.color);
+      return proceduralTextures[idx] ?? undefined;
     });
-  }, [slots, groupLookup, headMap, contextEpoch, texTick]);
+  }, [boundedSlots, proceduralTextures, texTick]);
 
   // Release cached media textures & object URLs when neither groups nor independent projectors reference them
   useEffect(() => {
@@ -245,7 +316,7 @@ function VenueMeshRenderer({
     const next = packProjectorsForGpu(project, packedRef.current);
     packedRef.current = next;
     return next;
-  }, [project, headSlotMap, contextEpoch]);
+  }, [project, headSlotMap, gpuEpoch]);
 
   // 8x8 Depth Shadow Atlas RenderTarget (rendered cleanly on state change, not every idle frame!)
   const shadowAtlasRT = useMemo(() => {
@@ -256,7 +327,7 @@ function VenueMeshRenderer({
       type: THREE.HalfFloatType,
       depthBuffer: true,
     });
-  }, [contextEpoch]);
+  }, [gpuEpoch]);
 
   useEffect(() => {
     return () => shadowAtlasRT.dispose();
@@ -349,8 +420,16 @@ function VenueMeshRenderer({
     [rawBuffers],
   );
 
+  const layerMatKey = useMemo(
+    () =>
+      project.venue.layers
+        .map((l) => `${l.id}:${l.role}:${l.bounds.max.y - l.bounds.min.y < 0.25 ? 1 : 0}`)
+        .join('|'),
+    [project.venue.layers],
+  );
+
   // Per-layer ShaderMaterials so each imported mesh preserves its own source albedo + texture
-  // Built cleanly per-venue and disposed when replaced/unmounted (zero active-material use-after-dispose!)
+  // Built cleanly per-venue / layer-role change and disposed when replaced/unmounted (zero shader churn on slider drags!)
   const layerMaterials = useMemo(() => {
     const map = new Map<string, THREE.ShaderMaterial>();
     for (const layer of project.venue.layers) {
@@ -394,7 +473,7 @@ function VenueMeshRenderer({
     }
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawBuffers, project.venue.id, project.venue.layers, contextEpoch]);
+  }, [rawBuffers, project.venue.id, layerMatKey, gpuEpoch]);
 
   useEffect(() => {
     return () => {
@@ -932,6 +1011,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     () => new Map(project.groups.map((g) => [g.id, g])),
     [project.groups],
   );
+  const mediaSlotState = useMemo(() => resolveProjectorMediaSlots(project), [project]);
+  const unmappedHeadNames = useMemo(() => {
+    if (!mediaSlotState.capacityExceeded) return [];
+    const byId = new Map(project.projectors.map((p) => [p.id, p.name]));
+    return mediaSlotState.unmappedProjectorIds.map((id) => byId.get(id) ?? id);
+  }, [mediaSlotState, project.projectors]);
 
   const probeReport = useMemo(() => {
     if (!project.showHeatmapValues) return null;
@@ -1143,6 +1228,23 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           Surface {probeReport.mode.toUpperCase()} · Min {probeReport.minVal} · Avg{' '}
           {probeReport.avgVal} · Max {probeReport.maxVal} · U={Math.round(probeReport.uniformity * 100)}% · CR{' '}
           {probeReport.avgContrastRatio}:1 · estimated:simulation
+        </div>
+      )}
+
+      {mediaSlotState.capacityExceeded && (
+        <div
+          data-testid="gpu-capacity-warning"
+          role="alert"
+          className="pointer-events-auto absolute left-3 top-12 z-20 max-w-sm rounded-lg border border-amber-500/60 bg-amber-950/95 px-3 py-2 text-xs text-amber-100 shadow-xl backdrop-blur"
+        >
+          <div className="font-semibold text-amber-200">
+            GPU Media Capacity Exceeded ({mediaSlotState.uniqueSourcesRequired}/{mediaSlotState.maxSlots} unique slots)
+          </div>
+          <p className="mt-0.5 text-[11px] leading-snug text-amber-100/90">
+            Unmapped ({unmappedHeadNames.length}): {unmappedHeadNames.slice(0, 4).join(', ')}
+            {unmappedHeadNames.length > 4 ? ` +${unmappedHeadNames.length - 4} more` : ''}.
+            Unmapped heads render amber hazard stripes instead of wrong media. Share media URLs, group projectors, or power off unused heads.
+          </p>
         </div>
       )}
 
