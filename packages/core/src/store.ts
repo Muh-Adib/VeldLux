@@ -31,6 +31,7 @@ import type {
   ProjectionTargetPartition,
   ProjectorHead,
   QcAuditReport,
+  ScaleFigure,
   ScreenGroup,
   ShowCue,
   SoftEdgeCurve,
@@ -59,6 +60,7 @@ export interface EnvironmentPatch {
   ventilationAch?: number;
   atmosphere?: AtmosphereSettings;
   ceilingLidHidden?: boolean;
+  ceilingClipY?: number;
   wireframeOverlay?: boolean;
   faceNormalOverlay?: boolean;
   humanReferenceVisible?: boolean;
@@ -135,6 +137,8 @@ export type ProjectCommand =
       >;
     }
   | { type: 'DELETE_FIXTURE'; id: string }
+  | { type: 'UPSERT_SCALE_FIGURES'; figures: ScaleFigure[] }
+  | { type: 'DELETE_SCALE_FIGURE'; id: string }
   | { type: 'UPSERT_LED_WALLS'; ledWalls: LedWallGroup[] }
   | { type: 'DELETE_LED_WALL'; id: string }
   | { type: 'SET_STAGE_DATUM'; stageDatum: StageDatum }
@@ -478,6 +482,8 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'DETECT_ALL_SURFACES',
   'UPSERT_FIXTURES',
   'DELETE_FIXTURE',
+  'UPSERT_SCALE_FIGURES',
+  'DELETE_SCALE_FIGURE',
   'UPSERT_LED_WALLS',
   'DELETE_LED_WALL',
   'SET_STAGE_DATUM',
@@ -568,6 +574,10 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
               : state.venue.screenGain,
           ceilingLidHidden:
             p.ceilingLidHidden !== undefined ? p.ceilingLidHidden : state.venue.ceilingLidHidden,
+          ceilingClipY:
+            p.ceilingClipY !== undefined
+              ? Math.max(1.2, p.ceilingClipY)
+              : state.venue.ceilingClipY,
         },
       };
     }
@@ -913,6 +923,35 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
     case 'DELETE_FIXTURE':
       return { ...state, fixtures: state.fixtures.filter((f) => f.id !== cmd.id) };
 
+    case 'UPSERT_SCALE_FIGURES': {
+      const next = [...(state.scaleFigures ?? [])];
+      for (const fig of cmd.figures) {
+        const sanitized: ScaleFigure = {
+          id: fig.id || `fig-${Date.now().toString(36)}`,
+          name: (fig.name ?? '').trim() || 'Person',
+          kind: fig.kind === 'child' || fig.kind === 'operator' ? fig.kind : 'adult',
+          heightM: Number.isFinite(fig.heightM) ? Math.max(0.6, Math.min(2.4, fig.heightM)) : 1.72,
+          position: {
+            x: Number.isFinite(fig.position?.x) ? fig.position.x : 0,
+            y: Number.isFinite(fig.position?.y) ? fig.position.y : 0,
+            z: Number.isFinite(fig.position?.z) ? fig.position.z : 0,
+          },
+          yawDeg: Number.isFinite(fig.yawDeg) ? fig.yawDeg : 0,
+          castsShadow: fig.castsShadow !== false,
+        };
+        const idx = next.findIndex((x) => x.id === sanitized.id);
+        if (idx >= 0) next[idx] = sanitized;
+        else next.push(sanitized);
+      }
+      return { ...state, scaleFigures: next };
+    }
+
+    case 'DELETE_SCALE_FIGURE':
+      return {
+        ...state,
+        scaleFigures: (state.scaleFigures ?? []).filter((f) => f.id !== cmd.id),
+      };
+
     case 'UPSERT_LED_WALLS': {
       const next = [...(state.ledWalls ?? [])];
       for (const wall of cmd.ledWalls) {
@@ -1184,6 +1223,7 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       let nextProjectors = state.projectors;
       let nextGroups = state.groups;
       let nextFixtures = state.fixtures;
+      let nextScaleFigures = state.scaleFigures;
 
       if (cmd.mode === 'scale-with-devices') {
         nextProjectors = state.projectors.map((p) => ({
@@ -1207,6 +1247,14 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
             z: fx.target.z * f,
           },
         }));
+        nextScaleFigures = state.scaleFigures?.map((sf) => ({
+          ...sf,
+          position: {
+            x: sf.position.x * f,
+            y: sf.position.y * f,
+            z: sf.position.z * f,
+          },
+        }));
       } else if (cmd.mode === 'reoptimize') {
         const specId = state.projectors[0]?.specId ?? 'epson-eb-l630su';
         const plan = planVenueProjectorsAndFeasibility(
@@ -1228,6 +1276,7 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
         projectors: nextProjectors,
         groups: nextGroups,
         fixtures: nextFixtures,
+        scaleFigures: nextScaleFigures,
       });
     }
     case 'VERIFY_VENUE_SCALE':
@@ -1389,6 +1438,17 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
         lockedAxes: (o.lockedAxes as ProjectorHead['lockedAxes']) ?? undefined,
         position: { x: Number(p.x ?? 0), y: Number(p.y ?? 3.4), z: Number(p.z ?? 0) },
         mountMode: isNadir ? 'nadir' : 'wall',
+        mountOrientation:
+          o.mountOrientation === 'ceiling-inverted' || o.mountOrientation === 'tabletop'
+            ? o.mountOrientation
+            : undefined,
+        powerMode:
+          o.powerMode === 'normal' || o.powerMode === 'eco' || o.powerMode === 'custom'
+            ? o.powerMode
+            : undefined,
+        brightnessFactorPct:
+          typeof o.brightnessFactorPct === 'number' ? o.brightnessFactorPct : undefined,
+        stackCount: typeof o.stackCount === 'number' ? o.stackCount : undefined,
         pitchDeg: isNadir ? -90 : pitchDeg,
         yawDeg,
         rollDeg: isNadir ? 0 : rollDeg,
@@ -1423,6 +1483,8 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
       ? (raw.veldluxExtensions as {
           displayUnit?: VeldLuxProject['displayUnit'];
           fixtures?: VeldLuxProject['fixtures'];
+          scaleFigures?: VeldLuxProject['scaleFigures'];
+          humanReferenceVisible?: boolean;
           ledWalls?: VeldLuxProject['ledWalls'];
           stageDatum?: VeldLuxProject['stageDatum'];
           cues?: VeldLuxProject['cues'];
@@ -1435,6 +1497,8 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
             modelUrl?: string;
             scaleVerified?: boolean;
             scaleReference?: string;
+            ceilingLidHidden?: boolean;
+            ceilingClipY?: number;
             floorPlan?: Venue['floorPlan'];
             trusses?: Venue['trusses'];
             soffits?: Venue['soffits'];
@@ -1479,6 +1543,9 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     modelUrl: vMeta?.modelUrl ?? structuralVenue.modelUrl,
     scaleVerified: vMeta?.scaleVerified ?? structuralVenue.scaleVerified,
     scaleReference: vMeta?.scaleReference ?? structuralVenue.scaleReference,
+    ceilingLidHidden: vMeta?.ceilingLidHidden ?? structuralVenue.ceilingLidHidden,
+    ceilingClipY:
+      typeof vMeta?.ceilingClipY === 'number' ? vMeta.ceilingClipY : structuralVenue.ceilingClipY,
     floorPlan: fp,
     trusses: Array.isArray(vMeta?.trusses) ? vMeta.trusses : structuralVenue.trusses,
     soffits: Array.isArray(vMeta?.soffits) ? vMeta.soffits : structuralVenue.soffits,
@@ -1518,6 +1585,8 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     layoutBrightness: Number(settings.layoutViewBrightness ?? 0.45),
     heatmapMaxLux: Number(settings.heatmapMaxLux ?? 300),
     heatmapTargetLux: Number(settings.heatmapReferenceLux ?? 220),
+    humanReferenceVisible: Boolean(ext?.humanReferenceVisible ?? false),
+    scaleFigures: Array.isArray(ext?.scaleFigures) ? ext.scaleFigures : [],
     cameraMode: 'free-3d',
     workspaceMode: 'design',
     activeStep: 'surfaces',
@@ -1616,6 +1685,10 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
       // media/masks must survive a .flx round-trip. Unknown to FieldLux consumers, ignored there.
       minThrowClearanceM: h.minThrowClearanceM,
       lockedAxes: h.lockedAxes,
+      mountOrientation: h.mountOrientation,
+      powerMode: h.powerMode,
+      brightnessFactorPct: h.brightnessFactorPct,
+      stackCount: h.stackCount,
       customMediaUrl: h.customMediaUrl,
       mediaMode: h.mediaMode,
       mediaName: h.mediaName,
@@ -1665,6 +1738,8 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
     veldluxExtensions: {
       hasExplicitGroupList: true,
       displayUnit: project.displayUnit,
+      humanReferenceVisible: Boolean(project.humanReferenceVisible),
+      scaleFigures: project.scaleFigures ?? [],
       fixtures: project.fixtures,
       ledWalls: project.ledWalls ?? [],
       stageDatum: project.stageDatum,
@@ -1678,6 +1753,8 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
         modelUrl: project.venue.modelUrl,
         scaleVerified: project.venue.scaleVerified,
         scaleReference: project.venue.scaleReference,
+        ceilingLidHidden: project.venue.ceilingLidHidden,
+        ceilingClipY: project.venue.ceilingClipY,
         floorPlan: project.venue.floorPlan,
         trusses: project.venue.trusses,
         soffits: project.venue.soffits,
@@ -1966,7 +2043,8 @@ export function createMagicSplashPreset(): VeldLuxProject {
     heatmapMaxLux: 380,
     fogDensity: 0.12,
     ventilationAch: 6,
-    humanReferenceVisible: true,
+    humanReferenceVisible: false,
+    scaleFigures: [],
     cameraMode: 'free-3d',
     workspaceMode: 'design',
     activeStep: 'surfaces',
@@ -2183,7 +2261,8 @@ export function createProjectFromPreset(
     heatmapScale: 'absolute',
     heatmapTargetLux: 220,
     heatmapMaxLux: 350,
-    humanReferenceVisible: true,
+    humanReferenceVisible: false,
+    scaleFigures: [],
     cameraMode: 'free-3d',
     workspaceMode: 'design',
     activeStep: 'surfaces',

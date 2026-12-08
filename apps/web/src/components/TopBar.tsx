@@ -78,11 +78,20 @@ interface TopBarProps {
   activeProfileLabel?: string;
 }
 
-const CAMERA_MODES: Array<{ id: CameraMode; label: string }> = [
-  { id: 'free-3d', label: '3D' },
-  { id: 'top-ortho', label: 'Top' },
-  { id: 'section', label: 'Sec' },
-  { id: 'walkthrough', label: 'Walk' },
+const CAMERA_MODES: Array<{ id: CameraMode; label: string; tip: string }> = [
+  { id: 'free-3d', label: '3D', tip: 'Free 3D Orbit + WASD/QE Fly (1)' },
+  { id: 'drone', label: 'Drone', tip: '6-DOF Free-Fly Drone View — WASD + Q/E + Shift + Mouse Drag Look (V / 7)' },
+  { id: 'top-ortho', label: 'Top', tip: 'Top 1:1 Plan Orthographic (2)' },
+  { id: 'walkthrough', label: 'Walk', tip: 'Visitor 1.65m Eye-Level Walkthrough (8)' },
+];
+
+const EXTRA_CAMERA_MODES: Array<{ id: CameraMode; label: string; keyHint: string }> = [
+  { id: 'front-ortho', label: 'Front Elevation', keyHint: '3' },
+  { id: 'right-ortho', label: 'Right Elevation', keyHint: '4' },
+  { id: 'left-ortho', label: 'Left Elevation', keyHint: '5' },
+  { id: 'back-ortho', label: 'Back Elevation', keyHint: '6' },
+  { id: 'section', label: 'Section Ortho', keyHint: '0' },
+  { id: 'lens-pov', label: 'Projector Lens POV', keyHint: 'P' },
 ];
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -133,17 +142,25 @@ export const TopBar: React.FC<TopBarProps> = ({
   const jsonFileRef = useRef<HTMLInputElement>(null);
   const meshFileRef = useRef<HTMLInputElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
+  const camMenuRef = useRef<HTMLDivElement>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [camMenuOpen, setCamMenuOpen] = useState(false);
   const buildInfo = getBuildInfo();
 
   useEffect(() => {
-    if (!exportMenuOpen) return;
+    if (!exportMenuOpen && !camMenuOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setExportMenuOpen(false);
+      if (e.key === 'Escape') {
+        setExportMenuOpen(false);
+        setCamMenuOpen(false);
+      }
     };
     const onClick = (e: MouseEvent) => {
       if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
         setExportMenuOpen(false);
+      }
+      if (camMenuRef.current && !camMenuRef.current.contains(e.target as Node)) {
+        setCamMenuOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -152,7 +169,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('mousedown', onClick);
     };
-  }, [exportMenuOpen]);
+  }, [exportMenuOpen, camMenuOpen]);
 
   return (
     <header className="relative z-30 flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-1 border-b border-slate-800 bg-[#0f141e] px-2 py-1 text-[11px]">
@@ -282,21 +299,23 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Persistent Camera Modes */}
+      {/* Persistent Camera Modes + Fast Elevation / Lens POV Dropdown */}
       <div
+        ref={camMenuRef}
         role="group"
         aria-label="Camera modes"
-        title="Camera modes — keyboard: 1 Free 3D, 2 Top, 3 Section, 4 Walk (WASD/Q/E to move in Walk mode)"
-        className="flex shrink-0 items-center gap-0.5 rounded-md border border-slate-800 bg-[#090d14] p-0.5"
+        title="Camera modes — 1:3D, V:Drone, 2:Top, 3:Front, 4:Right, 5:Left, 6:Back, 8:Walk, P:Lens POV, F:Focus"
+        className="relative flex shrink-0 items-center gap-0.5 rounded-md border border-slate-800 bg-[#090d14] p-0.5"
       >
         <Camera className="ml-1.5 mr-1 h-3.5 w-3.5 text-slate-400" />
         {CAMERA_MODES.map((m) => (
           <button
             key={m.id}
             type="button"
+            title={m.tip}
             onClick={() => onCameraMode(m.id)}
             aria-pressed={project.cameraMode === m.id}
-            className={`min-h-[24px] rounded px-2 py-1 font-medium transition ${
+            className={`min-h-[24px] rounded px-1.5 py-1 font-medium transition ${
               project.cameraMode === m.id
                 ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40'
                 : 'text-slate-400 hover:text-slate-200'
@@ -305,6 +324,49 @@ export const TopBar: React.FC<TopBarProps> = ({
             {m.label}
           </button>
         ))}
+        <button
+          type="button"
+          data-testid="topbar-more-views-btn"
+          aria-label="More camera views"
+          aria-expanded={camMenuOpen}
+          onClick={() => setCamMenuOpen((o) => !o)}
+          className={`min-h-[24px] rounded px-1 py-1 transition ${
+            EXTRA_CAMERA_MODES.some((m) => m.id === project.cameraMode)
+              ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+          title="Front, Side, Back, Section & Projector Lens POV views"
+        >
+          <ChevronDown className="h-3 w-3" />
+        </button>
+
+        {camMenuOpen && (
+          <div
+            role="menu"
+            data-testid="topbar-camera-menu"
+            className="absolute left-0 top-full z-50 mt-1 w-48 rounded-lg border border-slate-700 bg-[#0d121b] p-1 text-xs shadow-2xl space-y-0.5"
+          >
+            {EXTRA_CAMERA_MODES.map((em) => (
+              <button
+                key={em.id}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onCameraMode(em.id);
+                  setCamMenuOpen(false);
+                }}
+                className={`flex w-full items-center justify-between rounded px-2 py-1.5 text-left ${
+                  project.cameraMode === em.id
+                    ? 'bg-cyan-500/20 text-cyan-200'
+                    : 'text-slate-200 hover:bg-slate-800'
+                }`}
+              >
+                <span>{em.label}</span>
+                <span className="font-mono text-[10px] text-slate-400">{em.keyHint}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* F-05 Design/Simulate workspace toggle (independent of camera modes) */}

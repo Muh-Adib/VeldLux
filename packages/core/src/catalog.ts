@@ -27,6 +27,8 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     vShiftMinPct: 0,
     vShiftMaxPct: 0,
     hShiftMaxPct: 0,
+    nativeVOffsetPct: 50,
+    ecoLumensPct: 70,
     screenSizeDiagInchRange: [40, 300],
     throwDistance100InchM: [1.1, 1.1],
     powerWatts: 143,
@@ -62,6 +64,8 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     vShiftMinPct: 0,
     vShiftMaxPct: 0,
     hShiftMaxPct: 0,
+    nativeVOffsetPct: 0,
+    ecoLumensPct: 70,
     screenSizeDiagInchRange: [55, 180],
     throwDistance100InchM: [0.95, 0.95],
     powerWatts: 335,
@@ -310,6 +314,8 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     throwRatioMax: 0.36,
     vShiftMaxPct: 0,
     hShiftMaxPct: 0,
+    nativeVOffsetPct: 55,
+    ecoLumensPct: 70,
     powerWatts: 425,
     nativeContrast: 500000,
     notes: 'Fixed 0.36:1 UST for behind-screen or soffit-mounted rigs.',
@@ -390,6 +396,8 @@ export function hydrateProjectorHead(
     lockedAxes: partial.lockedAxes,
     position: { ...partial.position },
     mountMode,
+    mountOrientation: partial.mountOrientation,
+    powerMode: partial.powerMode,
     pitchDeg: mountMode === 'nadir' ? -90 : (partial.pitchDeg ?? 0),
     yawDeg: partial.yawDeg ?? 0,
     rollDeg: partial.isPortrait ? 90 : (partial.rollDeg ?? 0),
@@ -448,7 +456,7 @@ export function validateHeadAgainstSpec(
   if (Math.abs(hShiftPct) > spec.hShiftMaxPct + 0.5) {
     issues.push(`H-Shift ${hShiftPct}% exceeds ±${spec.hShiftMaxPct}%`);
   }
-  if (beamDimsM && spec.screenSizeDiagInchRange) {
+    if (beamDimsM && spec.screenSizeDiagInchRange) {
     const diagM = Math.hypot(beamDimsM.beamWidthM, beamDimsM.beamHeightM);
     const diagInch = diagM * 39.3700787;
     const [minIn, maxIn] = spec.screenSizeDiagInchRange;
@@ -459,4 +467,37 @@ export function validateHeadAgainstSpec(
     }
   }
   return { valid: issues.length === 0, issues };
+}
+
+/**
+ * Returns total effective optical vertical shift (%) including fixed manufacturer base offset
+ * (`nativeVOffsetPct`) when `mountOrientation` is `'ceiling-inverted'` or `'tabletop'`.
+ */
+export function effectiveHeadVShiftPct(head: Pick<ProjectorHead, 'specId' | 'vShiftPct' | 'mountOrientation'>): number {
+  const spec = PROJECTOR_CATALOG[head.specId];
+  const nativeOff = spec?.nativeVOffsetPct ?? 0;
+  const mountDelta =
+    head.mountOrientation === 'ceiling-inverted'
+      ? -nativeOff
+      : head.mountOrientation === 'tabletop'
+        ? nativeOff
+        : 0;
+  return (head.vShiftPct ?? 0) + mountDelta;
+}
+
+/**
+ * Returns effective luminous flux (lm) for a single ProjectorHead accounting for
+ * per-head `powerMode` (`normal=100%`, `eco=70%`, `custom=brightnessFactorPct`), dimmer %, and stackCount.
+ */
+export function effectiveHeadLumens(
+  head: Pick<ProjectorHead, 'specId' | 'lumens' | 'powerMode' | 'brightnessFactorPct' | 'stackCount'>,
+): number {
+  const spec = PROJECTOR_CATALOG[head.specId];
+  const stack = Math.max(1, head.stackCount ?? 1);
+  const dimmer = Math.max(0, Math.min(100, head.brightnessFactorPct ?? 100)) / 100;
+  if (head.powerMode === 'eco') {
+    const ecoFrac = (spec?.ecoLumensPct ?? 70) / 100;
+    return Math.round(Math.max(0, head.lumens * ecoFrac * dimmer * stack));
+  }
+  return Math.round(Math.max(0, head.lumens * dimmer * stack));
 }

@@ -6,13 +6,16 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import type { ProjectCommand, ProjectStore, SyncMessage, VeldLuxProject } from '@veldlux/core';
 import {
   convertDwgFileToDxfText,
+  decodeVenueMeshBinary,
   DwgConverterMissingError,
   evaluateSurfacePhotometrics,
   extractVenueTargetPartitions,
+  hasVenueMeshBuffers,
   isBinaryDwg,
   isDwgFileName,
   parseDxfToFloorPlan,
   planVenueProjectorsAndFeasibility,
+  registerVenueMeshBuffers,
   resolveDwg2DxfBinary,
 } from '@veldlux/core';
 import { extractBearerToken, SessionManager, type McpSessionRecord } from './sessions';
@@ -29,6 +32,7 @@ export interface LiveSyncBridgeOptions {
 }
 
 const MAX_CAD_UPLOAD_BYTES = 50 * 1024 * 1024;
+const MAX_VENUE_MESH_BYTES = 80 * 1024 * 1024;
 
 const CORS_HEADERS: Record<string, string> = {
   'access-control-allow-origin': '*',
@@ -266,7 +270,9 @@ export function startLiveSyncBridge(
         );
       }
 
-      const sessionMatch = url.pathname.match(/^\/api\/sessions\/([^/]+?)(?:\/(rotate-token))?$/);
+      const sessionMatch = url.pathname.match(
+        /^\/api\/sessions\/([^/]+?)(?:\/(rotate-token|venue-mesh))?$/,
+      );
       if (sessionMatch) {
         let sid: string;
         try {
@@ -282,6 +288,72 @@ export function startLiveSyncBridge(
         const rec = sessions.verify(sid, token);
         if (!rec) return unauthorizedResponse('Session not found or token invalid');
         attachSessionBroadcast(rec);
+
+        if (action === 'venue-mesh') {
+          if (req.method === 'GET') {
+            const curVenueId = rec.store.getState().venue.id;
+            return Response.json(
+              {
+                ok: true,
+                sessionId: rec.id,
+                venueId: curVenueId,
+                hasVenueMeshBvh: hasVenueMeshBuffers(curVenueId),
+              },
+              { headers: CORS_HEADERS },
+            );
+          }
+          if (req.method === 'POST') {
+            const contentLength = Number(req.headers.get('content-length') ?? '0');
+            if (Number.isFinite(contentLength) && contentLength > MAX_VENUE_MESH_BYTES) {
+              return Response.json(
+                { ok: false, code: 'PAYLOAD_TOO_LARGE', error: 'Venue mesh binary exceeds 80 MB limit' },
+                { status: 413, headers: CORS_HEADERS },
+              );
+            }
+            try {
+              const rawBuf = await req.arrayBuffer();
+              if (rawBuf.byteLength > MAX_VENUE_MESH_BYTES) {
+                return Response.json(
+                  { ok: false, code: 'PAYLOAD_TOO_LARGE', error: 'Venue mesh binary exceeds 80 MB limit' },
+                  { status: 413, headers: CORS_HEADERS },
+                );
+              }
+              const decoded = decodeVenueMeshBinary(rawBuf);
+              const sessionVenueId = rec.store.getState().venue.id;
+              const targetVenueId = decoded.venueId || sessionVenueId;
+              registerVenueMeshBuffers(targetVenueId, decoded.buffers);
+              if (sessionVenueId && sessionVenueId !== targetVenueId) {
+                registerVenueMeshBuffers(sessionVenueId, decoded.buffers);
+              }
+              const triangleCount = decoded.buffers.reduce(
+                (sum, b) =>
+                  sum + Math.floor((b.indices ? b.indices.length : b.positions.length / 3) / 3),
+                0,
+              );
+              return Response.json(
+                {
+                  ok: true,
+                  sessionId: rec.id,
+                  venueId: targetVenueId,
+                  layerCount: decoded.buffers.length,
+                  triangleCount,
+                  hasVenueMeshBvh: true,
+                },
+                { headers: CORS_HEADERS },
+              );
+            } catch (err) {
+              return Response.json(
+                {
+                  ok: false,
+                  code: 'INVALID_VENUE_MESH',
+                  error: err instanceof Error ? err.message : 'Failed to decode VLM1 venue mesh payload',
+                },
+                { status: 400, headers: CORS_HEADERS },
+              );
+            }
+          }
+          return new Response('Method Not Allowed', { status: 405, headers: CORS_HEADERS });
+        }
 
         if (action === 'rotate-token' && req.method === 'POST') {
           const updated = sessions.rotateToken(sid)!;
@@ -319,7 +391,9 @@ export function startLiveSyncBridge(
             {
               ok: true,
               sessionId: rec.id,
+              venueId: s.venue.id,
               venueName: s.venue.name,
+              hasVenueMeshBvh: hasVenueMeshBuffers(s.venue.id),
               projectorCount: s.projectors.length,
               clients: sessionClients,
               toolCount,

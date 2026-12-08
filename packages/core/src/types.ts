@@ -21,7 +21,17 @@ export type PlayDockStep =
   | 'soft-edge'
   | 'masks';
 
-export type CameraMode = 'free-3d' | 'top-ortho' | 'section' | 'walkthrough';
+export type CameraMode =
+  | 'free-3d'
+  | 'drone'
+  | 'top-ortho'
+  | 'front-ortho'
+  | 'back-ortho'
+  | 'left-ortho'
+  | 'right-ortho'
+  | 'section'
+  | 'walkthrough'
+  | 'lens-pov';
 
 /**
  * F-05 Workspace Mode — independent of CameraMode.
@@ -257,6 +267,8 @@ export interface Venue {
   reflectance: number; // 0..1 (e.g. 0.60 Base Clay, 0.35 Concrete)
   screenGain?: number; // 0.5..2.5 (default 1.0 Lambertian)
   ceilingLidHidden?: boolean;
+  /** Optional cutaway height (m, Y-up) when ceilingLidHidden is true; defaults to bounds.max.y - 0.45 */
+  ceilingClipY?: number;
   bounds: Box3Bounds;
   layers: VenueLayer[];
   trusses: RiggingTruss[];
@@ -288,6 +300,10 @@ export interface ProjectorSpec {
   vShiftMinPct?: number;
   vShiftMaxPct: number;
   hShiftMaxPct: number;
+  /** Fixed built-in vertical optical offset % (e.g. +50% upright DLP 100% base offset -> -50% when ceiling-inverted). */
+  nativeVOffsetPct?: number;
+  /** Eco / quiet mode output percentage relative to normal lumens (default 70%). */
+  ecoLumensPct?: number;
   screenSizeDiagInchRange?: [number, number];
   throwDistance100InchM?: [number, number];
   powerWatts: number;
@@ -353,6 +369,10 @@ export interface ProjectorHead {
   position: Vec3;
   /** Orientation mode: 'nadir' locks Pitch=-90° and uses headingDeg (zero gimbal lock) */
   mountMode: 'wall' | 'nadir';
+  /** Physical chassis orientation for fixed-offset DLP/UST lenses ('ceiling-inverted' flips nativeVOffsetPct downward). */
+  mountOrientation?: 'ceiling-inverted' | 'tabletop';
+  /** Light source output preset: normal (100%), eco (~70%), or custom dimmer %. */
+  powerMode?: 'normal' | 'eco' | 'custom';
   /** Wall mode: Euler degrees (pitch=0 for zero-keystone). Nadir mode: headingDeg around World-Y */
   pitchDeg: number;
   yawDeg: number;
@@ -622,6 +642,18 @@ export interface QcAuditReport {
   summary: string;
 }
 
+export type ScaleFigureKind = 'adult' | 'child' | 'operator';
+
+export interface ScaleFigure {
+  id: string;
+  name: string;
+  kind: ScaleFigureKind;
+  heightM: number;
+  position: Vec3;
+  yawDeg: number;
+  castsShadow?: boolean;
+}
+
 export interface VeldLuxProject {
   version: '2.0';
   revision?: number;
@@ -645,6 +677,8 @@ export interface VeldLuxProject {
   wireframeOverlay?: boolean;
   faceNormalOverlay?: boolean;
   humanReferenceVisible?: boolean;
+  /** User-placed & draggable human scale figures (replaces hardcoded center mannequin). */
+  scaleFigures?: ScaleFigure[];
   cameraMode: CameraMode;
   /** F-05: design (mutable) vs simulate (read-only). Default 'design'. */
   workspaceMode: WorkspaceMode;
