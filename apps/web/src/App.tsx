@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   createMagicSplashPreset,
   createProjectFromPreset,
+  createProjectorAtSurfacePick,
   extractHandoffProjectSnapshot,
+  extractVenueTargetPartitions,
   extrudeVenueFromFloorPlan,
   getVenueMeshBuffers,
   importFlxJson,
@@ -10,10 +12,12 @@ import {
   parseDxfToFloorPlan,
   ProjectStore,
   registerVenueMeshBuffers,
+  toggleSurfaceTargetFromPick,
   toMediaLibraryRef,
   type FixtureKind,
   type CameraMode,
   type FloorPlanSpec,
+  type LayerRole,
   type StageFixture,
   type LayerMeshBuffer,
   type ProjectCommand,
@@ -30,6 +34,7 @@ import {
   FloorPlanStudioModal,
   HeatmapOverlayPanel,
   LensViewModal,
+  McpStatusModal,
   PlacementToolModal,
   QcAuditModal,
 } from './components/StudioModals';
@@ -59,10 +64,16 @@ import {
   rehydrateProjectAssets,
   type MissingProjectAsset,
 } from './lib/projectRehydration';
-import { Viewport3D, type Import3DBannerState, type MeasurePoints } from './components/Viewport3D';
+import {
+  Viewport3D,
+  type Import3DBannerState,
+  type MeasurePoints,
+  type SurfacePickEvent,
+  type ViewportInteractionTool,
+} from './components/Viewport3D';
 import { AddProjectorPopover } from './components/AddProjectorPopover';
 import { FeasibilityPlannerModal } from './components/FeasibilityPlannerModal';
-import { connectLiveSync, type LiveSyncClient } from './lib/liveSync';
+import { connectLiveSync, resolveMcpApiBaseUrl, type LiveSyncClient } from './lib/liveSync';
 import {
   downloadBinary,
   exportHandoffZipBytes,
@@ -109,12 +120,21 @@ export const App: React.FC = () => {
   const lastImportRef = useRef<{ bytes: ArrayBuffer; fileName: string; modelUrl?: string } | null>(null);
   const [measureMode, setMeasureMode] = useState(false);
   const [measurePts, setMeasurePts] = useState<MeasurePoints>({ p1: null, p2: null });
+  const [viewportTool, setViewportTool] = useState<ViewportInteractionTool>('select');
+  const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
+  const [pendingMountPoint, setPendingMountPoint] = useState<Vec3 | null>(null);
+  const [placeSpecId, setPlaceSpecId] = useState<string>('viewsonic-lsd400hd-st');
+  const [floorPlanDxfPrefill, setFloorPlanDxfPrefill] = useState<{
+    dxfText: string;
+    venueName: string;
+  } | null>(null);
   const [heatmapOpen, setHeatmapOpen] = useState(false);
   const [lensViewHeadId, setLensViewHeadId] = useState<string | null>(null);
   const [floorPlanModalOpen, setFloorPlanModalOpen] = useState(false);
   const [placementModalOpen, setPlacementModalOpen] = useState(false);
   const [feasibilityOpen, setFeasibilityOpen] = useState(false);
   const [qcModalOpen, setQcModalOpen] = useState(false);
+  const [mcpModalOpen, setMcpModalOpen] = useState(false);
   const [mediaManagerOpen, setMediaManagerOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
@@ -485,12 +505,24 @@ export const App: React.FC = () => {
       } else if (e.key === 'Escape') {
         if (projectsOpen || settingsOpen) return;
         if (measureMode) setMeasureMode(false);
+        if (pendingMountPoint) setPendingMountPoint(null);
+        if (viewportTool !== 'select') setViewportTool('select');
+        if (selectedLayerId) setSelectedLayerId(null);
         if (store.getState().workspaceMode === 'simulate') {
           dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'design' });
         }
         if (store.getState().cameraMode === 'walkthrough') {
           dispatch({ type: 'SET_CAMERA_MODE', mode: 'free-3d' });
         }
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedLayerId) {
+        if (store.getState().workspaceMode === 'simulate') {
+          flashNotice('Simulate mode — switch to Design to delete 3D objects');
+          return;
+        }
+        e.preventDefault();
+        dispatch({ type: 'DELETE_VENUE_LAYER', layerId: selectedLayerId });
+        setSelectedLayerId(null);
+        flashNotice('Deleted 3D object (Ctrl+Z to undo)');
       } else if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
         if (['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
         const modes: CameraMode[] = ['free-3d', 'top-ortho', 'section', 'walkthrough'];
@@ -500,7 +532,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleUndo, handleRedo, handleSaveProject, openSaveAsDialog, measureMode, projectsOpen, settingsOpen, dispatch, store, flashNotice, settings.shortcutsEnabled]);
+  }, [handleUndo, handleRedo, handleSaveProject, openSaveAsDialog, measureMode, projectsOpen, settingsOpen, dispatch, store, flashNotice, settings.shortcutsEnabled, selectedLayerId, viewportTool, pendingMountPoint]);
 
 
   const qc = useMemo(() => store.runQcAudit(), [project, store]);
@@ -528,16 +560,56 @@ export const App: React.FC = () => {
     }
     const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
     if (ext === 'dwg') {
-      const msg =
-        'Binary .dwg requires conversion to .dxf (ASCII CAD) or .glb / .obj before browser import (e.g. LibreCAD / ODA Converter).';
       setImportBanner({
-        status: 'warning',
+        status: 'loading',
         fileName: file.name,
-        message: msg,
+        message: `Mengonversi "${file.name}" via LibreDWG ke denah DXF…`,
         onDismiss: () => setImportBanner(null),
       });
-      flashNotice(msg);
-      return false;
+      try {
+        const form = new FormData();
+        form.append('file', file);
+        const res = await fetch(`${resolveMcpApiBaseUrl()}/api/cad/dwg-to-dxf`, {
+          method: 'POST',
+          body: form,
+        });
+        const payload = (await res.json()) as {
+          ok?: boolean;
+          dxfText?: string;
+          error?: string;
+        };
+        if (!res.ok || !payload.ok || !payload.dxfText) {
+          const msg =
+            payload.error ??
+            'Binary .dwg requires conversion to .dxf (ASCII CAD) or LibreDWG MCP bridge (/api/cad/dwg-to-dxf unavailable here).';
+          setImportBanner({
+            status: 'warning',
+            fileName: file.name,
+            message: msg,
+            onDismiss: () => setImportBanner(null),
+          });
+          flashNotice(msg);
+          return false;
+        }
+        setImportBanner(null);
+        setFloorPlanDxfPrefill({
+          dxfText: payload.dxfText,
+          venueName: `DWG — ${file.name.replace(/\.[^.]+$/, '')}`,
+        });
+        setFloorPlanModalOpen(true);
+        flashNotice(`Converted "${file.name}" — review CAD layers & click Extrude`);
+        return true;
+      } catch (err) {
+        const msg = `Binary .dwg requires conversion to .dxf (ASCII CAD) — server konverter DWG offline (${err instanceof Error ? err.message : String(err)}).`;
+        setImportBanner({
+          status: 'warning',
+          fileName: file.name,
+          message: msg,
+          onDismiss: () => setImportBanner(null),
+        });
+        flashNotice(msg);
+        return false;
+      }
     }
 
     setImportBanner({
@@ -560,9 +632,10 @@ export const App: React.FC = () => {
       const buildParsedVenue = async (forceScale?: number): Promise<Venue> => {
         if (ext === 'dxf') {
           const text = new TextDecoder().decode(buf);
-          const spec = parseDxfToFloorPlan(text, {
-            unitScaleM: forceScale ?? 1,
-          });
+          const spec = parseDxfToFloorPlan(
+            text,
+            forceScale !== undefined ? { unitScaleM: forceScale } : undefined,
+          );
           return extrudeVenueFromFloorPlan(spec, {
             venueId: `venue-dxf-${Date.now().toString(36)}`,
             venueName: file.name.replace(/\.[^.]+$/, ''),
@@ -701,6 +774,95 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleViewportToolChange = (nextTool: ViewportInteractionTool) => {
+    setViewportTool(nextTool);
+    setPendingMountPoint(null);
+    if (nextTool === 'measure') {
+      setMeasureMode(true);
+      setMeasurePts({ p1: null, p2: null });
+    } else if (measureMode) {
+      setMeasureMode(false);
+    }
+  };
+
+  const handlePickSurfaceAction = (pick: SurfacePickEvent) => {
+    const cur = store.getState();
+    if (cur.workspaceMode === 'simulate') {
+      flashNotice('Simulate mode — switch to Design to edit targets or place projectors');
+      return;
+    }
+    const tool = measureMode ? 'measure' : viewportTool;
+    if (tool === 'pick-target') {
+      const res = toggleSurfaceTargetFromPick(cur.venue, cur.targetPartitions ?? [], pick);
+      dispatch({ type: 'SET_TARGET_PARTITIONS', partitions: res.partitions });
+      flashNotice(
+        res.enabled
+          ? `Surface target enabled (${res.toggledId})`
+          : `Surface target disabled (${res.toggledId})`,
+      );
+      return;
+    }
+    if (tool === 'place-1click') {
+      const head = createProjectorAtSurfacePick(cur.venue, pick, {
+        specId: placeSpecId,
+        existingCount: cur.projectors.length,
+      });
+      dispatch({ type: 'ADD_PROJECTOR', projectors: [head] });
+      setSelectedId(head.id);
+      setSelectedLayerId(null);
+      flashNotice(`Placed ${head.name} aiming at ${head.targetSurface ?? pick.layerId}`);
+      return;
+    }
+    if (tool === 'place-2click') {
+      if (!pendingMountPoint) {
+        setPendingMountPoint(pick.point);
+        flashNotice('Mount point set — now click target wall or floor to aim');
+        return;
+      }
+      const head = createProjectorAtSurfacePick(cur.venue, pick, {
+        specId: placeSpecId,
+        mountPoint: pendingMountPoint,
+        existingCount: cur.projectors.length,
+      });
+      dispatch({ type: 'ADD_PROJECTOR', projectors: [head] });
+      setPendingMountPoint(null);
+      setSelectedId(head.id);
+      setSelectedLayerId(null);
+      flashNotice(`Placed ${head.name} from mount point -> target`);
+    }
+  };
+
+  const handleToggleLayerTarget = (layerId: string) => {
+    const cur = store.getState();
+    if (cur.workspaceMode === 'simulate') {
+      flashNotice('Simulate mode — switch to Design to toggle targets');
+      return;
+    }
+    const base =
+      cur.targetPartitions && cur.targetPartitions.length > 0
+        ? cur.targetPartitions
+        : extractVenueTargetPartitions(cur.venue);
+    const matching = base.filter((p) => p.layerId === layerId);
+    if (matching.length === 0) {
+      flashNotice(`No projectable surface partitions extracted for ${layerId}`);
+      return;
+    }
+    const anyEnabled = matching.some((p) => p.enabled);
+    const next = base.map((p) => (p.layerId === layerId ? { ...p, enabled: !anyEnabled } : p));
+    dispatch({ type: 'SET_TARGET_PARTITIONS', partitions: next });
+    flashNotice(!anyEnabled ? `Marked ${layerId} as projection target` : `Unmarked ${layerId} target`);
+  };
+
+  const handleDeleteVenueLayer = (layerId: string) => {
+    if (store.getState().workspaceMode === 'simulate') {
+      flashNotice('Simulate mode — switch to Design to delete 3D objects');
+      return;
+    }
+    dispatch({ type: 'DELETE_VENUE_LAYER', layerId });
+    if (selectedLayerId === layerId) setSelectedLayerId(null);
+    flashNotice('Deleted 3D object (Ctrl+Z or Restore in Scene Layers to undo)');
+  };
+
   const handleAddQuickFixture = (kind: FixtureKind) => {
     const b = project.venue.bounds;
     const cx = Math.round(((b.min.x + b.max.x) / 2) * 10) / 10;
@@ -760,8 +922,11 @@ export const App: React.FC = () => {
         onOpenMediaManager={() => setMediaManagerOpen(true)}
         onDisplayUnit={(unit) => dispatch({ type: 'SET_DISPLAY_UNIT', unit })}
         onToggleMeasure={() => {
-          setMeasureMode((m) => !m);
+          const next = !measureMode;
+          setMeasureMode(next);
           setMeasurePts({ p1: null, p2: null });
+          setViewportTool(next ? 'measure' : 'select');
+          setPendingMountPoint(null);
         }}
         onToggleHeatmap={() => setHeatmapOpen((h) => !h)}
         onOpenFloorPlanStudio={() => setFloorPlanModalOpen(true)}
@@ -769,6 +934,7 @@ export const App: React.FC = () => {
         onOpenFeasibilityPlanner={() => setFeasibilityOpen(true)}
         onOpenAddProjector={() => setAddProjectorOpen(true)}
         onOpenQcModal={() => setQcModalOpen(true)}
+        onOpenMcpModal={() => setMcpModalOpen(true)}
         onImport3DModel={handleImport3DModel}
         onImportFlx={handleImportFlx}
         onSaveLocal={() => {
@@ -887,14 +1053,25 @@ export const App: React.FC = () => {
           <>
             <LayersPanel
               project={project}
-              selectedId={selectedId}
+              selectedId={selectedLayerId ?? selectedId}
               widthPx={layoutPrefs.leftWidthPx}
-              onSelect={setSelectedId}
+              onSelect={(id) => {
+                if (project.venue.layers.some((l) => l.id === id)) {
+                  setSelectedLayerId(id);
+                  setSelectedId(null);
+                } else {
+                  setSelectedId(id);
+                  setSelectedLayerId(null);
+                }
+              }}
               onToggleLayer={(layerId, visible) =>
                 dispatch({ type: 'TOGGLE_LAYER_VISIBILITY', layerId, visible })
               }
               onIsolateLayer={(layerId) => dispatch({ type: 'ISOLATE_LAYER', layerId })}
               onSetLayerRole={(layerId, role) => dispatch({ type: 'SET_LAYER_ROLE', layerId, role })}
+              onDeleteLayer={handleDeleteVenueLayer}
+              onRestoreLayer={(layerId) => dispatch({ type: 'RESTORE_VENUE_LAYER', layerId })}
+              onRestoreAllLayers={() => dispatch({ type: 'RESTORE_ALL_VENUE_LAYERS' })}
               onUpdateGroup={(grp) => dispatch({ type: 'UPSERT_GROUPS', groups: [grp] })}
               onCreateGroupFromSelection={(name, ids, orientation = 'custom', color = '#22d3ee') =>
                 dispatch({
@@ -1148,7 +1325,7 @@ export const App: React.FC = () => {
             <div
               role="status"
               aria-live="polite"
-              className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded-full border border-cyan-500/40 bg-[#0d121b]/95 px-3.5 py-1 text-xs font-medium text-cyan-200 shadow-lg"
+              className="pointer-events-none absolute left-1/2 top-12 z-30 -translate-x-1/2 rounded-full border border-cyan-500/40 bg-[#0d121b]/95 px-3.5 py-1 text-xs font-medium text-cyan-200 shadow-lg"
             >
               {statusNotice}
             </div>
@@ -1165,13 +1342,32 @@ export const App: React.FC = () => {
           <Viewport3D
             project={project}
             selectedId={selectedId}
-            onSelect={setSelectedId}
+            onSelect={(id) => {
+              setSelectedId(id);
+              if (id) setSelectedLayerId(null);
+            }}
             showBeams={showBeams}
             showTrusses={showTrusses}
             showSoffits={showSoffits}
             measureMode={measureMode}
             measurePts={measurePts}
             onMeasurePoint={handleMeasurePoint}
+            viewportTool={measureMode ? 'measure' : viewportTool}
+            onViewportToolChange={handleViewportToolChange}
+            selectedLayerId={selectedLayerId}
+            onSelectLayer={setSelectedLayerId}
+            onDeleteLayer={handleDeleteVenueLayer}
+            onSetLayerRole={(layerId: string, role: LayerRole) =>
+              dispatch({ type: 'SET_LAYER_ROLE', layerId, role })
+            }
+            onToggleLayerVisibility={(layerId: string, visible: boolean) =>
+              dispatch({ type: 'TOGGLE_LAYER_VISIBILITY', layerId, visible })
+            }
+            onToggleLayerTarget={handleToggleLayerTarget}
+            onPickSurfaceAction={handlePickSurfaceAction}
+            pendingMountPoint={pendingMountPoint}
+            placeSpecId={placeSpecId}
+            onPlaceSpecIdChange={setPlaceSpecId}
             walkthroughProgress={walkthroughProgress}
             renderQuality={settings.renderQuality}
             visualMode={visualMode}
@@ -1599,11 +1795,17 @@ export const App: React.FC = () => {
       {floorPlanModalOpen && (
         <FloorPlanStudioModal
           initialPlan={project.venue.floorPlan}
+          initialDxfText={floorPlanDxfPrefill?.dxfText}
+          initialVenueName={floorPlanDxfPrefill?.venueName}
           onExtrude={(spec: FloorPlanSpec, venueName: string) => {
             dispatch({ type: 'EXTRUDE_FLOOR_PLAN', spec, venueName });
+            setFitCameraTick((n) => n + 1);
             flashNotice(`Extruded 2D Floor Plan into 3D Venue "${venueName}"`);
           }}
-          onClose={() => setFloorPlanModalOpen(false)}
+          onClose={() => {
+            setFloorPlanModalOpen(false);
+            setFloorPlanDxfPrefill(null);
+          }}
         />
       )}
 
@@ -1657,6 +1859,13 @@ export const App: React.FC = () => {
           qc={qc}
           onSelectHead={setSelectedId}
           onClose={() => setQcModalOpen(false)}
+        />
+      )}
+
+      {mcpModalOpen && (
+        <McpStatusModal
+          mcpConnected={mcpConnected}
+          onClose={() => setMcpModalOpen(false)}
         />
       )}
 

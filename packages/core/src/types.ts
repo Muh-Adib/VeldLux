@@ -155,6 +155,7 @@ export interface VenueLayer {
   name: string;
   role: LayerRole;
   visible: boolean;
+  deleted?: boolean;
   locked?: boolean;
   isolated?: boolean;
   bounds: Box3Bounds;
@@ -200,6 +201,7 @@ export interface FloorPlanRuler {
 export interface FloorPlanWallChain {
   id: string;
   name: string;
+  layerName?: string;
   points: Vec2[];
   closed: boolean;
   heightM: number;
@@ -219,6 +221,7 @@ export interface FloorPlanRoomPolygon {
 export interface FloorPlanPillar {
   id: string;
   name: string;
+  layerName?: string;
   center: Vec2;
   widthM: number;
   depthM: number;
@@ -231,6 +234,8 @@ export interface FloorPlanSpec {
   imageUrl?: string;
   widthUnits: number;
   heightUnits: number;
+  layers?: string[];
+  detectedUnitScaleM?: number;
   ruler: FloorPlanRuler;
   walls: FloorPlanWallChain[];
   rooms: FloorPlanRoomPolygon[];

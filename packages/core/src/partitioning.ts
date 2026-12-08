@@ -1,8 +1,10 @@
+import { getProjectorSpec, hydrateProjectorHead } from './catalog';
 import { boundsSize, getVenueMeshBuffers, resolveVenueFloorZones } from './geometry';
 import type {
   Box3Bounds,
   PartitionOrientation,
   ProjectionTargetPartition,
+  ProjectorHead,
   SurfaceMaterialPresetId,
   Vec3,
   Venue,
@@ -190,6 +192,7 @@ function clusterTrianglesByOrientation(
   positions: Float32Array,
   normals: Float32Array,
   indices?: Uint32Array,
+  venueBounds?: Box3Bounds,
 ): Map<PartitionOrientation, { areaM2: number; bounds: Box3Bounds; normalSum: Vec3 }> {
   type Bucket = { areaM2: number; bounds: Box3Bounds; normalSum: Vec3 };
   const buckets = new Map<PartitionOrientation, Bucket>();
@@ -201,6 +204,8 @@ function clusterTrianglesByOrientation(
     }
     return b;
   };
+  const vcx = venueBounds ? (venueBounds.min.x + venueBounds.max.x) / 2 : 0;
+  const vcz = venueBounds ? (venueBounds.min.z + venueBounds.max.z) / 2 : 0;
 
   const triCount = indices ? Math.floor(indices.length / 3) : Math.floor(positions.length / 9);
   for (let t = 0; t < triCount; t++) {
@@ -230,7 +235,6 @@ function clusterTrianglesByOrientation(
     const doubleArea = Math.hypot(crX, crY, crZ);
     if (doubleArea < 1e-6) continue;
 
-    // Prefer stored normal for consistent inward/outward orientation when valid
     let nx =
       (normals[i0 * 3]! + normals[i1 * 3]! + normals[i2 * 3]!) / 3 || crX / doubleArea;
     let ny =
@@ -256,10 +260,23 @@ function clusterTrianglesByOrientation(
     let ori: PartitionOrientation;
     if (ayAbs >= axAbs && ayAbs >= azAbs) {
       ori = ny >= 0 ? 'floor' : 'ceiling';
-    } else if (axAbs >= azAbs) {
-      ori = nx >= 0 ? 'wall-left' : 'wall-right';
     } else {
-      ori = nz >= 0 ? 'wall-back' : 'wall-front';
+      // Filter out outward-facing exterior shell faces on extruded / closed rooms
+      if (venueBounds) {
+        const triCx = (ax + bx + cx) / 3;
+        const triCz = (az + bz + cz) / 3;
+        const toCenterX = vcx - triCx;
+        const toCenterZ = vcz - triCz;
+        const radialLen = Math.hypot(toCenterX, toCenterZ);
+        if (radialLen > 0.2 && nx * toCenterX + nz * toCenterZ < -0.1 * radialLen) {
+          continue;
+        }
+      }
+      if (axAbs >= azAbs) {
+        ori = nx >= 0 ? 'wall-left' : 'wall-right';
+      } else {
+        ori = nz >= 0 ? 'wall-back' : 'wall-front';
+      }
     }
 
     const bucket = ensure(ori);
@@ -295,7 +312,7 @@ export function extractVenueTargetPartitions(
   const partitions: ProjectionTargetPartition[] = [];
 
   for (const layer of venue.layers) {
-    if (!layer.visible || layer.role === 'excluded' || layer.role === 'truss') continue;
+    if (layer.deleted || !layer.visible || layer.role === 'excluded' || layer.role === 'truss') continue;
 
     const lSize = boundsSize(layer.bounds);
     const lowerName = layer.name.toLowerCase();
@@ -378,6 +395,7 @@ export function extractVenueTargetPartitions(
         meshBuf.positions,
         meshBuf.normals,
         meshBuf.indices,
+        venue.bounds,
       );
       let emitted = 0;
       for (const [ori, data] of clusters.entries()) {
@@ -577,4 +595,265 @@ export function splitTargetPartition(
     }
   }
   return out;
+}
+
+function resolveViewerFacingNormal(
+  rawNormal: Vec3,
+  point: Vec3,
+  venue: Venue,
+  cameraPos?: Vec3,
+): Vec3 {
+  const nLen = Math.hypot(rawNormal.x, rawNormal.y, rawNormal.z) || 1;
+  let nx = rawNormal.x / nLen;
+  let ny = rawNormal.y / nLen;
+  let nz = rawNormal.z / nLen;
+
+  const ref = cameraPos ?? {
+    x: (venue.bounds.min.x + venue.bounds.max.x) / 2,
+    y: (venue.bounds.min.y + venue.bounds.max.y) / 2,
+    z: (venue.bounds.min.z + venue.bounds.max.z) / 2,
+  };
+  const toViewerX = ref.x - point.x;
+  const toViewerY = ref.y - point.y;
+  const toViewerZ = ref.z - point.z;
+  if (nx * toViewerX + ny * toViewerY + nz * toViewerZ < 0) {
+    nx = -nx;
+    ny = -ny;
+    nz = -nz;
+  }
+  return { x: round2(nx), y: round2(ny), z: round2(nz) };
+}
+
+function orientationFromNormal(n: Vec3): PartitionOrientation {
+  const ax = Math.abs(n.x);
+  const ay = Math.abs(n.y);
+  const az = Math.abs(n.z);
+  if (ay >= ax && ay >= az) {
+    return n.y >= 0 ? 'floor' : 'ceiling';
+  }
+  if (ax >= az) {
+    return n.x >= 0 ? 'wall-left' : 'wall-right';
+  }
+  return n.z >= 0 ? 'wall-back' : 'wall-front';
+}
+
+/**
+ * Toggles or creates a projection target partition directly from a 3D surface click
+ * (wall, floor, pillar, or ceiling) so users can point-and-pick surfaces in the viewport
+ * instead of guessing IDs in a list.
+ */
+export function toggleSurfaceTargetFromPick(
+  venue: Venue,
+  existingPartitions: ProjectionTargetPartition[] | undefined,
+  pick: { point: Vec3; normal: Vec3; layerId: string; cameraPos?: Vec3 },
+): { partitions: ProjectionTargetPartition[]; toggledId: string; enabled: boolean } {
+  const current =
+    existingPartitions && existingPartitions.length > 0
+      ? existingPartitions.map((p) => ({ ...p }))
+      : extractVenueTargetPartitions(venue);
+
+  const faceNormal = resolveViewerFacingNormal(pick.normal, pick.point, venue, pick.cameraPos);
+  const ori = orientationFromNormal(faceNormal);
+
+  // 1) Exact layerId + matching orientation + contains or nearest point
+  const candidates = current.filter(
+    (p) => p.layerId === pick.layerId && (p.orientation === ori || p.orientation === 'pillar'),
+  );
+  let matched = candidates.find(
+    (p) =>
+      pick.point.x >= p.bounds.min.x - 0.6 &&
+      pick.point.x <= p.bounds.max.x + 0.6 &&
+      pick.point.y >= p.bounds.min.y - 0.6 &&
+      pick.point.y <= p.bounds.max.y + 0.6 &&
+      pick.point.z >= p.bounds.min.z - 0.6 &&
+      pick.point.z <= p.bounds.max.z + 0.6,
+  );
+  if (!matched && candidates.length > 0) {
+    matched = candidates[0];
+  }
+  if (!matched) {
+    matched = current.find(
+      (p) =>
+        p.orientation === ori &&
+        pick.point.x >= p.bounds.min.x - 0.8 &&
+        pick.point.x <= p.bounds.max.x + 0.8 &&
+        pick.point.z >= p.bounds.min.z - 0.8 &&
+        pick.point.z <= p.bounds.max.z + 0.8,
+    );
+  }
+
+  if (matched) {
+    const nextEnabled = !matched.enabled;
+    const nextList = current.map((p) =>
+      p.id === matched!.id ? { ...p, enabled: nextEnabled } : p,
+    );
+    return { partitions: nextList, toggledId: matched.id, enabled: nextEnabled };
+  }
+
+  // Synthesize concrete clicked surface partition
+  const layer = venue.layers.find((l) => l.id === pick.layerId);
+  const vSize = boundsSize(venue.bounds);
+  const isHorizontal = ori === 'floor' || ori === 'ceiling';
+  const mountY = defaultMountY(venue, venue.bounds);
+  const halfW = isHorizontal ? Math.min(4.0, vSize.x * 0.4) : Math.min(3.0, Math.max(1.5, vSize.x * 0.25));
+  const halfH = isHorizontal ? Math.min(4.0, vSize.z * 0.4) : Math.max(1.2, (venue.bounds.max.y - venue.bounds.min.y) * 0.42);
+  const synthId = `part-pick-${pick.layerId}-${ori}-${current.length + 1}`;
+  const mat = defaultMaterialForLayer(layer, venue, ori === 'floor');
+  const synth: ProjectionTargetPartition = {
+    id: synthId,
+    name: `${layer?.name ?? 'Surface'} · ${orientationLabel(ori)} (Picked)`,
+    layerId: pick.layerId,
+    orientation: ori,
+    normal: faceNormal,
+    bounds: isHorizontal
+      ? {
+          min: { x: round2(pick.point.x - halfW), y: round2(pick.point.y - 0.05), z: round2(pick.point.z - halfH) },
+          max: { x: round2(pick.point.x + halfW), y: round2(pick.point.y + 0.05), z: round2(pick.point.z + halfH) },
+        }
+      : Math.abs(faceNormal.x) >= Math.abs(faceNormal.z)
+        ? {
+            min: { x: round2(pick.point.x - 0.1), y: round2(venue.bounds.min.y + 0.1), z: round2(pick.point.z - halfW) },
+            max: { x: round2(pick.point.x + 0.1), y: round2(venue.bounds.max.y - 0.1), z: round2(pick.point.z + halfW) },
+          }
+        : {
+            min: { x: round2(pick.point.x - halfW), y: round2(venue.bounds.min.y + 0.1), z: round2(pick.point.z - 0.1) },
+            max: { x: round2(pick.point.x + halfW), y: round2(venue.bounds.max.y - 0.1), z: round2(pick.point.z + 0.1) },
+          },
+    widthM: round2(halfW * 2),
+    heightM: round2(halfH * 2),
+    areaM2: round2(halfW * halfH * 4),
+    availableThrowM: isHorizontal
+      ? round2(Math.max(2.0, mountY - pick.point.y))
+      : round2(Math.max(2.0, Math.min(8.0, (Math.abs(faceNormal.x) >= Math.abs(faceNormal.z) ? vSize.x : vSize.z) * 0.65))),
+    mountY,
+    enabled: true,
+    materialPresetId: mat.presetId,
+    reflectance: mat.reflectance,
+    screenGain: mat.screenGain,
+    targetOverlapPct: 18,
+    subZonesX: 1,
+    subZonesY: 1,
+  };
+  return { partitions: [...current, synth], toggledId: synthId, enabled: true };
+}
+
+/**
+ * Places and aims a single ProjectorHead directly from user 3D viewport click(s):
+ * - 1-click mode: places on the viewer/interior side of `pick.point` along `faceNormal` (or overhead nadir for floor)
+ *   aimed squarely at `pick.point`. Never orbits behind walls or outside room shells.
+ * - 2-click mode (`mountPoint` -> `pick.point`): mounts at `mountPoint` and aims strictly at `pick.point`.
+ */
+export function createProjectorAtSurfacePick(
+  venue: Venue,
+  pick: { point: Vec3; normal: Vec3; layerId: string; cameraPos?: Vec3 },
+  options: {
+    specId?: string;
+    mountPoint?: Vec3;
+    throwDistanceM?: number;
+    existingCount?: number;
+  } = {},
+): ProjectorHead {
+  const faceNormal = resolveViewerFacingNormal(pick.normal, pick.point, venue, pick.cameraPos);
+  const spec = getProjectorSpec(
+    options.specId ?? (faceNormal.y >= 0.7 && !options.mountPoint ? 'epson-eb-pu1007b-elplu03s' : 'epson-eb-l630su'),
+  );
+  const rigY = defaultMountY(venue, venue.bounds);
+  const seq = (options.existingCount ?? 0) + 1;
+  const vb = venue.bounds;
+  const clampX = (x: number) =>
+    Math.max(vb.min.x + 0.35, Math.min(vb.max.x - 0.35, x));
+  const clampZ = (z: number) =>
+    Math.max(vb.min.z + 0.35, Math.min(vb.max.z - 0.35, z));
+  const clampY = (y: number) =>
+    Math.max(vb.min.y + 0.5, Math.min(Math.max(vb.min.y + 2.5, vb.max.y - 0.2), y));
+
+  let pos: Vec3;
+  if (options.mountPoint) {
+    pos = {
+      x: round2(options.mountPoint.x),
+      y: round2(options.mountPoint.y),
+      z: round2(options.mountPoint.z),
+    };
+  } else if (faceNormal.y >= 0.7) {
+    // Clicked floor -> place overhead nadir right above clicked floor point
+    const targetThrow = Math.max(2.0, options.throwDistanceM ?? rigY - pick.point.y);
+    return hydrateProjectorHead({
+      id: `pj-pick-${Date.now().toString(36)}-${seq}`,
+      name: `PJ-Floor-${seq}`,
+      specId: spec.id,
+      groupId: '',
+      position: {
+        x: round2(clampX(pick.point.x)),
+        y: round2(clampY(pick.point.y + targetThrow)),
+        z: round2(clampZ(pick.point.z)),
+      },
+      mountMode: 'nadir',
+      pitchDeg: -90,
+      yawDeg: 0,
+      rollDeg: 0,
+      throwRatio: spec.throwRatioMin,
+      vShiftPct: 0,
+      hShiftPct: 0,
+      lumens: spec.lumens,
+      targetSurface: `${pick.layerId} (Floor Pick)`,
+    });
+  } else {
+    // Clicked wall/pillar -> step along viewer/interior normal by throwDistanceM
+    const maxInteriorSpan = Math.max(
+      2.0,
+      Math.abs(faceNormal.x) >= Math.abs(faceNormal.z)
+        ? (vb.max.x - vb.min.x) * 0.7
+        : (vb.max.z - vb.min.z) * 0.7,
+    );
+    const d = Math.max(1.8, Math.min(options.throwDistanceM ?? 4.2, maxInteriorSpan));
+    pos = {
+      x: round2(clampX(pick.point.x + faceNormal.x * d)),
+      y: round2(clampY(Math.max(rigY - 0.3, pick.point.y + 0.4))),
+      z: round2(clampZ(pick.point.z + faceNormal.z * d)),
+    };
+  }
+
+  const dx = pick.point.x - pos.x;
+  const dy = pick.point.y - pos.y;
+  const dz = pick.point.z - pos.z;
+  const dist = Math.max(0.25, Math.hypot(dx, dy, dz));
+  const lookY = dy / dist;
+
+  if (lookY <= -0.9) {
+    return hydrateProjectorHead({
+      id: `pj-pick-${Date.now().toString(36)}-${seq}`,
+      name: `PJ-Pick-${seq}`,
+      specId: spec.id,
+      groupId: '',
+      position: pos,
+      mountMode: 'nadir',
+      pitchDeg: -90,
+      yawDeg: 0,
+      rollDeg: 0,
+      throwRatio: spec.throwRatioMin,
+      vShiftPct: 0,
+      hShiftPct: 0,
+      lumens: spec.lumens,
+      targetSurface: `${pick.layerId} (Picked)`,
+    });
+  }
+
+  const yawDeg = round2((Math.atan2(-dx, -dz) * 180) / Math.PI);
+  const pitchDeg = round2((Math.asin(Math.max(-0.92, Math.min(0.92, lookY))) * 180) / Math.PI);
+  return hydrateProjectorHead({
+    id: `pj-pick-${Date.now().toString(36)}-${seq}`,
+    name: `PJ-Pick-${seq}`,
+    specId: spec.id,
+    groupId: '',
+    position: pos,
+    mountMode: 'wall',
+    yawDeg,
+    pitchDeg,
+    rollDeg: 0,
+    throwRatio: spec.throwRatioMin,
+    vShiftPct: 0,
+    hShiftPct: 0,
+    lumens: spec.lumens,
+    targetSurface: `${pick.layerId} (Picked)`,
+  });
 }

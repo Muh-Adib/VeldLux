@@ -34,35 +34,9 @@ import {
 import { z } from 'zod';
 import { startLiveSyncBridge } from './bridge';
 
-const store = new ProjectStore(createMagicSplashPreset());
+export const MCP_TOOL_COUNT = 28;
 
-// Auto-hydrate real WAHANA_1.fbx triangles if present in repo data/magic-splash/
-try {
-  const defaultFbxPath = resolve(import.meta.dir, '../../../data/magic-splash/WAHANA_1.fbx');
-  const file = Bun.file(defaultFbxPath);
-  if (await file.exists()) {
-    const buf = await file.arrayBuffer();
-    const realVenue = await loadVenueFrom3DAsset(buf, 'WAHANA (1).fbx', {
-      venueId: 'venue-wahana',
-      venueName: 'WAHANA Magic Splash — The Jungle',
-      modelUrl: '/magic-splash/WAHANA_1.fbx',
-    });
-    store.dispatch({ type: 'SET_VENUE', venue: realVenue });
-  }
-} catch {
-  // Fallback analytic/BVH mesh remains active
-}
-
-try {
-  startLiveSyncBridge(store, Number(process.env.VELDLUX_WS_PORT ?? 4310));
-} catch {
-  // Port already bound; STDIO MCP remains active
-}
-
-const server = new McpServer({
-  name: 'veldlux-mcp',
-  version: '2.0.0',
-});
+export function registerVeldLuxTools(server: McpServer, store: ProjectStore): McpServer {
 
 server.tool(
   'venue_inspect',
@@ -997,15 +971,118 @@ server.tool(
   },
 );
 
-const bridgeOnly =
-  process.env.VELDLUX_BRIDGE_ONLY === '1' || process.argv.includes('--daemon');
+server.tool(
+  'venue_delete_layer',
+  'Soft-delete or restore a 3D Venue layer by layerId (respects Undo/Redo; blocked in Simulate mode).',
+  {
+    layerId: z.string(),
+    restore: z.boolean().default(false),
+  },
+  async ({ layerId, restore }) => {
+    const s = store.getState();
+    if (s.workspaceMode === 'simulate') {
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              { ok: false, blockedByWorkspaceMode: 'simulate', layerId },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    }
+    store.dispatch(
+      restore
+        ? { type: 'RESTORE_VENUE_LAYER', layerId }
+        : { type: 'DELETE_VENUE_LAYER', layerId },
+    );
+    const next = store.getState();
+    const layer = next.venue.layers.find((l) => l.id === layerId);
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              ok: Boolean(layer),
+              layerId,
+              deleted: Boolean(layer?.deleted),
+              activeLayerCount: next.venue.layers.filter((l) => !l.deleted).length,
+              deletedLayerCount: next.venue.layers.filter((l) => l.deleted).length,
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  },
+);
 
-if (bridgeOnly) {
-  console.log(
-    `[veldlux-mcp-daemon] LiveSync bridge ready at http://127.0.0.1:${process.env.VELDLUX_WS_PORT ?? 4310} (tools: 27)`,
-  );
-  setInterval(() => {}, 60_000);
-} else {
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
+return server;
+}
+
+export function createVeldLuxMcpServer(store: ProjectStore): McpServer {
+  const srv = new McpServer({
+    name: 'veldlux-mcp',
+    version: '2.0.0',
+  });
+  return registerVeldLuxTools(srv, store);
+}
+
+if (import.meta.main) {
+  const store = new ProjectStore(createMagicSplashPreset());
+
+  // Auto-hydrate real WAHANA_1.fbx triangles if present in repo data/magic-splash/
+  try {
+    const defaultFbxPath = resolve(import.meta.dir, '../../../data/magic-splash/WAHANA_1.fbx');
+    const file = Bun.file(defaultFbxPath);
+    if (await file.exists()) {
+      const buf = await file.arrayBuffer();
+      const realVenue = await loadVenueFrom3DAsset(buf, 'WAHANA (1).fbx', {
+        venueId: 'venue-wahana',
+        venueName: 'WAHANA Magic Splash — The Jungle',
+        modelUrl: '/magic-splash/WAHANA_1.fbx',
+      });
+      store.dispatch({ type: 'SET_VENUE', venue: realVenue });
+    }
+  } catch {
+    // Fallback analytic/BVH mesh remains active
+  }
+
+  const port = Number(process.env.VELDLUX_PORT ?? process.env.VELDLUX_WS_PORT ?? 4310);
+  const staticDir = process.env.VELDLUX_STATIC_DIR
+    ? resolve(process.env.VELDLUX_STATIC_DIR)
+    : undefined;
+  const hostname = process.env.VELDLUX_HOST ?? (staticDir ? '0.0.0.0' : '127.0.0.1');
+  const includeInternalSamples = process.env.INCLUDE_INTERNAL_SAMPLES === 'true';
+
+  try {
+    startLiveSyncBridge(store, {
+      port,
+      hostname,
+      staticDir,
+      includeInternalSamples,
+      createMcpServer: () => createVeldLuxMcpServer(store),
+      toolCount: MCP_TOOL_COUNT,
+    });
+  } catch {
+    // Port already bound; STDIO MCP remains active
+  }
+
+  const bridgeOnly =
+    process.env.VELDLUX_BRIDGE_ONLY === '1' || process.argv.includes('--daemon');
+
+  if (bridgeOnly) {
+    console.log(
+      `[veldlux-mcp-daemon] LiveSync bridge ready at http://${hostname}:${port} (tools: ${MCP_TOOL_COUNT}, staticDir: ${staticDir ?? 'none'})`,
+    );
+    setInterval(() => {}, 60_000);
+  } else {
+    const transport = new StdioServerTransport();
+    await createVeldLuxMcpServer(store).connect(transport);
+  }
 }

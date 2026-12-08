@@ -14,11 +14,13 @@ import {
   MAX_SHADOW_DIST_M,
   measureHead,
   packProjectorsForGpu,
+  PROJECTOR_CATALOG,
   resolveProjectorMediaSlots,
   resolveStageDatum,
   updateVenueReceiverUniforms,
   type CameraMode,
   type LayerMeshBuffer,
+  type LayerRole,
   type PackedProjectorGpuData,
   type ProjectorHead,
   type ScreenGroup,
@@ -41,6 +43,20 @@ import {
 export interface MeasurePoints {
   p1: Vec3 | null;
   p2: Vec3 | null;
+}
+
+export type ViewportInteractionTool =
+  | 'select'
+  | 'pick-target'
+  | 'place-1click'
+  | 'place-2click'
+  | 'measure';
+
+export interface SurfacePickEvent {
+  point: Vec3;
+  normal: Vec3;
+  layerId: string;
+  cameraPos: Vec3;
 }
 
 export interface Import3DBannerState {
@@ -76,6 +92,18 @@ interface Viewport3DProps {
   gridSnapM?: number;
   onDrop3DFile?: (file: File) => void;
   importBanner?: Import3DBannerState | null;
+  viewportTool?: ViewportInteractionTool;
+  onViewportToolChange?: (tool: ViewportInteractionTool) => void;
+  selectedLayerId?: string | null;
+  onSelectLayer?: (layerId: string | null) => void;
+  onDeleteLayer?: (layerId: string) => void;
+  onSetLayerRole?: (layerId: string, role: LayerRole) => void;
+  onToggleLayerVisibility?: (layerId: string, visible: boolean) => void;
+  onToggleLayerTarget?: (layerId: string) => void;
+  onPickSurfaceAction?: (pick: SurfacePickEvent) => void;
+  pendingMountPoint?: Vec3 | null;
+  placeSpecId?: string;
+  onPlaceSpecIdChange?: (specId: string) => void;
 }
 
 const SHADOW_ATLAS_FALLBACK = 2048;
@@ -131,8 +159,11 @@ function VenueMeshRenderer({
   project,
   showTrusses,
   showSoffits,
-  measureMode,
+  viewportTool,
+  selectedLayerId,
+  onSelectLayer,
   onPickSurfacePoint,
+  onPickSurfaceAction,
   contextEpoch,
   visualMode,
   viewportBrightness,
@@ -140,13 +171,16 @@ function VenueMeshRenderer({
   project: VeldLuxProject;
   showTrusses: boolean;
   showSoffits: boolean;
-  measureMode: boolean;
+  viewportTool: ViewportInteractionTool;
+  selectedLayerId: string | null;
+  onSelectLayer?: (layerId: string | null) => void;
   onPickSurfacePoint: (pt: Vec3) => void;
+  onPickSurfaceAction?: (pick: SurfacePickEvent) => void;
   contextEpoch: number;
   visualMode: ViewportVisualMode;
   viewportBrightness: number;
 }) {
-  const { gl } = useThree();
+  const { gl, camera } = useThree();
   const [texTick, setTexTick] = useState(0);
   const [strictRev, setStrictRev] = useState(0);
   const strictDisposedRef = useRef(false);
@@ -490,7 +524,7 @@ function VenueMeshRenderer({
     for (const layer of project.venue.layers) {
       // Overhead steel trusses are rigging mounts; ALL visible receiver & occluder
       // geometry (walls, floors, columns, props, partitions) cast real first-hit shadows!
-      if (layer.role === 'excluded' || layer.role === 'truss' || !layer.visible) continue;
+      if (layer.deleted || layer.role === 'excluded' || layer.role === 'truss' || !layer.visible) continue;
       if (hasIsolated && !layer.isolated) continue;
       const geo = layerGeometries.get(layer.id);
       if (geo) {
@@ -669,19 +703,49 @@ function VenueMeshRenderer({
     texTick,
   ]);
 
-  const handleMeshClick = (e: ThreeEvent<MouseEvent>) => {
-    if (!measureMode) return;
+  const handleLayerMeshClick = (layerId: string, e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    onPickSurfacePoint({ x: e.point.x, y: e.point.y, z: e.point.z });
+    const worldNormal = new THREE.Vector3(0, 1, 0);
+    if (e.face?.normal) {
+      const normalMat = new THREE.Matrix3().getNormalMatrix(e.object.matrixWorld);
+      worldNormal.copy(e.face.normal).applyMatrix3(normalMat).normalize();
+    }
+    const pick: SurfacePickEvent = {
+      point: { x: e.point.x, y: e.point.y, z: e.point.z },
+      normal: { x: worldNormal.x, y: worldNormal.y, z: worldNormal.z },
+      layerId,
+      cameraPos: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+    };
+
+    if (viewportTool === 'measure') {
+      onPickSurfacePoint(pick.point);
+      return;
+    }
+    if (
+      viewportTool === 'pick-target' ||
+      viewportTool === 'place-1click' ||
+      viewportTool === 'place-2click'
+    ) {
+      onPickSurfaceAction?.(pick);
+      return;
+    }
+    onSelectLayer?.(layerId);
   };
 
   const hasIsolated = project.venue.layers.some((l) => l.isolated);
+  const activeLayerIds = new Set(
+    project.venue.layers.filter((l) => !l.deleted).map((l) => l.id),
+  );
   const renderedLayerIds = new Set<string>();
+  const selectedGeo =
+    selectedLayerId && activeLayerIds.has(selectedLayerId)
+      ? layerGeometries.get(selectedLayerId)
+      : undefined;
 
   return (
     <group name="venue-real-meshes">
       {project.venue.layers.map((layer) => {
-        if (layer.role === 'excluded' || !layer.visible) return null;
+        if (layer.deleted || layer.role === 'excluded' || !layer.visible) return null;
         if (layer.role === 'truss' && !showTrusses) return null;
         if (hasIsolated && !layer.isolated && layer.id !== 'layer-interior-floor') return null;
 
@@ -697,14 +761,18 @@ function VenueMeshRenderer({
               key={layer.id}
               geometry={geo}
               material={mat}
-              onClick={handleMeshClick}
+              onClick={(e) => handleLayerMeshClick(layer.id, e)}
             />
           );
         }
 
         if (layer.role === 'truss') {
           return (
-            <mesh key={layer.id} geometry={geo}>
+            <mesh
+              key={layer.id}
+              geometry={geo}
+              onClick={(e) => handleLayerMeshClick(layer.id, e)}
+            >
               <meshStandardMaterial
                 color={visualMode === 'simulation' ? '#334155' : '#64748b'}
                 metalness={0.55}
@@ -723,10 +791,64 @@ function VenueMeshRenderer({
             key={layer.id}
             geometry={geo}
             material={occMat}
-            onClick={handleMeshClick}
+            onClick={(e) => handleLayerMeshClick(layer.id, e)}
           />
         );
       })}
+
+      {/* Cyan selection wireframe overlay for clicked 3D Venue object */}
+      {selectedGeo && (
+        <mesh geometry={selectedGeo} raycast={() => null}>
+          <meshBasicMaterial
+            color="#22d3ee"
+            wireframe
+            transparent
+            opacity={0.45}
+            depthTest={false}
+          />
+        </mesh>
+      )}
+
+      {/* Glowing 3D target overlays for selected wall/floor partitions */}
+      {(project.targetPartitions ?? [])
+        .filter((part) => {
+          if (!activeLayerIds.has(part.layerId)) return false;
+          return part.enabled || viewportTool === 'pick-target';
+        })
+        .map((part) => {
+          const nVec = new THREE.Vector3(part.normal.x, part.normal.y, part.normal.z).normalize();
+          const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), nVec);
+          const cxPart = (part.bounds.min.x + part.bounds.max.x) / 2;
+          const cyPart = (part.bounds.min.y + part.bounds.max.y) / 2;
+          const czPart = (part.bounds.min.z + part.bounds.max.z) / 2;
+          const pos: [number, number, number] = [
+            cxPart + nVec.x * 0.03,
+            cyPart + nVec.y * 0.03,
+            czPart + nVec.z * 0.03,
+          ];
+          const w = Math.max(0.6, part.widthM);
+          const h = Math.max(0.6, part.heightM);
+          const color = part.enabled ? '#10b981' : '#64748b';
+          const opacity = part.enabled ? (viewportTool === 'pick-target' ? 0.24 : 0.12) : 0.09;
+          return (
+            <group key={part.id} position={pos} quaternion={quat}>
+              <mesh raycast={() => null}>
+                <planeGeometry args={[w, h]} />
+                <meshBasicMaterial
+                  color={color}
+                  transparent
+                  opacity={opacity}
+                  side={THREE.DoubleSide}
+                  depthWrite={false}
+                />
+              </mesh>
+              <lineSegments raycast={() => null}>
+                <edgesGeometry args={[new THREE.PlaneGeometry(w, h)]} />
+                <lineBasicMaterial color={part.enabled ? '#34d399' : '#94a3b8'} />
+              </lineSegments>
+            </group>
+          );
+        })}
 
       {/* Render any synthesized auto-clipped floor buffer not yet listed in venue.layers */}
       {rawBuffers
@@ -740,7 +862,7 @@ function VenueMeshRenderer({
               key={b.layerId}
               geometry={geo}
               material={floorMat}
-              onClick={handleMeshClick}
+              onClick={(e) => handleLayerMeshClick(b.layerId, e)}
             />
           );
         })}
@@ -1168,9 +1290,30 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   gridSnapM = 0.25,
   onDrop3DFile,
   importBanner,
+  viewportTool: explicitTool,
+  onViewportToolChange,
+  selectedLayerId = null,
+  onSelectLayer,
+  onDeleteLayer,
+  onSetLayerRole,
+  onToggleLayerVisibility,
+  onToggleLayerTarget,
+  onPickSurfaceAction,
+  pendingMountPoint = null,
+  placeSpecId = 'viewsonic-lsd400hd-st',
+  onPlaceSpecIdChange,
 }) => {
   const [contextEpoch, setContextEpoch] = useState(0);
   const [dragOver, setDragOver] = useState(false);
+  const activeTool: ViewportInteractionTool =
+    explicitTool ?? (measureMode ? 'measure' : 'select');
+  const selectedLayer = useMemo(
+    () =>
+      selectedLayerId
+        ? project.venue.layers.find((l) => l.id === selectedLayerId && !l.deleted) ?? null
+        : null,
+    [project.venue.layers, selectedLayerId],
+  );
 
   const groupMap = useMemo(
     () => new Map(project.groups.map((g) => [g.id, g])),
@@ -1209,7 +1352,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
   return (
     <div
-      className={`relative h-full w-full bg-[#0c1220] ${measureMode ? 'cursor-crosshair' : ''}`}
+      className={`relative h-full w-full bg-[#0c1220] ${
+        activeTool !== 'select' ? 'cursor-crosshair' : ''
+      }`}
       onDragOver={(e) => {
         if (!onDrop3DFile) return;
         e.preventDefault();
@@ -1234,7 +1379,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           toneMappingExposure: visualMode === 'simulation' ? 0.95 : 1.08,
         }}
         onPointerMissed={() => {
-          if (!measureMode) onSelect(null);
+          if (activeTool === 'select') {
+            onSelect(null);
+            onSelectLayer?.(null);
+          }
         }}
       >
         <color attach="background" args={[visualMode === 'simulation' ? '#070b12' : '#111827']} />
@@ -1265,12 +1413,25 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           project={project}
           showTrusses={showTrusses}
           showSoffits={showSoffits}
-          measureMode={measureMode}
+          viewportTool={activeTool}
+          selectedLayerId={selectedLayerId}
+          onSelectLayer={(id) => {
+            onSelect(null);
+            onSelectLayer?.(id);
+          }}
           onPickSurfacePoint={onMeasurePoint}
+          onPickSurfaceAction={onPickSurfaceAction}
           contextEpoch={contextEpoch}
           visualMode={visualMode}
           viewportBrightness={viewportBrightness}
         />
+
+        {pendingMountPoint && activeTool === 'place-2click' && (
+          <mesh position={[pendingMountPoint.x, pendingMountPoint.y, pendingMountPoint.z]}>
+            <sphereGeometry args={[0.24, 16, 16]} />
+            <meshBasicMaterial color="#f59e0b" />
+          </mesh>
+        )}
 
         {project.humanReferenceVisible !== false && (
           <HumanScaleReference
@@ -1416,6 +1577,125 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             {unmappedHeadNames.length > 4 ? ` +${unmappedHeadNames.length - 4} more` : ''}.
             Unmapped heads render amber hazard stripes instead of wrong media. Share media URLs, group projectors, or power off unused heads.
           </p>
+        </div>
+      )}
+
+      {/* Bottom-Center Interactive 3D Editor & Placement Toolbar (zero overlap with top visual controls) */}
+      <div
+        data-testid="viewport-tool-bar"
+        className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 flex-wrap items-center gap-1 rounded-lg border border-slate-700/90 bg-[#0d121b]/95 px-1.5 py-1 text-[11px] shadow-xl backdrop-blur"
+      >
+        {([
+          ['select', 'tool-select-btn', 'Select / Edit 3D'],
+          ['pick-target', 'tool-pick-target-btn', 'Pick Wall / Floor'],
+          ['place-1click', 'tool-place-1click-btn', 'Place PJ (1-Click)'],
+          ['place-2click', 'tool-place-2click-btn', 'Mount → Aim (2-Click)'],
+        ] as const).map(([mode, tid, label]) => (
+          <button
+            key={mode}
+            type="button"
+            data-testid={tid}
+            onClick={() => onViewportToolChange?.(mode)}
+            className={`rounded px-2 py-1 font-medium transition ${
+              activeTool === mode
+                ? 'bg-cyan-600/35 text-cyan-200 ring-1 ring-cyan-400/60'
+                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+        {(activeTool === 'place-1click' || activeTool === 'place-2click') && (
+          <select
+            aria-label="Projector model for 3D click placement"
+            data-testid="viewport-place-spec-select"
+            value={placeSpecId}
+            onChange={(e) => onPlaceSpecIdChange?.(e.target.value)}
+            className="ml-1 max-w-[165px] rounded border border-slate-700 bg-[#090d14] px-1.5 py-1 text-[10px] text-cyan-200"
+          >
+            {Object.values(PROJECTOR_CATALOG).map((spec) => (
+              <option key={spec.id} value={spec.id}>
+                {spec.brand} {spec.model}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {/* Contextual 2-Click / Surface Target Hint Pill */}
+      {activeTool !== 'select' && activeTool !== 'measure' && (
+        <div
+          data-testid="viewport-tool-hint"
+          className="pointer-events-none absolute bottom-14 left-1/2 z-20 -translate-x-1/2 rounded-full border border-cyan-500/40 bg-[#090d14]/90 px-3 py-1 text-[11px] text-cyan-200 shadow-lg"
+        >
+          {activeTool === 'pick-target'
+            ? 'Click any 3D wall or floor in the viewport to toggle it as a projection target'
+            : activeTool === 'place-1click'
+              ? 'Click any wall or floor surface to place and aim projector inward'
+              : pendingMountPoint
+                ? 'Step 2/2: Click the target wall or floor to aim the mounted projector'
+                : 'Step 1/2: Click a ceiling/truss mount point in the 3D scene'}
+        </div>
+      )}
+
+      {/* Floating 3D Object Action Bar when a Venue mesh layer is clicked */}
+      {selectedLayer && (
+        <div
+          data-testid="selected-3d-object-bar"
+          className="pointer-events-auto absolute bottom-12 left-3 z-20 flex flex-wrap items-center gap-2 rounded-lg border border-cyan-500/45 bg-[#0d121b]/95 px-3 py-1.5 text-[11px] shadow-2xl backdrop-blur"
+        >
+          <span className="max-w-[150px] truncate font-semibold text-cyan-200">
+            {selectedLayer.name}
+          </span>
+          <span className="font-mono text-[10px] text-slate-400">
+            {(selectedLayer.bounds.max.x - selectedLayer.bounds.min.x).toFixed(1)}×
+            {(selectedLayer.bounds.max.y - selectedLayer.bounds.min.y).toFixed(1)}×
+            {(selectedLayer.bounds.max.z - selectedLayer.bounds.min.z).toFixed(1)}m
+          </span>
+          {onSetLayerRole && (
+            <select
+              aria-label="Selected 3D object role"
+              value={selectedLayer.role}
+              disabled={project.workspaceMode === 'simulate'}
+              onChange={(e) => onSetLayerRole(selectedLayer.id, e.target.value as LayerRole)}
+              className="rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 text-[10px] uppercase text-slate-200 disabled:opacity-40"
+            >
+              <option value="receiver">receiver</option>
+              <option value="truss">truss</option>
+              <option value="occluder">occluder</option>
+              <option value="excluded">exclude</option>
+            </select>
+          )}
+          {onToggleLayerTarget && (
+            <button
+              type="button"
+              disabled={project.workspaceMode === 'simulate'}
+              onClick={() => onToggleLayerTarget(selectedLayer.id)}
+              className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+            >
+              Toggle Target
+            </button>
+          )}
+          {onToggleLayerVisibility && (
+            <button
+              type="button"
+              onClick={() => onToggleLayerVisibility(selectedLayer.id, !selectedLayer.visible)}
+              className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+            >
+              {selectedLayer.visible ? 'Hide' : 'Show'}
+            </button>
+          )}
+          {onDeleteLayer && (
+            <button
+              type="button"
+              disabled={project.workspaceMode === 'simulate'}
+              data-testid="delete-selected-3d-btn"
+              onClick={() => onDeleteLayer(selectedLayer.id)}
+              className="rounded border border-rose-500/50 bg-rose-600/25 px-2 py-0.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-600/45 disabled:opacity-40"
+            >
+              Delete Object
+            </button>
+          )}
         </div>
       )}
 

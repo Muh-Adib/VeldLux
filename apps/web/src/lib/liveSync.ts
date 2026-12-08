@@ -27,23 +27,76 @@ export function shouldAutoConnectLiveSync(hostname: string, search = ''): boolea
   }
 }
 
+export interface BrowserLocationLike {
+  protocol: string;
+  hostname: string;
+  host: string;
+  port?: string;
+}
+
+const LOCAL_DEV_PORTS = new Set(['5175', '5176', '4173']);
+
+export function resolveMcpApiBaseUrl(loc?: BrowserLocationLike): string {
+  const l =
+    loc ??
+    (typeof window !== 'undefined'
+      ? {
+          protocol: window.location.protocol,
+          hostname: window.location.hostname,
+          host: window.location.host,
+          port: window.location.port,
+        }
+      : undefined);
+  if (!l) return 'http://127.0.0.1:4310';
+  const host = l.hostname.trim().toLowerCase();
+  const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+  if (isLocal && (!l.port || LOCAL_DEV_PORTS.has(l.port))) {
+    return 'http://127.0.0.1:4310';
+  }
+  return '';
+}
+
+export function resolveLiveSyncWsUrl(loc?: BrowserLocationLike): string {
+  const l =
+    loc ??
+    (typeof window !== 'undefined'
+      ? {
+          protocol: window.location.protocol,
+          hostname: window.location.hostname,
+          host: window.location.host,
+          port: window.location.port,
+        }
+      : undefined);
+  if (!l) return 'ws://127.0.0.1:4310/ws';
+  const host = l.hostname.trim().toLowerCase();
+  const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+  if (isLocal && (!l.port || LOCAL_DEV_PORTS.has(l.port))) {
+    return 'ws://127.0.0.1:4310/ws';
+  }
+  const wsProto = l.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${wsProto}//${l.host}/ws`;
+}
+
 /**
- * Connects VeldLux Studio to the local MCP LiveSync WebSocket bridge
- * (`ws://127.0.0.1:4310/ws`) with unique `originClientId` filtering so commands
- * never echo back to duplicate local Undo history, and Undo/Redo syncs bi-directionally.
+ * Connects VeldLux Studio to the MCP LiveSync WebSocket bridge (`/ws`),
+ * using same-origin `wss://.../ws` on unified staging/production containers
+ * or `ws://127.0.0.1:4310/ws` during local Vite dev.
  *
- * On public remote origins (e.g. Coolify staging HTTPS), WebSocket polling is skipped
- * unless `?mcp=1` is explicitly passed, preventing noisy `ERR_CONNECTION_REFUSED` errors.
+ * On public remote origins without `?mcp=1`, a quiet `/api/health` probe checks
+ * if unified MCP HTTP+WS is active before opening a WebSocket (preventing noisy
+ * connection errors on static-only previews).
  */
 export function connectLiveSync(
   onRemoteState: (state: VeldLuxProject) => void,
   onStatus: (connected: boolean) => void,
-  baseUrlOrOptions: string | LiveSyncOptions = 'ws://127.0.0.1:4310/ws',
+  baseUrlOrOptions: string | LiveSyncOptions = {},
 ): LiveSyncClient {
   const opts = typeof baseUrlOrOptions === 'string' ? { baseUrl: baseUrlOrOptions } : baseUrlOrOptions;
-  const baseUrl = opts.baseUrl ?? 'ws://127.0.0.1:4310/ws';
-  const autoConnect =
-    opts.autoConnect ??
+  const baseUrl = opts.baseUrl ?? resolveLiveSyncWsUrl();
+  const apiBase = resolveMcpApiBaseUrl();
+  const explicitAuto = opts.autoConnect;
+  const hostImmediate =
+    explicitAuto ??
     (typeof window !== 'undefined'
       ? shouldAutoConnectLiveSync(window.location.hostname, window.location.search)
       : true);
@@ -54,7 +107,7 @@ export function connectLiveSync(
   let retryTimer: number | undefined;
 
   const connect = () => {
-    if (closed || !autoConnect) return;
+    if (closed) return;
     try {
       const sep = baseUrl.includes('?') ? '&' : '?';
       ws = new WebSocket(`${baseUrl}${sep}clientId=${encodeURIComponent(clientId)}`);
@@ -85,7 +138,22 @@ export function connectLiveSync(
     }
   };
 
-  connect();
+  if (hostImmediate) {
+    connect();
+  } else if (explicitAuto === undefined && typeof fetch === 'function') {
+    // Silent same-origin /api/health probe on remote staging/production hosts
+    void fetch(`${apiBase}/api/health`, { method: 'GET' })
+      .then(async (res) => {
+        if (!res.ok || closed) return;
+        const data = (await res.json()) as { ok?: boolean; mcpHttpPath?: string };
+        if (data?.ok && data?.mcpHttpPath && !closed) {
+          connect();
+        }
+      })
+      .catch(() => {
+        // Static-only host without MCP bridge — stay silently offline
+      });
+  }
 
   const sendRaw = (payload: SyncMessage) => {
     if (ws && ws.readyState === WebSocket.OPEN) {

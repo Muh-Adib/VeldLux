@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Eye, Flame, Grid, Plus, Ruler, ShieldAlert, X } from 'lucide-react';
+import { CheckCircle2, Copy, Eye, Flame, Grid, Plus, Radio, Ruler, ShieldAlert, X } from 'lucide-react';
 import {
   computeRulerScale,
   parseDxfToFloorPlan,
@@ -10,7 +10,10 @@ import {
   solveMirrorArray,
   solveWallSpan,
   type EnvironmentPatch,
+  type FloorPlanPillar,
+  type FloorPlanRoomPolygon,
   type FloorPlanSpec,
+  type FloorPlanWallChain,
   type HeatmapMode,
   type HeatmapScale,
   type ProjectorHead,
@@ -18,6 +21,7 @@ import {
   type Vec2,
   type VeldLuxProject,
 } from '@veldlux/core';
+import { resolveLiveSyncWsUrl, resolveMcpApiBaseUrl } from '../lib/liveSync';
 
 function useEscapeClose(onClose: () => void) {
   useEffect(() => {
@@ -310,12 +314,16 @@ export const LensViewModal: React.FC<{
  * ========================================================================== */
 export const FloorPlanStudioModal: React.FC<{
   initialPlan?: FloorPlanSpec;
+  initialDxfText?: string;
+  initialVenueName?: string;
   onExtrude: (spec: FloorPlanSpec, venueName: string) => void;
   onClose: () => void;
-}> = ({ initialPlan, onExtrude, onClose }) => {
+}> = ({ initialPlan, initialDxfText, initialVenueName, onExtrude, onClose }) => {
   useEscapeClose(onClose);
 
-  const [venueName, setVenueName] = useState('Custom Extruded 2D Venue');
+  const [venueName, setVenueName] = useState(
+    initialVenueName ?? initialPlan?.fileName?.replace(/\.[^.]+$/, '') ?? 'Custom Extruded 2D Venue',
+  );
   const [bgImageUrl, setBgImageUrl] = useState<string | undefined>(initialPlan?.imageUrl);
   const [rulerP1, setRulerP1] = useState<Vec2>(initialPlan?.ruler.p1 ?? { u: 100, v: 460 });
   const [rulerP2, setRulerP2] = useState<Vec2>(initialPlan?.ruler.p2 ?? { u: 500, v: 460 });
@@ -337,6 +345,64 @@ export const FloorPlanStudioModal: React.FC<{
     { u: 300, v: 230 },
   ]);
 
+  // CAD (.dwg / .dxf) multi-chain & layer import state
+  const [rawDxfText, setRawDxfText] = useState<string | null>(initialDxfText ?? null);
+  const [cadUnitOverride, setCadUnitOverride] = useState<'auto' | '1' | '0.01' | '0.001'>('auto');
+  const [cadSpec, setCadSpec] = useState<FloorPlanSpec | null>(() => {
+    if (initialDxfText) {
+      return parseDxfToFloorPlan(initialDxfText, { wallHeightM: 4.2, wallThicknessM: 0.22 });
+    }
+    return null;
+  });
+  const [enabledCadLayers, setEnabledCadLayers] = useState<Record<string, boolean>>(() => {
+    if (!cadSpec?.layers?.length) return {};
+    return Object.fromEntries(cadSpec.layers.map((l) => [l, true]));
+  });
+  const [cadLoading, setCadLoading] = useState(false);
+  const [cadNotice, setCadNotice] = useState<{ tone: 'info' | 'error'; text: string } | null>(
+    initialDxfText && cadSpec
+      ? {
+          tone: 'info',
+          text: `CAD loaded: ${cadSpec.walls.length} wall chains, ${cadSpec.pillars?.length ?? 0} pillars across ${cadSpec.layers?.length ?? 1} layers`,
+        }
+      : null,
+  );
+
+  const reparseCad = (
+    dxfText: string,
+    unitOverride: 'auto' | '1' | '0.01' | '0.001',
+    heightM = wallHeightM,
+    thicknessM = wallThicknessM,
+  ) => {
+    const unitScaleM = unitOverride === 'auto' ? undefined : Number(unitOverride);
+    const parsed = parseDxfToFloorPlan(dxfText, {
+      unitScaleM,
+      wallHeightM: heightM,
+      wallThicknessM: thicknessM,
+    });
+    setCadSpec(parsed);
+    const layerNames = parsed.layers && parsed.layers.length > 0 ? parsed.layers : ['0'];
+    setEnabledCadLayers((prev) => {
+      const next: Record<string, boolean> = {};
+      for (const ln of layerNames) {
+        next[ln] = prev[ln] ?? true;
+      }
+      return next;
+    });
+    setCadNotice({
+      tone: 'info',
+      text: `CAD parsed: ${parsed.walls.length} wall chains, ${parsed.pillars?.length ?? 0} columns (scale ${parsed.detectedUnitScaleM ?? 1}× m/unit)`,
+    });
+    return parsed;
+  };
+
+  useEffect(() => {
+    if (rawDxfText) {
+      reparseCad(rawDxfText, cadUnitOverride, wallHeightM, wallThicknessM);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cadUnitOverride]);
+
   const scaleMPerPx = computeRulerScale({
     p1: rulerP1,
     p2: rulerP2,
@@ -346,6 +412,7 @@ export const FloorPlanStudioModal: React.FC<{
   });
 
   const handleSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (cadSpec) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const u = Math.round(((e.clientX - rect.left) / rect.width) * 600);
     const v = Math.round(((e.clientY - rect.top) / rect.height) * 520);
@@ -364,19 +431,92 @@ export const FloorPlanStudioModal: React.FC<{
 
   const handleUploadDrawing = async (file: File) => {
     const ext = file.name.split('.').pop()?.toLowerCase();
+    const baseName = file.name.replace(/\.[^.]+$/, '');
     if (ext === 'dxf') {
       const txt = await file.text();
-      const parsed = parseDxfToFloorPlan(txt, { wallHeightM, wallThicknessM });
-      onExtrude(parsed, `DXF — ${file.name}`);
-      onClose();
+      setVenueName(`CAD — ${baseName}`);
+      setRawDxfText(txt);
+      reparseCad(txt, cadUnitOverride, wallHeightM, wallThicknessM);
+      return;
+    }
+    if (ext === 'dwg') {
+      setCadLoading(true);
+      setCadNotice({ tone: 'info', text: `Converting binary "${file.name}" via LibreDWG on MCP bridge…` });
+      try {
+        const form = new FormData();
+        form.append('file', file);
+        const res = await fetch(`${resolveMcpApiBaseUrl()}/api/cad/dwg-to-dxf`, {
+          method: 'POST',
+          body: form,
+        });
+        const payload = (await res.json()) as {
+          ok?: boolean;
+          dxfText?: string;
+          error?: string;
+        };
+        if (!res.ok || !payload.ok || !payload.dxfText) {
+          setCadNotice({
+            tone: 'error',
+            text: payload.error ?? `Gagal mengonversi DWG (${res.status})`,
+          });
+          return;
+        }
+        setVenueName(`DWG — ${baseName}`);
+        setRawDxfText(payload.dxfText);
+        reparseCad(payload.dxfText, cadUnitOverride, wallHeightM, wallThicknessM);
+      } catch (err) {
+        setCadNotice({
+          tone: 'error',
+          text: `Koneksi ke server konverter DWG gagal: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      } finally {
+        setCadLoading(false);
+      }
       return;
     }
     const url = URL.createObjectURL(file);
+    setCadSpec(null);
+    setRawDxfText(null);
+    setCadNotice(null);
     setBgImageUrl(url);
-    setVenueName(`2D Plan — ${file.name.replace(/\.[^.]+$/, '')}`);
+    setVenueName(`2D Plan — ${baseName}`);
   };
 
+  const filteredCadSpec = useMemo((): FloorPlanSpec | null => {
+    if (!cadSpec) return null;
+    const activeLayers = new Set(
+      Object.entries(enabledCadLayers)
+        .filter(([, on]) => on)
+        .map(([name]) => name),
+    );
+    const keepLayer = (layerName?: string) =>
+      activeLayers.size === 0 || activeLayers.has(layerName ?? '0');
+    const walls: FloorPlanWallChain[] = cadSpec.walls
+      .filter((w) => keepLayer(w.layerName))
+      .map((w) => ({
+        ...w,
+        heightM: wallHeightM,
+        thicknessM: wallThicknessM,
+      }));
+    const cadPillars: FloorPlanPillar[] = (cadSpec.pillars ?? [])
+      .filter((p) => keepLayer(p.layerName))
+      .map((p) => ({ ...p, heightM: wallHeightM }));
+    const rooms: FloorPlanRoomPolygon[] = cadSpec.rooms.map((r) => ({ ...r }));
+    return {
+      ...cadSpec,
+      walls,
+      pillars: cadPillars,
+      rooms,
+    };
+  }, [cadSpec, enabledCadLayers, wallHeightM, wallThicknessM]);
+
   const handleApplyExtrude = () => {
+    if (filteredCadSpec) {
+      if (filteredCadSpec.walls.length === 0 && (filteredCadSpec.pillars?.length ?? 0) === 0) return;
+      onExtrude(filteredCadSpec, venueName);
+      onClose();
+      return;
+    }
     if (polyPts.length < 3) return;
     const spec: FloorPlanSpec = {
       fileName: `${venueName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`,
@@ -423,6 +563,42 @@ export const FloorPlanStudioModal: React.FC<{
     onClose();
   };
 
+  const cadSvgView = useMemo(() => {
+    if (!filteredCadSpec) return null;
+    const allPts: Vec2[] = [];
+    for (const w of filteredCadSpec.walls) allPts.push(...w.points);
+    for (const p of filteredCadSpec.pillars ?? []) allPts.push(p.center);
+    if (allPts.length === 0) return null;
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (const pt of allPts) {
+      if (pt.u < minU) minU = pt.u;
+      if (pt.u > maxU) maxU = pt.u;
+      if (pt.v < minV) minV = pt.v;
+      if (pt.v > maxV) maxV = pt.v;
+    }
+    const spanU = Math.max(1, maxU - minU);
+    const spanV = Math.max(1, maxV - minV);
+    const scale = Math.min(540 / spanU, 460 / spanV);
+    const mapPt = (pt: Vec2) => ({
+      x: 30 + (pt.u - minU) * scale,
+      y: 30 + (pt.v - minV) * scale,
+    });
+    return {
+      chains: filteredCadSpec.walls.map((w) => ({
+        id: w.id,
+        closed: w.closed,
+        pts: w.points.map(mapPt),
+      })),
+      pillars: (filteredCadSpec.pillars ?? []).map((p) => ({
+        id: p.id,
+        ...mapPt(p.center),
+      })),
+    };
+  }, [filteredCadSpec]);
+
   return (
     <div
       role="dialog"
@@ -438,8 +614,8 @@ export const FloorPlanStudioModal: React.FC<{
               2D Floor Plan Calibration & 3D Wall Extrusion (`Modeling`)
             </h2>
             <p className="mt-0.5 text-[11px] text-slate-400">
-              Upload a 2D drawing (`PNG`, `JPG`, `SVG`) or CAD `.dxf`, calibrate real meters with the
-              2-point ruler, trace perimeter walls, and extrude directly into a BVH 3D Venue.
+              Upload a CAD `.dwg` / `.dxf` floorplan or 2D image (`PNG`, `JPG`, `SVG`), calibrate real
+              meters or CAD layers, and extrude directly into a 1:1 BVH 3D Venue.
             </p>
           </div>
           <button
@@ -452,7 +628,7 @@ export const FloorPlanStudioModal: React.FC<{
           </button>
         </div>
 
-        <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-[1fr_250px]">
+        <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-[1fr_270px]">
           {/* Interactive 2D CAD Canvas */}
           <div className="overflow-hidden rounded-lg border border-slate-800 bg-[#070a10]">
             <svg
@@ -471,61 +647,98 @@ export const FloorPlanStudioModal: React.FC<{
                 <image href={bgImageUrl} x="0" y="0" width="600" height="520" opacity="0.45" />
               )}
 
-              {/* Closed Room Polygon */}
-              {polyPts.length >= 2 && (
-                <polygon
-                  points={polyPts.map((p) => `${p.u},${p.v}`).join(' ')}
-                  fill="rgba(6, 182, 212, 0.14)"
-                  stroke="#22d3ee"
-                  strokeWidth="3"
-                />
-              )}
-              {polyPts.map((p, idx) => (
-                <g key={idx}>
-                  <circle cx={p.u} cy={p.v} r="5" fill="#f8fafc" stroke="#0891b2" strokeWidth="2" />
-                  <text x={p.u + 7} y={p.v - 6} fill="#cbd5e1" fontSize="10" fontFamily="monospace">
-                    W{idx + 1}
+              {cadSvgView ? (
+                <>
+                  {cadSvgView.chains.map((ch) =>
+                    ch.closed ? (
+                      <polygon
+                        key={ch.id}
+                        points={ch.pts.map((p) => `${p.x},${p.y}`).join(' ')}
+                        fill="rgba(6, 182, 212, 0.12)"
+                        stroke="#22d3ee"
+                        strokeWidth="2.5"
+                      />
+                    ) : (
+                      <polyline
+                        key={ch.id}
+                        points={ch.pts.map((p) => `${p.x},${p.y}`).join(' ')}
+                        fill="none"
+                        stroke="#22d3ee"
+                        strokeWidth="2.5"
+                      />
+                    ),
+                  )}
+                  {cadSvgView.pillars.map((p) => (
+                    <circle
+                      key={p.id}
+                      cx={p.x}
+                      cy={p.y}
+                      r="5"
+                      fill="#f59e0b"
+                      stroke="#fffbeb"
+                      strokeWidth="1.5"
+                    />
+                  ))}
+                </>
+              ) : (
+                <>
+                  {/* Closed Room Polygon */}
+                  {polyPts.length >= 2 && (
+                    <polygon
+                      points={polyPts.map((p) => `${p.u},${p.v}`).join(' ')}
+                      fill="rgba(6, 182, 212, 0.14)"
+                      stroke="#22d3ee"
+                      strokeWidth="3"
+                    />
+                  )}
+                  {polyPts.map((p, idx) => (
+                    <g key={idx}>
+                      <circle cx={p.u} cy={p.v} r="5" fill="#f8fafc" stroke="#0891b2" strokeWidth="2" />
+                      <text x={p.u + 7} y={p.v - 6} fill="#cbd5e1" fontSize="10" fontFamily="monospace">
+                        W{idx + 1}
+                      </text>
+                    </g>
+                  ))}
+
+                  {/* Structural Pillars */}
+                  {pillars.map((p, idx) => (
+                    <rect
+                      key={idx}
+                      x={p.u - 7}
+                      y={p.v - 7}
+                      width="14"
+                      height="14"
+                      fill="#f59e0b"
+                      stroke="#fffbeb"
+                      strokeWidth="1.5"
+                    />
+                  ))}
+
+                  {/* 2-Point Calibration Ruler */}
+                  <line
+                    x1={rulerP1.u}
+                    y1={rulerP1.v}
+                    x2={rulerP2.u}
+                    y2={rulerP2.v}
+                    stroke="#f43f5e"
+                    strokeWidth="2.5"
+                    strokeDasharray="6 4"
+                  />
+                  <circle cx={rulerP1.u} cy={rulerP1.v} r="5.5" fill="#f43f5e" />
+                  <circle cx={rulerP2.u} cy={rulerP2.v} r="5.5" fill="#f43f5e" />
+                  <text
+                    x={(rulerP1.u + rulerP2.u) / 2}
+                    y={(rulerP1.v + rulerP2.v) / 2 - 8}
+                    fill="#fda4af"
+                    fontSize="12"
+                    fontWeight="bold"
+                    textAnchor="middle"
+                    fontFamily="monospace"
+                  >
+                    Ruler: {realDistanceM}m ({(scaleMPerPx * 100).toFixed(2)} cm/px)
                   </text>
-                </g>
-              ))}
-
-              {/* Structural Pillars */}
-              {pillars.map((p, idx) => (
-                <rect
-                  key={idx}
-                  x={p.u - 7}
-                  y={p.v - 7}
-                  width="14"
-                  height="14"
-                  fill="#f59e0b"
-                  stroke="#fffbeb"
-                  strokeWidth="1.5"
-                />
-              ))}
-
-              {/* 2-Point Calibration Ruler */}
-              <line
-                x1={rulerP1.u}
-                y1={rulerP1.v}
-                x2={rulerP2.u}
-                y2={rulerP2.v}
-                stroke="#f43f5e"
-                strokeWidth="2.5"
-                strokeDasharray="6 4"
-              />
-              <circle cx={rulerP1.u} cy={rulerP1.v} r="5.5" fill="#f43f5e" />
-              <circle cx={rulerP2.u} cy={rulerP2.v} r="5.5" fill="#f43f5e" />
-              <text
-                x={(rulerP1.u + rulerP2.u) / 2}
-                y={(rulerP1.v + rulerP2.v) / 2 - 8}
-                fill="#fda4af"
-                fontSize="12"
-                fontWeight="bold"
-                textAnchor="middle"
-                fontFamily="monospace"
-              >
-                Ruler: {realDistanceM}m ({(scaleMPerPx * 100).toFixed(2)} cm/px)
-              </text>
+                </>
+              )}
             </svg>
           </div>
 
@@ -543,60 +756,133 @@ export const FloorPlanStudioModal: React.FC<{
               </label>
 
               <label className="block">
-                <span className="text-[11px] text-slate-400">Upload Underlay (`PNG/JPG/DXF`)</span>
+                <span className="text-[11px] text-slate-400">Upload CAD / Drawing (`.dwg/.dxf/PNG/SVG`)</span>
                 <input
                   type="file"
-                  accept=".png,.jpg,.jpeg,.webp,.svg,.dxf"
+                  data-testid="floorplan-upload-input"
+                  accept=".dwg,.dxf,.png,.jpg,.jpeg,.webp,.svg"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
-                    if (f) handleUploadDrawing(f);
+                    if (f) void handleUploadDrawing(f);
                   }}
                   className="mt-1 block w-full text-[11px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-slate-800 file:px-2.5 file:py-1 file:text-xs file:text-cyan-300"
                 />
               </label>
 
-              <div className="space-y-1.5 rounded border border-slate-800 bg-[#090d14] p-2.5">
-                <div className="font-semibold text-slate-200">Active Canvas Tool</div>
-                <div className="grid grid-cols-2 gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setTool('trace-room')}
-                    className={`rounded px-2 py-1 font-medium ${
-                      tool === 'trace-room' ? 'bg-cyan-500/25 text-cyan-200' : 'bg-slate-800 text-slate-300'
-                    }`}
-                  >
-                    + Wall Vertex
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTool('ruler-p1')}
-                    className={`rounded px-2 py-1 font-medium ${
-                      tool.startsWith('ruler') ? 'bg-rose-500/25 text-rose-200' : 'bg-slate-800 text-slate-300'
-                    }`}
-                  >
-                    Pick 2-Pt Ruler
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTool('add-pillar')}
-                    className={`rounded px-2 py-1 font-medium ${
-                      tool === 'add-pillar' ? 'bg-amber-500/25 text-amber-200' : 'bg-slate-800 text-slate-300'
-                    }`}
-                  >
-                    + Column
-                  </button>
+              {cadNotice && (
+                <div
+                  data-testid="floorplan-cad-status"
+                  className={`rounded border px-2 py-1.5 text-[11px] leading-snug ${
+                    cadNotice.tone === 'error'
+                      ? 'border-rose-500/50 bg-rose-950/50 text-rose-200'
+                      : 'border-cyan-500/40 bg-cyan-950/30 text-cyan-100'
+                  }`}
+                >
+                  {cadLoading ? 'Converting CAD… ' : ''}
+                  {cadNotice.text}
+                </div>
+              )}
+
+              {cadSpec ? (
+                <div className="space-y-2 rounded border border-slate-800 bg-[#090d14] p-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-200">CAD Scale Unit</span>
+                    <select
+                      aria-label="CAD unit scale"
+                      data-testid="floorplan-cad-unit-select"
+                      value={cadUnitOverride}
+                      onChange={(e) =>
+                        setCadUnitOverride(e.target.value as 'auto' | '1' | '0.01' | '0.001')
+                      }
+                      className="rounded border border-slate-700 bg-[#0d121b] px-1.5 py-0.5 text-[11px] text-cyan-200"
+                    >
+                      <option value="auto">Auto ($INSUNITS)</option>
+                      <option value="0.001">Millimeters (0.001×)</option>
+                      <option value="0.01">Centimeters (0.01×)</option>
+                      <option value="1">Meters (1×)</option>
+                    </select>
+                  </div>
+                  {(cadSpec.layers?.length ?? 0) > 0 && (
+                    <div>
+                      <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        CAD Layers ({cadSpec.layers?.length})
+                      </div>
+                      <div className="max-h-24 space-y-1 overflow-y-auto pr-1">
+                        {cadSpec.layers?.map((ln) => (
+                          <label
+                            key={ln}
+                            className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-200"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={enabledCadLayers[ln] ?? true}
+                              onChange={(e) =>
+                                setEnabledCadLayers((prev) => ({ ...prev, [ln]: e.target.checked }))
+                              }
+                              className="accent-cyan-400"
+                            />
+                            <span className="truncate font-mono">{ln}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
-                      setPolyPts([]);
-                      setPillars([]);
+                      setCadSpec(null);
+                      setRawDxfText(null);
+                      setCadNotice(null);
                     }}
-                    className="rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700"
+                    className="w-full rounded bg-slate-800 py-1 text-[10px] text-slate-300 hover:bg-slate-700"
                   >
-                    Clear Trace
+                    Switch Back to Manual 2D Trace
                   </button>
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-1.5 rounded border border-slate-800 bg-[#090d14] p-2.5">
+                  <div className="font-semibold text-slate-200">Active Canvas Tool</div>
+                  <div className="grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setTool('trace-room')}
+                      className={`rounded px-2 py-1 font-medium ${
+                        tool === 'trace-room' ? 'bg-cyan-500/25 text-cyan-200' : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      + Wall Vertex
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTool('ruler-p1')}
+                      className={`rounded px-2 py-1 font-medium ${
+                        tool.startsWith('ruler') ? 'bg-rose-500/25 text-rose-200' : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      Pick 2-Pt Ruler
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTool('add-pillar')}
+                      className={`rounded px-2 py-1 font-medium ${
+                        tool === 'add-pillar' ? 'bg-amber-500/25 text-amber-200' : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      + Column
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPolyPts([]);
+                        setPillars([]);
+                      }}
+                      className="rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700"
+                    >
+                      Clear Trace
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-3 gap-1.5">
                 <label className="block">
@@ -605,9 +891,10 @@ export const FloorPlanStudioModal: React.FC<{
                     type="number"
                     step="0.5"
                     min="0.5"
+                    disabled={Boolean(cadSpec)}
                     value={realDistanceM}
                     onChange={(e) => setRealDistanceM(Number(e.target.value))}
-                    className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                    className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white disabled:opacity-40"
                   />
                 </label>
                 <label className="block">
@@ -637,11 +924,20 @@ export const FloorPlanStudioModal: React.FC<{
 
             <button
               type="button"
-              disabled={polyPts.length < 3}
+              data-testid="floorplan-extrude-btn"
+              disabled={
+                cadLoading ||
+                (filteredCadSpec
+                  ? filteredCadSpec.walls.length === 0 &&
+                    (filteredCadSpec.pillars?.length ?? 0) === 0
+                  : polyPts.length < 3)
+              }
               onClick={handleApplyExtrude}
               className="w-full rounded-md bg-cyan-600 py-2 font-semibold text-white hover:bg-cyan-500 disabled:opacity-40"
             >
-              Extrude Mitered 3D Venue ({polyPts.length} pts)
+              {filteredCadSpec
+                ? `Extrude CAD to 3D Venue (${filteredCadSpec.walls.length} walls)`
+                : `Extrude Mitered 3D Venue (${polyPts.length} pts)`}
             </button>
           </div>
         </div>
@@ -1090,6 +1386,162 @@ export const QcAuditModal: React.FC<{
             </div>
           </div>
         )}
+      </div>
+    </div>
+  );
+};
+
+/* ============================================================================
+ * 6. Live MCP HTTP + WebSocket Endpoint Modal
+ * ========================================================================== */
+export const McpStatusModal: React.FC<{
+  mcpConnected: boolean;
+  onClose: () => void;
+}> = ({ mcpConnected, onClose }) => {
+  useEscapeClose(onClose);
+  const [health, setHealth] = useState<{
+    ok?: boolean;
+    toolCount?: number;
+    clients?: number;
+    mcpUrl?: string;
+    wsUrl?: string;
+    dwgConverterAvailable?: boolean;
+    venueName?: string;
+    projectorCount?: number;
+  } | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const apiBase = resolveMcpApiBaseUrl();
+  const originBase =
+    apiBase || (typeof window !== 'undefined' ? window.location.origin : 'https://staging-veldlux.udp.co.id');
+  const mcpUrl = health?.mcpUrl ?? `${originBase}/mcp`;
+  const wsUrl = health?.wsUrl ?? resolveLiveSyncWsUrl();
+  const snippet = JSON.stringify(
+    {
+      mcpServers: {
+        veldlux: {
+          type: 'http',
+          url: mcpUrl,
+        },
+      },
+    },
+    null,
+    2,
+  );
+
+  useEffect(() => {
+    let active = true;
+    void fetch(`${apiBase}/api/health`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data) setHealth(data);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [apiBase]);
+
+  const copyText = (label: string, value: string) => {
+    void navigator.clipboard?.writeText(value);
+    setCopied(label);
+    window.setTimeout(() => setCopied(null), 1800);
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="MCP Server & LiveSync Status"
+      data-testid="mcp-status-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+    >
+      <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-[#0d121b] p-4 text-xs shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+            <Radio className={`h-4 w-4 ${mcpConnected || health?.ok ? 'text-cyan-400' : 'text-slate-400'}`} />
+            VeldLux MCP Bridge & Streamable HTTP
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close MCP Status Modal"
+            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+            <div className="text-[10px] text-slate-400">LiveSync WS</div>
+            <div className={`font-mono text-xs font-semibold ${mcpConnected ? 'text-cyan-300' : 'text-slate-400'}`}>
+              {mcpConnected ? 'CONNECTED' : health?.ok ? 'READY' : 'OFFLINE'}
+            </div>
+          </div>
+          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+            <div className="text-[10px] text-slate-400">MCP Tools</div>
+            <div className="font-mono text-xs font-semibold text-emerald-300">
+              {health?.toolCount ?? 28} Tools
+            </div>
+          </div>
+          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+            <div className="text-[10px] text-slate-400">DWG Converter</div>
+            <div
+              className={`font-mono text-xs font-semibold ${
+                health?.dwgConverterAvailable ? 'text-emerald-300' : 'text-amber-300'
+              }`}
+            >
+              {health?.dwgConverterAvailable ? 'LibreDWG Ready' : 'Not Installed'}
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-3 space-y-2">
+          <div>
+            <div className="mb-0.5 text-[10px] text-slate-400">Streamable HTTP MCP Endpoint</div>
+            <div className="flex items-center gap-1.5 rounded border border-slate-800 bg-[#090d14] px-2.5 py-1.5 font-mono text-[11px] text-cyan-200">
+              <span className="min-w-0 flex-1 truncate">{mcpUrl}</span>
+              <button
+                type="button"
+                onClick={() => copyText('mcp', mcpUrl)}
+                className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+              >
+                <Copy className="h-3 w-3" />
+                {copied === 'mcp' ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+          </div>
+          <div>
+            <div className="mb-0.5 text-[10px] text-slate-400">LiveSync WebSocket Endpoint</div>
+            <div className="flex items-center gap-1.5 rounded border border-slate-800 bg-[#090d14] px-2.5 py-1.5 font-mono text-[11px] text-slate-200">
+              <span className="min-w-0 flex-1 truncate">{wsUrl}</span>
+              <button
+                type="button"
+                onClick={() => copyText('ws', wsUrl)}
+                className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+              >
+                <Copy className="h-3 w-3" />
+                {copied === 'ws' ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+          </div>
+          <div>
+            <div className="mb-0.5 flex items-center justify-between text-[10px] text-slate-400">
+              <span>MCP Client Config Snippet (Claude / Cursor / Antigravity)</span>
+              <button
+                type="button"
+                onClick={() => copyText('json', snippet)}
+                className="text-cyan-300 hover:underline"
+              >
+                {copied === 'json' ? 'Copied JSON' : 'Copy JSON'}
+              </button>
+            </div>
+            <pre className="overflow-x-auto rounded border border-slate-800 bg-[#070a10] p-2 font-mono text-[10px] text-slate-300">
+              {snippet}
+            </pre>
+          </div>
+        </div>
       </div>
     </div>
   );

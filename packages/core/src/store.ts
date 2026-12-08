@@ -142,6 +142,9 @@ export type ProjectCommand =
   | { type: 'DELETE_CUE'; id: string }
   | { type: 'TRIGGER_CUE'; id: string }
   | { type: 'TOGGLE_LAYER_VISIBILITY'; layerId: string; visible: boolean }
+  | { type: 'DELETE_VENUE_LAYER'; layerId: string }
+  | { type: 'RESTORE_VENUE_LAYER'; layerId: string }
+  | { type: 'RESTORE_ALL_VENUE_LAYERS' }
   | { type: 'ISOLATE_LAYER'; layerId: string | null }
   | { type: 'SET_LAYER_ROLE'; layerId: string; role: Venue['layers'][number]['role'] }
   | { type: 'SET_TARGET_PARTITIONS'; partitions: ProjectionTargetPartition[] }
@@ -481,6 +484,9 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'UPSERT_CUE',
   'DELETE_CUE',
   'TOGGLE_LAYER_VISIBILITY',
+  'DELETE_VENUE_LAYER',
+  'RESTORE_VENUE_LAYER',
+  'RESTORE_ALL_VENUE_LAYERS',
   'ISOLATE_LAYER',
   'SET_LAYER_ROLE',
   'SET_TARGET_PARTITIONS',
@@ -1043,6 +1049,37 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
           ),
         },
       };
+    case 'DELETE_VENUE_LAYER':
+      return recomputeSurfacesInState({
+        ...state,
+        venue: {
+          ...state.venue,
+          layers: state.venue.layers.map((l) =>
+            l.id === cmd.layerId ? { ...l, deleted: true, visible: false, isolated: false } : l,
+          ),
+        },
+        targetPartitions: state.targetPartitions?.filter((tp) => tp.layerId !== cmd.layerId),
+      });
+    case 'RESTORE_VENUE_LAYER':
+      return recomputeSurfacesInState({
+        ...state,
+        venue: {
+          ...state.venue,
+          layers: state.venue.layers.map((l) =>
+            l.id === cmd.layerId ? { ...l, deleted: false, visible: true } : l,
+          ),
+        },
+      });
+    case 'RESTORE_ALL_VENUE_LAYERS':
+      return recomputeSurfacesInState({
+        ...state,
+        venue: {
+          ...state.venue,
+          layers: state.venue.layers.map((l) =>
+            l.deleted ? { ...l, deleted: false, visible: true } : l,
+          ),
+        },
+      });
     case 'ISOLATE_LAYER':
       return {
         ...state,
