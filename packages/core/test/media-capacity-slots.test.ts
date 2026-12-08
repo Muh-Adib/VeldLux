@@ -11,8 +11,50 @@ import {
   UNMAPPED_MEDIA_SLOT,
 } from '../src/index';
 
-describe('Issue #4 & Review P1/P2 — GPU Media Capacity, No Silent Aliasing, Stable Buffers & Store Fixes', () => {
-  test('13 unique independent custom-media sources map 0..11 cleanly and mark 13th as UNMAPPED_MEDIA_SLOT (-1) without aliasing', () => {
+describe('Issue #4 & Review P1/P2 — GPU Media Capacity, 6x6 Static Atlas & Live Video Slots', () => {
+  test('30 unique independent static PNG images fit cleanly within 11 direct + 6x6 static atlas (slots 0..10, 12..30) with zero overflow', () => {
+    const store = new ProjectStore(createProjectFromPreset('blank-studio', { startWithoutGroups: true }));
+    store.dispatch({
+      type: 'ADD_PROJECTOR',
+      projectors: Array.from({ length: 30 }, (_, idx) => ({
+        id: `st-${idx + 1}`,
+        name: `ST-${String(idx + 1).padStart(2, '0')}`,
+        position: { x: -8 + (idx % 6) * 3, y: 3.5, z: -4 + Math.floor(idx / 6) * 2 },
+        mountMode: 'nadir' as const,
+        pitchDeg: -90,
+        mediaMode: 'custom-media' as const,
+        customMediaUrl: `media-library://static-art-${idx + 1}`,
+        mediaName: `Art-${idx + 1}.png`,
+        mediaKind: 'image' as const,
+      })),
+    });
+
+    const project = store.getState();
+    const res = resolveProjectorMediaSlots(project);
+    expect(res.staticAtlasGrid).toBe(6);
+    expect(res.slots).toHaveLength(11);
+    expect(res.atlasSlots).toHaveLength(19);
+    expect(res.capacityExceeded).toBe(false);
+    expect(res.maxSlots).toBe(47);
+    expect(res.uniqueSourcesRequired).toBe(30);
+    expect(res.unmappedProjectorIds).toEqual([]);
+
+    for (let i = 0; i < 11; i++) {
+      expect(res.headSlotMap.get(`st-${i + 1}`)).toBe(i);
+    }
+    for (let i = 11; i < 30; i++) {
+      expect(res.headSlotMap.get(`st-${i + 1}`)).toBe(12 + (i - 11));
+    }
+
+    const packed = packProjectorsForGpu(project);
+    expect(packed.activeCount).toBe(30);
+    const paramData = packed.paramTexture.image.data as unknown as Float32Array;
+    expect(paramData[10 * 48 + 44]).toBe(10);
+    expect(paramData[11 * 48 + 44]).toBe(12);
+    expect(paramData[29 * 48 + 44]).toBe(30);
+  });
+
+  test('13 unique independent custom-media VIDEO sources map 0..11 cleanly and mark 13th as UNMAPPED_MEDIA_SLOT (-1) without aliasing', () => {
     const store = new ProjectStore(createProjectFromPreset('blank-studio', { startWithoutGroups: true }));
     store.dispatch({
       type: 'ADD_PROJECTOR',
@@ -24,13 +66,14 @@ describe('Issue #4 & Review P1/P2 — GPU Media Capacity, No Silent Aliasing, St
         pitchDeg: -90,
         mediaMode: 'custom-media' as const,
         customMediaUrl: `media-library://asset-${idx + 1}`,
-        mediaName: `Clip-${idx + 1}.png`,
-        mediaKind: 'image' as const,
+        mediaName: `Clip-${idx + 1}.webm`,
+        mediaKind: 'video' as const,
       })),
     });
 
     const project = store.getState();
     const res = resolveProjectorMediaSlots(project);
+    expect(res.staticAtlasGrid).toBe(0);
     expect(res.slots).toHaveLength(MAX_GPU_TEXTURE_SLOTS);
     expect(res.capacityExceeded).toBe(true);
     expect(res.maxSlots).toBe(12);
@@ -49,6 +92,62 @@ describe('Issue #4 & Review P1/P2 — GPU Media Capacity, No Silent Aliasing, St
     const paramData = packed.paramTexture.image.data as unknown as Float32Array;
     expect(paramData[11 * 48 + 44]).toBe(11);
     expect(paramData[12 * 48 + 44]).toBe(-1);
+  });
+
+  test('mixed 12 live videos + 2 static PNGs uses static atlas (max 11 live videos -> 12th video = -1) while static PNGs fit in atlas', () => {
+    const store = new ProjectStore(createProjectFromPreset('blank-studio', { startWithoutGroups: true }));
+    store.dispatch({
+      type: 'ADD_PROJECTOR',
+      projectors: [
+        ...Array.from({ length: 12 }, (_, idx) => ({
+          id: `vid-${idx + 1}`,
+          name: `VID-${idx + 1}`,
+          position: { x: -6 + idx, y: 3.5, z: -2 },
+          mediaMode: 'custom-media' as const,
+          customMediaUrl: `media-library://vid-${idx + 1}`,
+          mediaKind: 'video' as const,
+        })),
+        ...Array.from({ length: 2 }, (_, idx) => ({
+          id: `img-${idx + 1}`,
+          name: `IMG-${idx + 1}`,
+          position: { x: -1 + idx * 2, y: 3.5, z: 2 },
+          mediaMode: 'custom-media' as const,
+          customMediaUrl: `media-library://img-${idx + 1}`,
+          mediaKind: 'image' as const,
+        })),
+      ],
+    });
+
+    const res = resolveProjectorMediaSlots(store.getState());
+    expect(res.staticAtlasGrid).toBe(6);
+    expect(res.maxVideoSlots).toBe(11);
+    expect(res.capacityExceeded).toBe(true);
+    expect(res.unmappedProjectorIds).toEqual(['vid-12']);
+    expect(res.headSlotMap.get('vid-11')).toBe(10);
+    expect(res.headSlotMap.get('vid-12')).toBe(UNMAPPED_MEDIA_SLOT);
+    expect(res.headSlotMap.get('img-1')).toBe(12);
+    expect(res.headSlotMap.get('img-2')).toBe(13);
+  });
+
+  test('48 unique static PNG sources exceed 47 total (11 direct + 36 atlas) and mark 48th as -1', () => {
+    const store = new ProjectStore(createProjectFromPreset('blank-studio', { startWithoutGroups: true }));
+    store.dispatch({
+      type: 'ADD_PROJECTOR',
+      projectors: Array.from({ length: 48 }, (_, idx) => ({
+        id: `s48-${idx + 1}`,
+        name: `S48-${idx + 1}`,
+        position: { x: -5 + (idx % 10), y: 3.5, z: Math.floor(idx / 10) },
+        mediaMode: 'custom-media' as const,
+        customMediaUrl: `media-library://s48-${idx + 1}`,
+        mediaKind: 'image' as const,
+      })),
+    });
+
+    const res = resolveProjectorMediaSlots(store.getState());
+    expect(res.capacityExceeded).toBe(true);
+    expect(res.unmappedProjectorIds).toEqual(['s48-48']);
+    expect(res.headSlotMap.get('s48-47')).toBe(47);
+    expect(res.headSlotMap.get('s48-48')).toBe(UNMAPPED_MEDIA_SLOT);
   });
 
   test('>12 active ScreenGroups map first 12 to 0..11 and mark 13th group member as UNMAPPED_MEDIA_SLOT (-1)', () => {
@@ -227,7 +326,7 @@ describe('Issue #4 & Review P1/P2 — GPU Media Capacity, No Silent Aliasing, St
     }
   });
 
-  test('mixed active groups + independent heads pack 12 slots cleanly and mark 13th source as UNMAPPED_MEDIA_SLOT (-1)', () => {
+  test('mixed active groups + independent VIDEO heads pack 12 slots cleanly and mark 13th video as UNMAPPED_MEDIA_SLOT (-1), while mixed images expand via static atlas', () => {
     const base = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
     base.groups = Array.from({ length: 4 }, (_, idx) => ({
       id: `mix-grp-${idx + 1}`,
@@ -238,8 +337,8 @@ describe('Issue #4 & Review P1/P2 — GPU Media Capacity, No Silent Aliasing, St
       blendCurve: 's-curve' as const,
       mediaMode: 'custom-media' as const,
       mediaUrl: `media-library://mix-grp-${idx + 1}`,
-      mediaName: `MixGrp-${idx + 1}.png`,
-      mediaKind: 'image' as const,
+      mediaName: `MixGrp-${idx + 1}.webm`,
+      mediaKind: 'video' as const,
       fitMode: 'stretch' as const,
     }));
 
@@ -261,8 +360,8 @@ describe('Issue #4 & Review P1/P2 — GPU Media Capacity, No Silent Aliasing, St
           pitchDeg: -90,
           mediaMode: 'custom-media' as const,
           customMediaUrl: `media-library://ind-art-${idx + 1}`,
-          mediaName: `IndArt-${idx + 1}.png`,
-          mediaKind: 'image' as const,
+          mediaName: `IndArt-${idx + 1}.webm`,
+          mediaKind: 'video' as const,
         })),
       ],
     });
@@ -286,8 +385,8 @@ describe('Issue #4 & Review P1/P2 — GPU Media Capacity, No Silent Aliasing, St
           pitchDeg: -90,
           mediaMode: 'custom-media' as const,
           customMediaUrl: 'media-library://ind-art-9',
-          mediaName: 'IndArt-9.png',
-          mediaKind: 'image' as const,
+          mediaName: 'IndArt-9.webm',
+          mediaKind: 'video' as const,
         },
       ],
     });

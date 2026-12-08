@@ -13,7 +13,7 @@ describe('MCP LiveSync Bridge — Health, Partition Targets & Feasibility Endpoi
       expect(healthRes.status).toBe(200);
       const health = (await healthRes.json()) as { ok: boolean; toolCount: number; wsUrl: string };
       expect(health.ok).toBe(true);
-      expect(health.toolCount).toBe(26);
+      expect(health.toolCount).toBe(27);
       expect(health.wsUrl).toContain(`:${bridge.server.port}/ws`);
 
       const partRes = await fetch(`${base}/api/partitions`);

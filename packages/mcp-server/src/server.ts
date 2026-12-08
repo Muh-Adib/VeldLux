@@ -14,7 +14,9 @@ import {
   LIGHTING_SCENARIO_PRESETS,
   loadVenueFrom3DAsset,
   materializePartitionPlanToHeads,
+  MAGIC_SPLASH_AREA_DEFS,
   measureHead,
+  optimizeMagicSplash30UnitPlan,
   parseDxfToFloorPlan,
   planVenueProjectorsAndFeasibility,
   PROJECTOR_CATALOG,
@@ -910,12 +912,83 @@ server.tool(
   },
 );
 
+server.tool(
+  'magic_splash_optimize_areas',
+  'Optimize Magic Splash Areas A–D (A=Yellow corridor wall+floor 4K, B=Blue main hall wall-only 6K, C=Magenta corner bend floor-only, D=Green hologram pool wall-only 4K) within <=30 ViewSonic laser units and optionally apply to active scene.',
+  {
+    packageId: z.enum(['balanced-4k-c', 'recommended-26u', 'max-density-30u']).default('recommended-26u'),
+    maxUnits: z.number().int().min(20).max(30).default(30),
+    preferAreaCClass: z.enum(['auto', '4k', '6k']).default('auto'),
+    ambientLux: z.number().min(0).max(200).optional(),
+    fogDensity: z.number().min(0).max(1).optional(),
+    relativeHumidityPct: z.number().min(10).max(100).optional(),
+    applyToScene: z.boolean().default(false),
+  },
+  async ({
+    packageId,
+    maxUnits,
+    preferAreaCClass,
+    ambientLux,
+    fogDensity,
+    relativeHumidityPct,
+    applyToScene,
+  }) => {
+    const s = store.getState();
+    const result = optimizeMagicSplash30UnitPlan(s.venue, {
+      maxUnits,
+      preferAreaCClass,
+      ambientLux,
+      fogDensity,
+      relativeHumidityPct,
+    });
+    const chosen =
+      result.packages.find((p) => p.id === packageId) ?? result.selectedPackage;
+    if (applyToScene) {
+      const partitions = MAGIC_SPLASH_AREA_DEFS.flatMap((a) => a.partitions);
+      store.dispatch({ type: 'SET_TARGET_PARTITIONS', partitions });
+      store.dispatch({
+        type: 'APPLY_PARTITION_PLAN',
+        heads: chosen.heads,
+        groups: [],
+        replaceExistingPlanHeads: true,
+      });
+    }
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              venueName: result.venueName,
+              chosenPackageId: chosen.id,
+              totalProjectors: chosen.totalProjectors,
+              totalCapexIdr: chosen.totalCapexIdr,
+              totalPowerWatts: chosen.totalPowerWatts,
+              estimatedWeightKg: chosen.estimatedWeightKg,
+              uniqueSourceCount: chosen.uniqueSourceCount,
+              areaBreakdowns: chosen.areaBreakdowns,
+              areaCTradeoff: result.areaCTradeoff,
+              areaBTradeoff: result.areaBTradeoff,
+              scenarioMatrix: chosen.scenarioMatrix,
+              appliedToScene: applyToScene,
+              provenance: result.provenance,
+              disclaimer: result.disclaimer,
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  },
+);
+
 const bridgeOnly =
   process.env.VELDLUX_BRIDGE_ONLY === '1' || process.argv.includes('--daemon');
 
 if (bridgeOnly) {
   console.log(
-    `[veldlux-mcp-daemon] LiveSync bridge ready at http://127.0.0.1:${process.env.VELDLUX_WS_PORT ?? 4310} (tools: 26)`,
+    `[veldlux-mcp-daemon] LiveSync bridge ready at http://127.0.0.1:${process.env.VELDLUX_WS_PORT ?? 4310} (tools: 27)`,
   );
   setInterval(() => {}, 60_000);
 } else {

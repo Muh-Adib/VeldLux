@@ -8,6 +8,7 @@ export * from './optics';
 export * from './blending';
 export * from './partitioning';
 export * from './feasibility';
+export * from './magicSplashPlan';
 export * from './photometrics';
 export * from './projectionShader';
 export * from './lighting';

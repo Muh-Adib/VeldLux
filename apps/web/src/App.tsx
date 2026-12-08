@@ -929,6 +929,32 @@ export const App: React.FC = () => {
               onReorderGroupMembers={(groupId, orderedProjectorIds) =>
                 dispatch({ type: 'REORDER_GROUP_MEMBERS', groupId, orderedProjectorIds })
               }
+              onUpdateProjector={(patch) => {
+                const orig = store.getState().projectors.find((p) => p.id === patch.id);
+                if (!orig) return;
+                dispatch({ type: 'UPSERT_PROJECTORS', projectors: [{ ...orig, ...patch }] });
+              }}
+              onDuplicateProjector={(id) => {
+                const orig = store.getState().projectors.find((p) => p.id === id);
+                if (!orig) return;
+                const copyId = `pj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+                dispatch({
+                  type: 'ADD_PROJECTOR',
+                  projectors: [
+                    {
+                      ...orig,
+                      id: copyId,
+                      name: `${orig.name} Copy`,
+                      position: { ...orig.position, x: orig.position.x + 0.6 },
+                    },
+                  ],
+                });
+                setSelectedId(copyId);
+              }}
+              onDeleteProjector={(id) => {
+                dispatch({ type: 'DELETE_PROJECTOR', id });
+                if (selectedId === id) setSelectedId(null);
+              }}
             />
             <div
               role="separator"

@@ -61,7 +61,7 @@ export function startLiveSyncBridge(store: ProjectStore, port = 4310) {
             clients: clients.size,
             venueName: s.venue.name,
             projectorCount: s.projectors.length,
-            toolCount: 26,
+            toolCount: 27,
           },
           { headers: { 'access-control-allow-origin': '*' } },
         );
