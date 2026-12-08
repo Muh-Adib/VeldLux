@@ -8,6 +8,7 @@ import {
   createVenueReceiverMaterial,
   ensureDefaultMagicSplashMesh,
   evaluateSurfacePhotometrics,
+  extractPartitionSurfaceTriangles,
   getVenueMeshBuffers,
   headForwardVector,
   MAX_GPU_TEXTURE_SLOTS,
@@ -22,6 +23,7 @@ import {
   type LayerMeshBuffer,
   type LayerRole,
   type PackedProjectorGpuData,
+  type ProjectionTargetPartition,
   type ProjectorHead,
   type ScreenGroup,
   type StageFixture,
@@ -104,6 +106,10 @@ interface Viewport3DProps {
   pendingMountPoint?: Vec3 | null;
   placeSpecId?: string;
   onPlaceSpecIdChange?: (specId: string) => void;
+  previewHeads?: ProjectorHead[];
+  previewPartitions?: ProjectionTargetPartition[];
+  hoveredPartitionId?: string | null;
+  onSimulateSelectedLayer?: (layerId: string) => void;
 }
 
 const SHADOW_ATLAS_FALLBACK = 2048;
@@ -161,6 +167,8 @@ function VenueMeshRenderer({
   showSoffits,
   viewportTool,
   selectedLayerId,
+  previewPartitions,
+  hoveredPartitionId,
   onSelectLayer,
   onPickSurfacePoint,
   onPickSurfaceAction,
@@ -173,6 +181,8 @@ function VenueMeshRenderer({
   showSoffits: boolean;
   viewportTool: ViewportInteractionTool;
   selectedLayerId: string | null;
+  previewPartitions?: ProjectionTargetPartition[];
+  hoveredPartitionId?: string | null;
   onSelectLayer?: (layerId: string | null) => void;
   onPickSurfacePoint: (pt: Vec3) => void;
   onPickSurfaceAction?: (pick: SurfacePickEvent) => void;
@@ -742,6 +752,37 @@ function VenueMeshRenderer({
       ? layerGeometries.get(selectedLayerId)
       : undefined;
 
+  const visibleTargetPartitions = useMemo(() => {
+    const sourcePartitions =
+      previewPartitions && previewPartitions.length > 0
+        ? previewPartitions
+        : (project.targetPartitions ?? []);
+    return sourcePartitions.filter((part) => {
+      if (!activeLayerIds.has(part.layerId)) return false;
+      return part.enabled || viewportTool === 'pick-target' || hoveredPartitionId === part.id;
+    });
+  }, [previewPartitions, project.targetPartitions, project.venue.layers, viewportTool, hoveredPartitionId]);
+
+  const partitionHighlightGeos = useMemo(() => {
+    const map = new Map<string, THREE.BufferGeometry>();
+    for (const part of visibleTargetPartitions) {
+      const verts = extractPartitionSurfaceTriangles(project.venue, part);
+      if (verts && verts.length >= 9) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+        g.computeVertexNormals();
+        map.set(part.id, g);
+      }
+    }
+    return map;
+  }, [visibleTargetPartitions, project.venue, gpuEpoch]);
+
+  useEffect(() => {
+    return () => {
+      for (const g of partitionHighlightGeos.values()) g.dispose();
+    };
+  }, [partitionHighlightGeos]);
+
   return (
     <group name="venue-real-meshes">
       {project.venue.layers.map((layer) => {
@@ -809,46 +850,64 @@ function VenueMeshRenderer({
         </mesh>
       )}
 
-      {/* Glowing 3D target overlays for selected wall/floor partitions */}
-      {(project.targetPartitions ?? [])
-        .filter((part) => {
-          if (!activeLayerIds.has(part.layerId)) return false;
-          return part.enabled || viewportTool === 'pick-target';
-        })
-        .map((part) => {
-          const nVec = new THREE.Vector3(part.normal.x, part.normal.y, part.normal.z).normalize();
-          const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), nVec);
-          const cxPart = (part.bounds.min.x + part.bounds.max.x) / 2;
-          const cyPart = (part.bounds.min.y + part.bounds.max.y) / 2;
-          const czPart = (part.bounds.min.z + part.bounds.max.z) / 2;
-          const pos: [number, number, number] = [
-            cxPart + nVec.x * 0.03,
-            cyPart + nVec.y * 0.03,
-            czPart + nVec.z * 0.03,
-          ];
-          const w = Math.max(0.6, part.widthM);
-          const h = Math.max(0.6, part.heightM);
-          const color = part.enabled ? '#10b981' : '#64748b';
-          const opacity = part.enabled ? (viewportTool === 'pick-target' ? 0.24 : 0.12) : 0.09;
+      {/* Glowing 3D mesh-hugging target overlays for active/hovered wall & floor partitions */}
+      {visibleTargetPartitions.map((part) => {
+        const realGeo = partitionHighlightGeos.get(part.id);
+        const isHovered = hoveredPartitionId === part.id;
+        const color = isHovered ? '#f59e0b' : part.enabled ? '#10b981' : '#64748b';
+        const opacity = isHovered
+          ? 0.36
+          : part.enabled
+            ? viewportTool === 'pick-target'
+              ? 0.24
+              : 0.14
+            : 0.09;
+
+        if (realGeo) {
           return (
-            <group key={part.id} position={pos} quaternion={quat}>
-              <mesh raycast={() => null}>
-                <planeGeometry args={[w, h]} />
-                <meshBasicMaterial
-                  color={color}
-                  transparent
-                  opacity={opacity}
-                  side={THREE.DoubleSide}
-                  depthWrite={false}
-                />
-              </mesh>
-              <lineSegments raycast={() => null}>
-                <edgesGeometry args={[new THREE.PlaneGeometry(w, h)]} />
-                <lineBasicMaterial color={part.enabled ? '#34d399' : '#94a3b8'} />
-              </lineSegments>
-            </group>
+            <mesh key={part.id} geometry={realGeo} raycast={() => null} renderOrder={2}>
+              <meshBasicMaterial
+                color={color}
+                transparent
+                opacity={opacity}
+                side={THREE.DoubleSide}
+                depthWrite={false}
+                polygonOffset
+                polygonOffsetFactor={-2}
+                polygonOffsetUnits={-2}
+              />
+            </mesh>
           );
-        })}
+        }
+
+        // Fallback tight oriented plane only when no BufferGeometry is registered
+        const nVec = new THREE.Vector3(part.normal.x, part.normal.y, part.normal.z).normalize();
+        const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), nVec);
+        const cxPart = (part.bounds.min.x + part.bounds.max.x) / 2;
+        const cyPart = (part.bounds.min.y + part.bounds.max.y) / 2;
+        const czPart = (part.bounds.min.z + part.bounds.max.z) / 2;
+        const pos: [number, number, number] = [
+          cxPart + nVec.x * 0.03,
+          cyPart + nVec.y * 0.03,
+          czPart + nVec.z * 0.03,
+        ];
+        const w = Math.max(0.6, part.widthM);
+        const h = Math.max(0.6, part.heightM);
+        return (
+          <group key={part.id} position={pos} quaternion={quat}>
+            <mesh raycast={() => null}>
+              <planeGeometry args={[w, h]} />
+              <meshBasicMaterial
+                color={color}
+                transparent
+                opacity={opacity}
+                side={THREE.DoubleSide}
+                depthWrite={false}
+              />
+            </mesh>
+          </group>
+        );
+      })}
 
       {/* Render any synthesized auto-clipped floor buffer not yet listed in venue.layers */}
       {rawBuffers
@@ -1302,6 +1361,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   pendingMountPoint = null,
   placeSpecId = 'viewsonic-lsd400hd-st',
   onPlaceSpecIdChange,
+  previewHeads = [],
+  previewPartitions,
+  hoveredPartitionId = null,
+  onSimulateSelectedLayer,
 }) => {
   const [contextEpoch, setContextEpoch] = useState(0);
   const [dragOver, setDragOver] = useState(false);
@@ -1415,6 +1478,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           showSoffits={showSoffits}
           viewportTool={activeTool}
           selectedLayerId={selectedLayerId}
+          previewPartitions={previewPartitions}
+          hoveredPartitionId={hoveredPartitionId}
           onSelectLayer={(id) => {
             onSelect(null);
             onSelectLayer?.(id);
@@ -1477,6 +1542,64 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             ambientLux={project.ambientLux}
           />
         ))}
+
+        {/* Live Ghost Projector Placement Simulation Previews (before clicking Apply) */}
+        {previewHeads.map((ghost) => {
+          const tel = measureHead(ghost, project.venue, project.ambientLux);
+          const fwd = headForwardVector(ghost);
+          const isNadir = ghost.mountMode === 'nadir';
+          return (
+            <group key={`ghost-${ghost.id}`}>
+              <mesh
+                raycast={() => null}
+                position={[ghost.position.x, ghost.position.y, ghost.position.z]}
+                rotation={
+                  isNadir
+                    ? [-Math.PI / 2, 0, (ghost.yawDeg * Math.PI) / 180]
+                    : [(ghost.pitchDeg * Math.PI) / 180, (ghost.yawDeg * Math.PI) / 180, 0]
+                }
+              >
+                <boxGeometry args={[0.42, 0.16, 0.46]} />
+                <meshBasicMaterial color="#22d3ee" transparent opacity={0.55} depthWrite={false} />
+              </mesh>
+              <Line
+                points={[
+                  [ghost.position.x, ghost.position.y, ghost.position.z],
+                  [tel.hitPoint.x, tel.hitPoint.y, tel.hitPoint.z],
+                ]}
+                color="#34d399"
+                lineWidth={1.8}
+                dashed
+                dashSize={0.25}
+                gapSize={0.14}
+              />
+              <mesh
+                raycast={() => null}
+                position={[
+                  ghost.position.x + fwd.x * (tel.axialThrowM / 2),
+                  ghost.position.y + fwd.y * (tel.axialThrowM / 2),
+                  ghost.position.z + fwd.z * (tel.axialThrowM / 2),
+                ]}
+                rotation={
+                  isNadir ? [0, 0, 0] : [Math.PI / 2, 0, -(ghost.yawDeg * Math.PI) / 180]
+                }
+              >
+                <cylinderGeometry args={[0.06, 0.36, Math.min(tel.axialThrowM, 10), 10, 1, true]} />
+                <meshBasicMaterial
+                  color="#22d3ee"
+                  transparent
+                  opacity={0.12}
+                  depthWrite={false}
+                  side={THREE.DoubleSide}
+                />
+              </mesh>
+              <mesh raycast={() => null} position={[tel.hitPoint.x, tel.hitPoint.y, tel.hitPoint.z]}>
+                <sphereGeometry args={[0.14, 10, 10]} />
+                <meshBasicMaterial color="#10b981" transparent opacity={0.7} />
+              </mesh>
+            </group>
+          );
+        })}
 
         <ProjectionGizmo
           project={project}
@@ -1665,6 +1788,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               <option value="occluder">occluder</option>
               <option value="excluded">exclude</option>
             </select>
+          )}
+          {onSimulateSelectedLayer && (
+            <button
+              type="button"
+              data-testid="simulate-selected-3d-btn"
+              onClick={() => onSimulateSelectedLayer(selectedLayer.id)}
+              className="rounded border border-cyan-500/50 bg-cyan-500/20 px-2 py-0.5 text-[10px] font-semibold text-cyan-200 hover:bg-cyan-500/35"
+            >
+              Simulasikan Proyektor
+            </button>
           )}
           {onToggleLayerTarget && (
             <button

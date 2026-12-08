@@ -21,6 +21,7 @@ import {
   type StageFixture,
   type LayerMeshBuffer,
   type ProjectCommand,
+  type ProjectionTargetPartition,
   type ProjectorHead,
   type Vec3,
   type VeldLuxProject,
@@ -73,7 +74,12 @@ import {
 } from './components/Viewport3D';
 import { AddProjectorPopover } from './components/AddProjectorPopover';
 import { FeasibilityPlannerModal } from './components/FeasibilityPlannerModal';
-import { connectLiveSync, resolveMcpApiBaseUrl, type LiveSyncClient } from './lib/liveSync';
+import {
+  connectLiveSync,
+  resolveMcpApiBaseUrl,
+  type LiveSyncClient,
+  type LiveSyncSessionInfo,
+} from './lib/liveSync';
 import {
   downloadBinary,
   exportHandoffZipBytes,
@@ -109,6 +115,10 @@ export const App: React.FC = () => {
   const [project, setProject] = useState<VeldLuxProject>(() => store.getState());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mcpConnected, setMcpConnected] = useState(false);
+  const [mcpSession, setMcpSession] = useState<LiveSyncSessionInfo | null>(null);
+  const [previewHeads, setPreviewHeads] = useState<ProjectorHead[]>([]);
+  const [previewPartitions, setPreviewPartitions] = useState<ProjectionTargetPartition[]>([]);
+  const [hoveredPartitionId, setHoveredPartitionId] = useState<string | null>(null);
   const [showBeams, setShowBeams] = useState(() => settings.viewportPrefs.showBeams);
   const [showTrusses, setShowTrusses] = useState(() => settings.viewportPrefs.showTrusses);
   const [showSoffits, setShowSoffits] = useState(() => settings.viewportPrefs.showSoffits);
@@ -242,6 +252,10 @@ export const App: React.FC = () => {
     const client = connectLiveSync(
       (remoteState) => store.applyRemoteState(remoteState),
       setMcpConnected,
+      {
+        getInitialProject: () => store.getState(),
+        onSessionChange: setMcpSession,
+      },
     );
     syncRef.current = client;
 
@@ -314,6 +328,7 @@ export const App: React.FC = () => {
         venue: realWahanaRef.current.venue,
       });
       store.dispatch({ type: 'DETECT_ALL_SURFACES' });
+      syncRef.current?.syncSnapshot(store.getState());
     }
   }, [project.venue.id, project.venue.layers.length, store]);
 
@@ -571,6 +586,7 @@ export const App: React.FC = () => {
         form.append('file', file);
         const res = await fetch(`${resolveMcpApiBaseUrl()}/api/cad/dwg-to-dxf`, {
           method: 'POST',
+          headers: syncRef.current?.getAuthHeaders(),
           body: form,
         });
         const payload = (await res.json()) as {
@@ -1368,6 +1384,13 @@ export const App: React.FC = () => {
             pendingMountPoint={pendingMountPoint}
             placeSpecId={placeSpecId}
             onPlaceSpecIdChange={setPlaceSpecId}
+            previewHeads={previewHeads}
+            previewPartitions={previewPartitions}
+            hoveredPartitionId={hoveredPartitionId}
+            onSimulateSelectedLayer={(layerId) => {
+              setSelectedLayerId(layerId);
+              setFeasibilityOpen(true);
+            }}
             walkthroughProgress={walkthroughProgress}
             renderQuality={settings.renderQuality}
             visualMode={visualMode}
@@ -1797,6 +1820,7 @@ export const App: React.FC = () => {
           initialPlan={project.venue.floorPlan}
           initialDxfText={floorPlanDxfPrefill?.dxfText}
           initialVenueName={floorPlanDxfPrefill?.venueName}
+          getAuthHeaders={() => syncRef.current?.getAuthHeaders() ?? {}}
           onExtrude={(spec: FloorPlanSpec, venueName: string) => {
             dispatch({ type: 'EXTRUDE_FLOOR_PLAN', spec, venueName });
             setFitCameraTick((n) => n + 1);
@@ -1865,6 +1889,11 @@ export const App: React.FC = () => {
       {mcpModalOpen && (
         <McpStatusModal
           mcpConnected={mcpConnected}
+          sessionInfo={mcpSession}
+          onRotateToken={async () => (await syncRef.current?.rotateToken()) ?? null}
+          onCreateNewSession={async () =>
+            (await syncRef.current?.createNewSession(store.getState())) ?? null
+          }
           onClose={() => setMcpModalOpen(false)}
         />
       )}
@@ -1872,7 +1901,16 @@ export const App: React.FC = () => {
       <FeasibilityPlannerModal
         open={feasibilityOpen}
         project={project}
-        onClose={() => setFeasibilityOpen(false)}
+        selectedLayerId={selectedLayerId}
+        onPreviewHeadsChange={setPreviewHeads}
+        onPreviewPartitionsChange={setPreviewPartitions}
+        onHoverPartition={setHoveredPartitionId}
+        onClose={() => {
+          setFeasibilityOpen(false);
+          setPreviewHeads([]);
+          setPreviewPartitions([]);
+          setHoveredPartitionId(null);
+        }}
         onSavePartitions={(partitions) =>
           dispatch({ type: 'SET_TARGET_PARTITIONS', partitions })
         }

@@ -20,6 +20,11 @@ export type SyncMessage =
       originClientId: string;
       revision: number;
       state: VeldLuxProject;
+    }
+  | {
+      type: 'SYNC_SNAPSHOT';
+      originClientId: string;
+      state: VeldLuxProject;
     };
 
 export interface SyncAdapter {

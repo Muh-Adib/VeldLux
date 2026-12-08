@@ -1,5 +1,5 @@
 import { getProjectorSpec, hydrateProjectorHead } from './catalog';
-import { boundsSize, getVenueMeshBuffers, resolveVenueFloorZones } from './geometry';
+import { boundsSize, getVenueMeshBuffers, raycastVenue, resolveVenueFloorZones } from './geometry';
 import type {
   Box3Bounds,
   PartitionOrientation,
@@ -188,19 +188,30 @@ function orientationLabel(ori: PartitionOrientation): string {
   }
 }
 
+interface TriangleCluster {
+  orientation: PartitionOrientation;
+  areaM2: number;
+  bounds: Box3Bounds;
+  normalSum: Vec3;
+}
+
 function clusterTrianglesByOrientation(
   positions: Float32Array,
   normals: Float32Array,
   indices?: Uint32Array,
   venueBounds?: Box3Bounds,
-): Map<PartitionOrientation, { areaM2: number; bounds: Box3Bounds; normalSum: Vec3 }> {
-  type Bucket = { areaM2: number; bounds: Box3Bounds; normalSum: Vec3 };
-  const buckets = new Map<PartitionOrientation, Bucket>();
-  const ensure = (ori: PartitionOrientation): Bucket => {
-    let b = buckets.get(ori);
+): TriangleCluster[] {
+  const buckets = new Map<string, TriangleCluster>();
+  const ensure = (key: string, ori: PartitionOrientation): TriangleCluster => {
+    let b = buckets.get(key);
     if (!b) {
-      b = { areaM2: 0, bounds: emptyBounds(), normalSum: { x: 0, y: 0, z: 0 } };
-      buckets.set(ori, b);
+      b = {
+        orientation: ori,
+        areaM2: 0,
+        bounds: emptyBounds(),
+        normalSum: { x: 0, y: 0, z: 0 },
+      };
+      buckets.set(key, b);
     }
     return b;
   };
@@ -254,6 +265,10 @@ function clusterTrianglesByOrientation(
       nz /= nLen;
     }
 
+    const triCx = (ax + bx + cx) / 3;
+    const triCy = (ay + by + cy) / 3;
+    const triCz = (az + bz + cz) / 3;
+
     const axAbs = Math.abs(nx);
     const ayAbs = Math.abs(ny);
     const azAbs = Math.abs(nz);
@@ -263,8 +278,6 @@ function clusterTrianglesByOrientation(
     } else {
       // Filter out outward-facing exterior shell faces on extruded / closed rooms
       if (venueBounds) {
-        const triCx = (ax + bx + cx) / 3;
-        const triCz = (az + bz + cz) / 3;
         const toCenterX = vcx - triCx;
         const toCenterZ = vcz - triCz;
         const radialLen = Math.hypot(toCenterX, toCenterZ);
@@ -279,7 +292,16 @@ function clusterTrianglesByOrientation(
       }
     }
 
-    const bucket = ensure(ori);
+    // Separate coplanar disconnected parallel & non-parallel angled segments cleanly
+    const planeDist = triCx * nx + triCy * ny + triCz * nz;
+    const planeBucket = Math.round(planeDist / 0.9);
+    const angleBucket =
+      ori === 'floor' || ori === 'ceiling'
+        ? 0
+        : Math.round((Math.atan2(nz, nx) * 180) / Math.PI / 22.5);
+    const key = `${ori}::${angleBucket}::${planeBucket}`;
+
+    const bucket = ensure(key, ori);
     bucket.areaM2 += 0.5 * doubleArea;
     bucket.normalSum.x += nx * doubleArea;
     bucket.normalSum.y += ny * doubleArea;
@@ -289,13 +311,31 @@ function clusterTrianglesByOrientation(
     expandBounds(bucket.bounds, cx, cy, cz);
   }
 
-  return buckets;
+  return Array.from(buckets.values()).sort((a, b) => b.areaM2 - a.areaM2);
+}
+
+function measureAvailableThrow(
+  surfaceCenter: Vec3,
+  inwardNormal: Vec3,
+  venue: Venue,
+  fallbackThrowM: number,
+): number {
+  const origin = {
+    x: surfaceCenter.x + inwardNormal.x * 0.2,
+    y: surfaceCenter.y + inwardNormal.y * 0.2,
+    z: surfaceCenter.z + inwardNormal.z * 0.2,
+  };
+  const hit = raycastVenue(origin, inwardNormal, venue, ['receiver', 'occluder']);
+  if (hit.hit && hit.distanceM > 0.8) {
+    return round2(Math.max(1.2, Math.min(25, hit.distanceM - 0.15)));
+  }
+  return round2(Math.max(1.2, fallbackThrowM));
 }
 
 /**
  * Automatically partitions an imported 3D Venue into concrete projection target
  * surfaces (walls, floor, pillars, optional ceiling) with real-world 1:1 m dimensions,
- * available throw clearance, and per-layer surface material defaults.
+ * BVH-measured throw clearance, and per-layer surface material defaults.
  */
 export function extractVenueTargetPartitions(
   venue: Venue,
@@ -303,6 +343,7 @@ export function extractVenueTargetPartitions(
     includePillars?: boolean;
     includeCeiling?: boolean;
     targetOverlapPct?: number;
+    layerIds?: string[];
   } = {},
 ): ProjectionTargetPartition[] {
   const overlapPct = Math.max(0, Math.min(45, options.targetOverlapPct ?? 18));
@@ -313,6 +354,9 @@ export function extractVenueTargetPartitions(
 
   for (const layer of venue.layers) {
     if (layer.deleted || !layer.visible || layer.role === 'excluded' || layer.role === 'truss') continue;
+    if (options.layerIds && options.layerIds.length > 0 && !options.layerIds.includes(layer.id)) {
+      continue;
+    }
 
     const lSize = boundsSize(layer.bounds);
     const lowerName = layer.name.toLowerCase();
@@ -324,20 +368,36 @@ export function extractVenueTargetPartitions(
       const heightM = round2(Math.max(0.8, lSize.y));
       const widthM = round2(Math.max(0.4, Math.max(lSize.x, lSize.z)));
       const mountY = defaultMountY(venue, layer.bounds);
-      const throwM = round2(Math.max(2.0, Math.min(8.0, Math.min(venueSize.x, venueSize.z) * 0.4)));
+      const pCx = (layer.bounds.min.x + layer.bounds.max.x) / 2;
+      const pCy = (layer.bounds.min.y + layer.bounds.max.y) / 2;
+      const pCz = (layer.bounds.min.z + layer.bounds.max.z) / 2;
+      const vCx = (venue.bounds.min.x + venue.bounds.max.x) / 2;
+      const vCz = (venue.bounds.min.z + venue.bounds.max.z) / 2;
+      const rLen = Math.hypot(vCx - pCx, vCz - pCz) || 1;
+      const pillarNorm: Vec3 = {
+        x: round2((vCx - pCx) / rLen),
+        y: 0,
+        z: round2((vCz - pCz) / rLen),
+      };
+      const throwM = measureAvailableThrow(
+        { x: pCx, y: pCy, z: pCz },
+        pillarNorm,
+        venue,
+        Math.max(2.0, Math.min(8.0, Math.min(venueSize.x, venueSize.z) * 0.4)),
+      );
       partitions.push({
         id: `part-${layer.id}-pillar`,
         name: `${layer.name} (Pilar)`,
         layerId: layer.id,
         orientation: 'pillar',
-        normal: { x: 0, y: 0, z: 1 },
+        normal: pillarNorm,
         bounds: layer.bounds,
         widthM,
         heightM,
         areaM2: round2(widthM * heightM),
         availableThrowM: throwM,
         mountY,
-        enabled: Boolean(options.includePillars),
+        enabled: options.layerIds?.includes(layer.id) ? true : Boolean(options.includePillars),
         materialPresetId: mat.presetId,
         reflectance: mat.reflectance,
         screenGain: mat.screenGain,
@@ -361,6 +421,19 @@ export function extractVenueTargetPartitions(
       const floorY = round2((layer.bounds.min.y + layer.bounds.max.y) / 2);
       const widthM = round2(Math.max(1.0, lSize.x));
       const heightM = round2(Math.max(1.0, lSize.z));
+      const floorBuf = bufferByLayer.get(layer.id);
+      let realArea = round2(widthM * heightM);
+      if (floorBuf) {
+        const floorClusters = clusterTrianglesByOrientation(
+          floorBuf.positions,
+          floorBuf.normals,
+          floorBuf.indices,
+        );
+        const topSum = floorClusters
+          .filter((c) => c.orientation === 'floor')
+          .reduce((acc, c) => acc + c.areaM2, 0);
+        if (topSum > 0.25) realArea = round2(topSum);
+      }
       partitions.push({
         id: `part-${layer.id}-floor`,
         name: `${layer.name} (Lantai)`,
@@ -370,7 +443,7 @@ export function extractVenueTargetPartitions(
         bounds: layer.bounds,
         widthM,
         heightM,
-        areaM2: round2(widthM * heightM),
+        areaM2: realArea,
         availableThrowM: round2(Math.max(1.8, mountY - floorY)),
         mountY,
         enabled: true,
@@ -384,22 +457,22 @@ export function extractVenueTargetPartitions(
       continue;
     }
 
-    const isMultiWallShell =
-      lSize.x > Math.max(1.5, venueSize.x * 0.45) &&
-      lSize.z > Math.max(1.5, venueSize.z * 0.45) &&
-      lSize.y >= 1.2;
     const meshBuf = bufferByLayer.get(layer.id);
-
-    if (isMultiWallShell && meshBuf) {
+    if (meshBuf) {
       const clusters = clusterTrianglesByOrientation(
         meshBuf.positions,
         meshBuf.normals,
         meshBuf.indices,
         venue.bounds,
       );
+      const oriCounts = new Map<PartitionOrientation, number>();
       let emitted = 0;
-      for (const [ori, data] of clusters.entries()) {
-        if (data.areaM2 < 2.0) continue;
+      for (const data of clusters) {
+        if (data.areaM2 < 1.0) continue;
+        const ori = data.orientation;
+        const idxForOri = oriCounts.get(ori) ?? 0;
+        oriCounts.set(ori, idxForOri + 1);
+
         const cSize = boundsSize(data.bounds);
         const nLen = Math.hypot(data.normalSum.x, data.normalSum.y, data.normalSum.z) || 1;
         const norm: Vec3 = {
@@ -410,31 +483,43 @@ export function extractVenueTargetPartitions(
         const isFloor = ori === 'floor' || ori === 'ceiling';
         const mat = defaultMaterialForLayer(layer, venue, isFloor);
         const mountY = defaultMountY(venue, data.bounds);
+        const hSpanTangent = Math.abs(-norm.z) * cSize.x + Math.abs(norm.x) * cSize.z;
         const widthM = round2(
-          ori === 'wall-left' || ori === 'wall-right'
-            ? Math.max(0.8, cSize.z)
-            : Math.max(0.8, cSize.x),
+          isFloor
+            ? Math.max(0.8, cSize.x)
+            : Math.max(0.8, hSpanTangent > 0.2 ? hSpanTangent : Math.max(cSize.x, cSize.z)),
         );
         const heightM = round2(isFloor ? Math.max(0.8, cSize.z) : Math.max(0.8, cSize.y));
+        const cCenter: Vec3 = {
+          x: (data.bounds.min.x + data.bounds.max.x) / 2,
+          y: (data.bounds.min.y + data.bounds.max.y) / 2,
+          z: (data.bounds.min.z + data.bounds.max.z) / 2,
+        };
+        const fallbackThrow =
+          ori === 'floor'
+            ? Math.max(1.8, mountY - data.bounds.max.y)
+            : ori === 'ceiling'
+              ? Math.max(1.8, data.bounds.min.y - (venue.bounds.min.y + 1.2))
+              : ori === 'wall-left' || ori === 'wall-right'
+                ? Math.max(2.0, venueSize.x - 0.8)
+                : Math.max(2.0, venueSize.z - 0.8);
         const throwM =
           ori === 'floor'
-            ? round2(Math.max(1.8, mountY - data.bounds.max.y))
-            : ori === 'ceiling'
-              ? round2(Math.max(1.8, data.bounds.min.y - (venue.bounds.min.y + 1.2)))
-              : ori === 'wall-left' || ori === 'wall-right'
-                ? round2(Math.max(2.0, venueSize.x - 0.8))
-                : round2(Math.max(2.0, venueSize.z - 0.8));
+            ? round2(fallbackThrow)
+            : measureAvailableThrow(cCenter, norm, venue, fallbackThrow);
 
+        const idSuffix = idxForOri === 0 ? ori : `${ori}-${idxForOri + 1}`;
+        const labelSuffix = idxForOri === 0 ? orientationLabel(ori) : `${orientationLabel(ori)} #${idxForOri + 1}`;
         partitions.push({
-          id: `part-${layer.id}-${ori}`,
-          name: `${layer.name} · ${orientationLabel(ori)}`,
+          id: `part-${layer.id}-${idSuffix}`,
+          name: `${layer.name} · ${labelSuffix}`,
           layerId: layer.id,
           orientation: ori,
           normal: norm,
           bounds: data.bounds,
           widthM,
           heightM,
-          areaM2: round2(widthM * heightM),
+          areaM2: round2(data.areaM2),
           availableThrowM: throwM,
           mountY,
           enabled: ori !== 'ceiling' || Boolean(options.includeCeiling),
@@ -450,7 +535,7 @@ export function extractVenueTargetPartitions(
       if (emitted > 0) continue;
     }
 
-    // Single directional wall or architectural panel
+    // Single directional wall or architectural panel without registered mesh buffer
     const wall = classifyWallFromBounds(layer.bounds, venue.bounds);
     const mat = defaultMaterialForLayer(layer, venue, false);
     const mountY = defaultMountY(venue, layer.bounds);
@@ -476,8 +561,12 @@ export function extractVenueTargetPartitions(
     });
   }
 
-  // Fallback for venues without explicit floor partition (e.g., open-bottom shells)
-  if (!partitions.some((p) => p.orientation === 'floor')) {
+  // Fallback for venues without explicit floor partition (only when entire venue or floor layer is active)
+  const allowSyntheticFloor =
+    !options.layerIds ||
+    options.layerIds.length === 0 ||
+    options.layerIds.includes('layer-interior-floor');
+  if (!partitions.some((p) => p.orientation === 'floor') && allowSyntheticFloor) {
     const zones = resolveVenueFloorZones(venue);
     const totalW = Math.max(2, round2(venueSize.x));
     const totalD = Math.max(2, round2(venueSize.z));
@@ -856,4 +945,119 @@ export function createProjectorAtSurfacePick(
     lumens: spec.lumens,
     targetSurface: `${pick.layerId} (Picked)`,
   });
+}
+
+/**
+ * Extracts real non-indexed triangle vertices belonging to a `ProjectionTargetPartition`
+ * from its layer mesh buffer, offset slightly (+0.018 m) along the face normal so the 3D
+ * editor highlights the actual wall/floor/curved geometry without floating quads or Z-fighting.
+ */
+export function extractPartitionSurfaceTriangles(
+  venue: Venue,
+  partition: ProjectionTargetPartition,
+): Float32Array | null {
+  const buffers = getVenueMeshBuffers(venue.id);
+  if (!buffers) return null;
+  const buf = buffers.find((b) => b.layerId === partition.layerId);
+  if (!buf || buf.positions.length < 9) return null;
+
+  const { positions, normals, indices } = buf;
+  const pLen = Math.hypot(partition.normal.x, partition.normal.y, partition.normal.z) || 1;
+  const pnx = partition.normal.x / pLen;
+  const pny = partition.normal.y / pLen;
+  const pnz = partition.normal.z / pLen;
+
+  const minX = partition.bounds.min.x - 0.22;
+  const minY = partition.bounds.min.y - 0.22;
+  const minZ = partition.bounds.min.z - 0.22;
+  const maxX = partition.bounds.max.x + 0.22;
+  const maxY = partition.bounds.max.y + 0.22;
+  const maxZ = partition.bounds.max.z + 0.22;
+
+  const totalTris = indices ? Math.floor(indices.length / 3) : Math.floor(positions.length / 9);
+  const stride = Math.max(1, Math.floor(totalTris / 25_000));
+  const isPillar = partition.orientation === 'pillar';
+
+  const collect = (requirePositiveSide: boolean): number[] => {
+    const out: number[] = [];
+    for (let t = 0; t < totalTris; t += stride) {
+      const i0 = indices ? indices[t * 3]! : t * 3;
+      const i1 = indices ? indices[t * 3 + 1]! : t * 3 + 1;
+      const i2 = indices ? indices[t * 3 + 2]! : t * 3 + 2;
+
+      const ax = positions[i0 * 3]!;
+      const ay = positions[i0 * 3 + 1]!;
+      const az = positions[i0 * 3 + 2]!;
+      const bx = positions[i1 * 3]!;
+      const by = positions[i1 * 3 + 1]!;
+      const bz = positions[i1 * 3 + 2]!;
+      const cx = positions[i2 * 3]!;
+      const cy = positions[i2 * 3 + 1]!;
+      const cz = positions[i2 * 3 + 2]!;
+
+      const centX = (ax + bx + cx) / 3;
+      const centY = (ay + by + cy) / 3;
+      const centZ = (az + bz + cz) / 3;
+      if (
+        centX < minX ||
+        centX > maxX ||
+        centY < minY ||
+        centY > maxY ||
+        centZ < minZ ||
+        centZ > maxZ
+      ) {
+        continue;
+      }
+
+      const e1x = bx - ax;
+      const e1y = by - ay;
+      const e1z = bz - az;
+      const e2x = cx - ax;
+      const e2y = cy - ay;
+      const e2z = cz - az;
+      const crX = e1y * e2z - e1z * e2y;
+      const crY = e1z * e2x - e1x * e2z;
+      const crZ = e1x * e2y - e1y * e2x;
+      const crLen = Math.hypot(crX, crY, crZ);
+      if (crLen < 1e-6) continue;
+
+      let nx = (normals[i0 * 3]! + normals[i1 * 3]! + normals[i2 * 3]!) / 3 || crX / crLen;
+      let ny = (normals[i0 * 3 + 1]! + normals[i1 * 3 + 1]! + normals[i2 * 3 + 1]!) / 3 || crY / crLen;
+      let nz = (normals[i0 * 3 + 2]! + normals[i1 * 3 + 2]! + normals[i2 * 3 + 2]!) / 3 || crZ / crLen;
+      const nLen = Math.hypot(nx, ny, nz);
+      if (nLen > 1e-5) {
+        nx /= nLen;
+        ny /= nLen;
+        nz /= nLen;
+      } else {
+        nx = crX / crLen;
+        ny = crY / crLen;
+        nz = crZ / crLen;
+      }
+
+      if (!isPillar) {
+        const d = nx * pnx + ny * pny + nz * pnz;
+        if (requirePositiveSide ? d < 0.35 : Math.abs(d) < 0.35) {
+          continue;
+        }
+      }
+
+      const offX = (isPillar ? nx : pnx) * 0.018;
+      const offY = (isPillar ? ny : pny) * 0.018;
+      const offZ = (isPillar ? nz : pnz) * 0.018;
+
+      out.push(
+        ax + offX, ay + offY, az + offZ,
+        bx + offX, by + offY, bz + offZ,
+        cx + offX, cy + offY, cz + offZ,
+      );
+    }
+    return out;
+  };
+
+  let verts = collect(true);
+  if (verts.length === 0 && !isPillar) {
+    verts = collect(false);
+  }
+  return verts.length > 0 ? new Float32Array(verts) : null;
 }

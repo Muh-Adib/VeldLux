@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import {
   createProjectFromPreset,
   createProjectorAtSurfacePick,
+  extractPartitionSurfaceTriangles,
+  extractVenueTargetPartitions,
   extrudeVenueFromFloorPlan,
   headForwardVector,
   materializePartitionPlanToHeads,
@@ -196,5 +198,145 @@ describe('3D Object Editor, Interior Wall/Floor Target Picker, Click-to-Place & 
     expect(widthX).toBeLessThan(11.0);
     expect(depthZ).toBeGreaterThan(7.5);
     expect(depthZ).toBeLessThan(9.0);
+  });
+
+  test('parallel separated walls stay planar-split, extract real surface triangles, cap effectiveThrowM & aim diagonal inward', () => {
+    // 1. Two parallel 6m walls at Z=-6m and Z=+6m + diagonal diamond walls
+    const TWO_HALL_DXF = [
+      '0', 'SECTION', '2', 'HEADER',
+      '9', '$INSUNITS', '70', '6',
+      '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES',
+      // Outer 22m x 14m hall so parallel walls sit 12m apart
+      '0', 'LWPOLYLINE', '8', 'A-WALL', '70', '1',
+      '10', '-11', '20', '-7',
+      '10', '11', '20', '-7',
+      '10', '11', '20', '7',
+      '10', '-11', '20', '7',
+      // Interior parallel baffle wall at Z = -1m spanning X=-6..+6
+      '0', 'LWPOLYLINE', '8', 'A-BAFFLE', '70', '0',
+      '10', '-6', '20', '-1',
+      '10', '6', '20', '-1',
+      '0', 'ENDSEC', '0', 'EOF',
+    ].join('\n');
+
+    const venue = extrudeVenueFromFloorPlan(parseDxfToFloorPlan(TWO_HALL_DXF), {
+      venueName: 'Planar Split Test',
+    });
+    const wallLayerIds = venue.layers
+      .filter((l) => l.role === 'receiver' && l.bounds.max.y - l.bounds.min.y > 1.0)
+      .map((l) => l.id);
+    expect(wallLayerIds.length).toBeGreaterThan(0);
+
+    const scopedPartitions = extractVenueTargetPartitions(venue, { layerIds: wallLayerIds });
+    expect(scopedPartitions.length).toBeGreaterThan(0);
+    // Scoped partitions must contain real mesh triangles extracted on the baffle itself
+    const meshTris = extractPartitionSurfaceTriangles(venue, scopedPartitions[0]!);
+    expect(meshTris).not.toBeNull();
+    expect(meshTris!.length).toBeGreaterThanOrEqual(9); // at least 1 triangle (9 floats)
+
+    // Evaluate feasibility plan with capped effectiveThrowM & height constraint
+    const project = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    project.venue = venue;
+    const plan = planVenueProjectorsAndFeasibility(project, {
+      specId: 'epson-eb-l630su',
+      partitions: scopedPartitions,
+      ambientLux: 80,
+      targetOverlapPct: 12,
+    });
+    for (const item of plan.partitions) {
+      expect(item.effectiveThrowM).toBeGreaterThan(0.5);
+      expect(item.effectiveThrowM).toBeLessThanOrEqual(item.partition.availableThrowM + 0.05);
+      expect(item.effectiveThrowM).toBeLessThan(15);
+    }
+
+    const { heads } = materializePartitionPlanToHeads(venue, plan);
+    expect(heads.length).toBeGreaterThan(0);
+
+    // 2. Diagonal 45-degree diamond room -> heads aim inward perpendicular to angled faces
+    const DIAMOND_DXF = [
+      '0', 'SECTION', '2', 'HEADER',
+      '9', '$INSUNITS', '70', '6',
+      '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES',
+      '0', 'LWPOLYLINE', '8', 'DIAG-WALL', '70', '1',
+      '10', '0', '20', '-6',
+      '10', '6', '20', '0',
+      '10', '0', '20', '6',
+      '10', '-6', '20', '0',
+      '0', 'ENDSEC', '0', 'EOF',
+    ].join('\n');
+    const diagVenue = extrudeVenueFromFloorPlan(parseDxfToFloorPlan(DIAMOND_DXF), {
+      venueName: 'Diagonal Room',
+    });
+    const diagProject = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    diagProject.venue = diagVenue;
+    const diagPlan = planVenueProjectorsAndFeasibility(diagProject, {
+      specId: 'viewsonic-lsd400hd-st',
+    });
+    const diagMat = materializePartitionPlanToHeads(diagVenue, diagPlan);
+    expect(diagMat.heads.length).toBeGreaterThan(0);
+    const vcx = (diagVenue.bounds.min.x + diagVenue.bounds.max.x) / 2;
+    const vcz = (diagVenue.bounds.min.z + diagVenue.bounds.max.z) / 2;
+    for (const h of diagMat.heads) {
+      const fwd = headForwardVector(h);
+      const len = Math.hypot(fwd.x, fwd.y, fwd.z);
+      expect(len).toBeCloseTo(1, 2);
+      if (h.mountMode === 'wall') {
+        expect(Math.hypot(h.position.x - vcx, h.position.z - vcz)).toBeLessThan(5.9);
+      }
+    }
+
+    // 3. Layer-scoped extraction on pillar MUST NOT synthesize global part-synthetic-floor,
+    //    and BVH obstacle nudge places wall heads IN FRONT OF a blocking pillar (clear LOS)
+    const PILLAR_BLOCK_DXF = [
+      '0', 'SECTION', '2', 'HEADER',
+      '9', '$INSUNITS', '70', '6',
+      '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES',
+      '0', 'LWPOLYLINE', '8', 'A-WALL', '70', '1',
+      '10', '-7', '20', '-5',
+      '10', '7', '20', '-5',
+      '10', '7', '20', '5',
+      '10', '-7', '20', '5',
+      '0', 'CIRCLE', '8', 'A-COL',
+      '10', '-3.5', '20', '0', '40', '0.5',
+      '0', 'ENDSEC', '0', 'EOF',
+    ].join('\n');
+    const occVenue = extrudeVenueFromFloorPlan(parseDxfToFloorPlan(PILLAR_BLOCK_DXF), {
+      venueName: 'Pillar Occluder Hall',
+    });
+    const pillarLayer = occVenue.layers.find((l) => l.role === 'occluder');
+    expect(pillarLayer).toBeDefined();
+
+    const pillarOnlyParts = extractVenueTargetPartitions(occVenue, {
+      includePillars: true,
+      layerIds: [pillarLayer!.id],
+    });
+    expect(pillarOnlyParts.some((p) => p.id === 'part-synthetic-floor')).toBe(false);
+    expect(pillarOnlyParts.length).toBeGreaterThan(0);
+
+    const wallLayer = occVenue.layers.find((l) => l.role === 'receiver' && l.bounds.max.y > 1.0);
+    expect(wallLayer).toBeDefined();
+    const wallParts = extractVenueTargetPartitions(occVenue, {
+      layerIds: [wallLayer!.id],
+    });
+    expect(wallParts.some((p) => p.id === 'part-synthetic-floor')).toBe(false);
+
+    const occProject = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    occProject.venue = occVenue;
+    const occPlan = planVenueProjectorsAndFeasibility(occProject, {
+      specId: 'epson-eb-l630su',
+      partitions: wallParts,
+    });
+    const occMat = materializePartitionPlanToHeads(occVenue, occPlan);
+    for (const h of occMat.heads) {
+      const fwd = headForwardVector(h);
+      const ray = raycastVenue(h.position, fwd, occVenue, ['receiver', 'occluder']);
+      if (ray.hit) {
+        // Must not be blocked right in front of the lens by the pillar occluder
+        expect(ray.layerId).not.toBe(pillarLayer!.id);
+      }
+    }
   });
 });

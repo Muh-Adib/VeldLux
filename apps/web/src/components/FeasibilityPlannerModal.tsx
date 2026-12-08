@@ -47,6 +47,10 @@ interface FeasibilityPlannerModalProps {
     summaryText: string,
   ) => void;
   onSetVisualMode?: (mode: ViewportVisualMode) => void;
+  selectedLayerId?: string | null;
+  onPreviewHeadsChange?: (heads: ProjectorHead[]) => void;
+  onPreviewPartitionsChange?: (partitions: ProjectionTargetPartition[]) => void;
+  onHoverPartition?: (partitionId: string | null) => void;
 }
 
 const GRADE_STYLE: Record<FeasibilityGrade, { label: string; cls: string }> = {
@@ -77,14 +81,24 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
   onApplyEnvironment,
   onApplyProjectors,
   onSetVisualMode,
+  selectedLayerId,
+  onPreviewHeadsChange,
+  onPreviewPartitionsChange,
+  onHoverPartition,
 }) => {
   const isSimulate = project.workspaceMode === 'simulate';
-  const [includePillars, setIncludePillars] = useState(false);
+  const [scopeSelectedOnly, setScopeSelectedOnly] = useState(Boolean(selectedLayerId));
+  const [includePillars, setIncludePillars] = useState(Boolean(selectedLayerId));
   const [includeCeiling, setIncludeCeiling] = useState(false);
   const [targetOverlapPct, setTargetOverlapPct] = useState(18);
-  const [specId, setSpecId] = useState('epson-eb-l630su');
+  const [specId, setSpecId] = useState('viewsonic-lsd400hd-st');
   const [stackCount, setStackCount] = useState(1);
   const [brightnessPct, setBrightnessPct] = useState(100);
+
+  const selectedLayerName = useMemo(
+    () => (selectedLayerId ? project.venue.layers.find((l) => l.id === selectedLayerId)?.name : undefined),
+    [project.venue.layers, selectedLayerId],
+  );
 
   const [partitions, setPartitions] = useState<ProjectionTargetPartition[]>(() =>
     project.targetPartitions && project.targetPartitions.length > 0
@@ -97,24 +111,42 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
     resolveDefaultAtmosphereSettings(project.ambientLux, project.fogDensity ?? 0, project.atmosphere),
   );
 
-  // Sync when venue changes or modal opens
+  // Sync when venue / selected object changes or drawer opens (non-destructive preview only)
   useEffect(() => {
-    if (!open) return;
-    setPartitions(
-      project.targetPartitions && project.targetPartitions.length > 0
-        ? project.targetPartitions
-        : extractVenueTargetPartitions(project.venue, {
-            includePillars,
-            includeCeiling,
-            targetOverlapPct,
-          }),
-    );
+    if (!open) {
+      onPreviewHeadsChange?.([]);
+      onPreviewPartitionsChange?.([]);
+      onHoverPartition?.(null);
+      return;
+    }
+    const useScoped = Boolean(selectedLayerId);
+    setScopeSelectedOnly(useScoped);
+    if (useScoped && selectedLayerId) {
+      setIncludePillars(true);
+      const scoped = extractVenueTargetPartitions(project.venue, {
+        includePillars: true,
+        includeCeiling,
+        targetOverlapPct,
+        layerIds: [selectedLayerId],
+      });
+      setPartitions(scoped);
+    } else {
+      setPartitions(
+        project.targetPartitions && project.targetPartitions.length > 0
+          ? project.targetPartitions
+          : extractVenueTargetPartitions(project.venue, {
+              includePillars,
+              includeCeiling,
+              targetOverlapPct,
+            }),
+      );
+    }
     setAmbientLux(project.ambientLux ?? 2);
     setAtmosphere(
       resolveDefaultAtmosphereSettings(project.ambientLux, project.fogDensity ?? 0, project.atmosphere),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, project.venue.id]);
+  }, [open, project.venue.id, selectedLayerId]);
 
   useEffect(() => {
     if (!open) return;
@@ -144,13 +176,41 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
     [project, specId, partitions, atmosphere, ambientLux, stackCount, brightnessPct, targetOverlapPct],
   );
 
+  // Emit live 3D ghost projector placements & active preview partitions directly into Viewport3D
+  useEffect(() => {
+    if (!open) {
+      onPreviewHeadsChange?.([]);
+      onPreviewPartitionsChange?.([]);
+      return;
+    }
+    onPreviewPartitionsChange?.(partitions);
+    const mat = materializePartitionPlanToHeads(project.venue, plan, {
+      createGroupsPerPartition: false,
+    });
+    onPreviewHeadsChange?.(mat.heads);
+  }, [open, plan, partitions, project.venue, onPreviewHeadsChange, onPreviewPartitionsChange]);
+
+  useEffect(() => {
+    return () => {
+      onPreviewHeadsChange?.([]);
+      onPreviewPartitionsChange?.([]);
+      onHoverPartition?.(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   if (!open) return null;
 
-  const handleRedetect = (nextPillars = includePillars, nextCeiling = includeCeiling) => {
+  const handleRedetect = (
+    nextPillars = includePillars,
+    nextCeiling = includeCeiling,
+    scopedOnly = scopeSelectedOnly,
+  ) => {
     const fresh = extractVenueTargetPartitions(project.venue, {
-      includePillars: nextPillars,
+      includePillars: scopedOnly ? true : nextPillars,
       includeCeiling: nextCeiling,
       targetOverlapPct,
+      ...(scopedOnly && selectedLayerId ? { layerIds: [selectedLayerId] } : {}),
     });
     setPartitions(fresh);
     if (!isSimulate) onSavePartitions(fresh);
@@ -253,23 +313,30 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
   return (
     <div
       role="dialog"
-      aria-modal="true"
+      aria-modal="false"
       aria-label="Partisi Target 3D & Kalkulator Kelayakan Proyektor"
       data-testid="feasibility-planner-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed bottom-0 right-0 top-11 z-40 flex w-[540px] max-w-[95vw] flex-col border-l border-slate-700 bg-[#0b1019]/95 text-slate-100 shadow-2xl backdrop-blur"
     >
-      <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-slate-700 bg-[#0b1019] text-slate-100 shadow-2xl">
+      <div className="flex h-full w-full flex-col overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 bg-[#0f1624] px-5 py-3.5">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-semibold text-white">
-              <Sparkles className="h-4 w-4 text-cyan-400" />
-              Partisi Target 3D, Hitung Proyektor & Simulasi Atmosfer Realistis
+        <div className="flex items-center justify-between border-b border-slate-800 bg-[#0f1624] px-4 py-3">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+              <Sparkles className="h-4 w-4 shrink-0 text-cyan-400" />
+              <span className="truncate">Simulasi Penempatan & Atmosfer 3D</span>
             </h2>
-            <p className="text-xs text-slate-400">
-              Venue: <strong className="text-slate-200">{project.venue.name}</strong> · Skala{' '}
-              {project.venue.scaleFactor}× ({project.venue.sourceUnit} → m) · Seluruh hasil bertanda{' '}
-              <span className="font-mono text-cyan-300">estimated:simulation</span>
+            <p className="truncate text-[11px] text-slate-400">
+              {selectedLayerName ? (
+                <>
+                  Fokus Objek: <strong className="text-cyan-300">{selectedLayerName}</strong> · Ghost preview aktif di 3D
+                </>
+              ) : (
+                <>
+                  Venue: <strong className="text-slate-200">{project.venue.name}</strong> ·{' '}
+                  <span className="font-mono text-cyan-300">estimated:simulation</span>
+                </>
+              )}
             </p>
           </div>
           <button
@@ -283,15 +350,45 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
         </div>
 
         {/* Body */}
-        <div className="flex-1 space-y-5 overflow-y-auto p-5 text-xs">
+        <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
           {/* 1. Partisi Target Tembak 3D */}
-          <section className="rounded-lg border border-slate-800 bg-[#0e1420] p-3.5">
+          <section className="rounded-lg border border-slate-800 bg-[#0e1420] p-3">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-semibold text-white">
                 <Layers className="h-4 w-4 text-cyan-400" />
-                <span>1. Partisi Permukaan Target Tembak 3D ({partitions.filter((p) => p.enabled).length} aktif)</span>
+                <span>1. Partisi Permukaan Target 3D ({partitions.filter((p) => p.enabled).length} aktif)</span>
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                {selectedLayerId && (
+                  <div className="flex overflow-hidden rounded border border-slate-700">
+                    <button
+                      type="button"
+                      data-testid="planner-scope-selected"
+                      onClick={() => {
+                        setScopeSelectedOnly(true);
+                        handleRedetect(true, includeCeiling, true);
+                      }}
+                      className={`px-2 py-0.5 font-medium ${
+                        scopeSelectedOnly ? 'bg-cyan-500/25 text-cyan-200' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Objek Dipilih
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="planner-scope-all"
+                      onClick={() => {
+                        setScopeSelectedOnly(false);
+                        handleRedetect(includePillars, includeCeiling, false);
+                      }}
+                      className={`px-2 py-0.5 font-medium ${
+                        !scopeSelectedOnly ? 'bg-cyan-500/25 text-cyan-200' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Seluruh Venue
+                    </button>
+                  </div>
+                )}
                 <label className="flex cursor-pointer items-center gap-1.5 text-slate-300">
                   <input
                     type="checkbox"
@@ -354,7 +451,12 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                 </thead>
                 <tbody>
                   {partitions.map((part) => (
-                    <tr key={part.id} className="border-t border-slate-800/70">
+                    <tr
+                      key={part.id}
+                      onMouseEnter={() => onHoverPartition?.(part.id)}
+                      onMouseLeave={() => onHoverPartition?.(null)}
+                      className="border-t border-slate-800/70 hover:bg-cyan-500/10"
+                    >
                       <td className="px-2.5 py-1.5">
                         <input
                           type="checkbox"
@@ -686,7 +788,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                           {row.stackCount > 1 ? `×${row.stackCount}` : ''})
                         </td>
                         <td className="px-2.5 py-1.5 font-mono text-slate-300">
-                          {row.chosenThrowRatio}:1 · {row.footprintW}×{row.footprintH}m
+                          {row.chosenThrowRatio}:1 · {row.effectiveThrowM}m ({row.footprintW}×{row.footprintH}m)
                         </td>
                         <td className="px-2.5 py-1.5 font-mono text-slate-200">
                           {row.projectedLux} lx ({row.transmissionPct}%)

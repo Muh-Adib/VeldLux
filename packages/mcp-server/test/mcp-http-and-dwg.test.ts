@@ -30,6 +30,7 @@ describe('Unified HTTP MCP (/mcp), CAD Converter (/api/cad/dwg-to-dxf), and Stat
       port: 0,
       staticDir: tempStatic,
       includeInternalSamples: false,
+      requireAuth: false,
       createMcpServer: () => createVeldLuxMcpServer(store),
       toolCount: MCP_TOOL_COUNT,
     });
@@ -159,6 +160,156 @@ describe('Unified HTTP MCP (/mcp), CAD Converter (/api/cad/dwg-to-dxf), and Stat
         const errJson = (await cadDwgRes.json()) as { code: string };
         expect(errJson.code).toBe('DWG_CONVERTER_MISSING');
       }
+    } finally {
+      bridge.server.stop(true);
+      rmSync(tempStatic, { recursive: true, force: true });
+    }
+  });
+
+  test('requireAuth enforces 401 on /mcp /ws /api/state /api/cad, redacts /api/health, isolates sessions & rotates tokens', async () => {
+    const tempStatic = mkdtempSync(join(tmpdir(), 'veldlux-auth-test-'));
+    mkdirSync(join(tempStatic, 'assets'), { recursive: true });
+    writeFileSync(join(tempStatic, 'index.html'), '<!doctype html><html><body>VeldLux Auth</body></html>');
+
+    const rootStore = new ProjectStore(createProjectFromPreset('magic-splash', { startWithoutGroups: true }));
+    const bridge = startLiveSyncBridge(rootStore, {
+      port: 0,
+      staticDir: tempStatic,
+      includeInternalSamples: false,
+      requireAuth: true,
+      createMcpServer: (targetStore) => createVeldLuxMcpServer(targetStore),
+      toolCount: MCP_TOOL_COUNT,
+    });
+
+    try {
+      const base = `http://127.0.0.1:${bridge.server.port}`;
+
+      // 1. Public /api/health must advertise authRequired=true and NEVER leak rootStore venueName/projectorCount
+      const healthRes = await fetch(`${base}/api/health`);
+      expect(healthRes.status).toBe(200);
+      const health = (await healthRes.json()) as Record<string, unknown>;
+      expect(health.ok).toBe(true);
+      expect(health.authRequired).toBe(true);
+      expect(health.venueName).toBeUndefined();
+      expect(health.projectorCount).toBeUndefined();
+
+      // 2. Unauthenticated requests MUST fail closed with 401
+      expect((await fetch(`${base}/api/state`)).status).toBe(401);
+      expect(
+        (
+          await fetch(`${base}/mcp`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+          })
+        ).status,
+      ).toBe(401);
+      const unauthCad = new FormData();
+      unauthCad.append('file', new File([SAMPLE_DXF], 's.dxf', { type: 'text/plain' }));
+      expect((await fetch(`${base}/api/cad/dwg-to-dxf`, { method: 'POST', body: unauthCad })).status).toBe(401);
+
+      // 3. Mint isolated Session A and Session B
+      const sessARes = await fetch(`${base}/api/sessions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      expect(sessARes.status).toBe(201);
+      const sessA = (await sessARes.json()) as { sessionId: string; token: string };
+      expect(sessA.sessionId.startsWith('vlx-')).toBe(true);
+      expect(sessA.token.length).toBeGreaterThanOrEqual(32);
+
+      // Session A starts on clean blank-studio (NOT rootStore's magic-splash!)
+      const stateARes = await fetch(`${base}/api/state?session=${encodeURIComponent(sessA.sessionId)}`, {
+        headers: { authorization: `Bearer ${sessA.token}` },
+      });
+      expect(stateARes.status).toBe(200);
+      const stateA = (await stateARes.json()) as {
+        venue: { id: string; layers: Array<{ id: string }> };
+      };
+      expect(stateA.venue.id).toBe('venue-blank-studio');
+      const targetLayerId = stateA.venue.layers[0]?.id;
+      expect(targetLayerId).toBeDefined();
+
+      // Custom project loaded in Session B
+      const projB = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+      projB.name = 'Client Asset B';
+      const sessBRes = await fetch(`${base}/api/sessions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ project: projB }),
+      });
+      expect(sessBRes.status).toBe(201);
+      const sessB = (await sessBRes.json()) as { sessionId: string; token: string };
+
+      // 4. Cross-session token MUST be rejected with 401
+      const crossRes = await fetch(`${base}/mcp?session=${encodeURIComponent(sessA.sessionId)}`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${sessB.token}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
+      });
+      expect(crossRes.status).toBe(401);
+
+      // 5. Session A MCP tools/call mutates ONLY Session A, never Session B or rootStore
+      const addRes = await fetch(`${base}/mcp?session=${encodeURIComponent(sessA.sessionId)}`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${sessA.token}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 3,
+          method: 'tools/call',
+          params: {
+            name: 'venue_delete_layer',
+            arguments: { layerId: targetLayerId, restore: false },
+          },
+        }),
+      });
+      expect(addRes.status).toBe(200);
+
+      const stateBRes = await fetch(`${base}/api/state?session=${encodeURIComponent(sessB.sessionId)}`, {
+        headers: { authorization: `Bearer ${sessB.token}` },
+      });
+      expect(stateBRes.status).toBe(200);
+      const stateB = (await stateBRes.json()) as { name: string; venue: { layers: Array<{ deleted?: boolean }> } };
+      expect(stateB.name).toBe('Client Asset B');
+      expect(stateB.venue.layers.some((l) => l.deleted)).toBe(false);
+
+      // 6. Token rotation invalidates old token and preserves Session A access with new token
+      const rotRes = await fetch(`${base}/api/sessions/${encodeURIComponent(sessA.sessionId)}/rotate-token`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${sessA.token}` },
+      });
+      expect(rotRes.status).toBe(200);
+      const rotJson = (await rotRes.json()) as { token: string };
+      expect(rotJson.token).not.toBe(sessA.token);
+
+      const staleRes = await fetch(`${base}/api/state?session=${encodeURIComponent(sessA.sessionId)}`, {
+        headers: { authorization: `Bearer ${sessA.token}` },
+      });
+      expect(staleRes.status).toBe(401);
+
+      const freshRes = await fetch(`${base}/api/state?session=${encodeURIComponent(sessA.sessionId)}`, {
+        headers: { authorization: `Bearer ${rotJson.token}` },
+      });
+      expect(freshRes.status).toBe(200);
+
+      // 7. Authorized CAD DXF passthrough succeeds
+      const authCad = new FormData();
+      authCad.append('file', new File([SAMPLE_DXF], 's.dxf', { type: 'text/plain' }));
+      const cadOk = await fetch(`${base}/api/cad/dwg-to-dxf`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${rotJson.token}`, 'x-veldlux-session': sessA.sessionId },
+        body: authCad,
+      });
+      expect(cadOk.status).toBe(200);
     } finally {
       bridge.server.stop(true);
       rmSync(tempStatic, { recursive: true, force: true });

@@ -1,5 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Copy, Eye, Flame, Grid, Plus, Radio, Ruler, ShieldAlert, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Copy,
+  Eye,
+  EyeOff,
+  Flame,
+  Grid,
+  Plus,
+  Radio,
+  RefreshCw,
+  Ruler,
+  ShieldAlert,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import {
   computeRulerScale,
   parseDxfToFloorPlan,
@@ -21,7 +35,11 @@ import {
   type Vec2,
   type VeldLuxProject,
 } from '@veldlux/core';
-import { resolveLiveSyncWsUrl, resolveMcpApiBaseUrl } from '../lib/liveSync';
+import {
+  resolveLiveSyncWsUrl,
+  resolveMcpApiBaseUrl,
+  type LiveSyncSessionInfo,
+} from '../lib/liveSync';
 
 function useEscapeClose(onClose: () => void) {
   useEffect(() => {
@@ -316,9 +334,10 @@ export const FloorPlanStudioModal: React.FC<{
   initialPlan?: FloorPlanSpec;
   initialDxfText?: string;
   initialVenueName?: string;
+  getAuthHeaders?: () => Record<string, string>;
   onExtrude: (spec: FloorPlanSpec, venueName: string) => void;
   onClose: () => void;
-}> = ({ initialPlan, initialDxfText, initialVenueName, onExtrude, onClose }) => {
+}> = ({ initialPlan, initialDxfText, initialVenueName, getAuthHeaders, onExtrude, onClose }) => {
   useEscapeClose(onClose);
 
   const [venueName, setVenueName] = useState(
@@ -447,6 +466,7 @@ export const FloorPlanStudioModal: React.FC<{
         form.append('file', file);
         const res = await fetch(`${resolveMcpApiBaseUrl()}/api/cad/dwg-to-dxf`, {
           method: 'POST',
+          headers: getAuthHeaders?.(),
           body: form,
         });
         const payload = (await res.json()) as {
@@ -1396,8 +1416,11 @@ export const QcAuditModal: React.FC<{
  * ========================================================================== */
 export const McpStatusModal: React.FC<{
   mcpConnected: boolean;
+  sessionInfo: LiveSyncSessionInfo | null;
+  onRotateToken?: () => Promise<LiveSyncSessionInfo | null>;
+  onCreateNewSession?: () => Promise<LiveSyncSessionInfo | null>;
   onClose: () => void;
-}> = ({ mcpConnected, onClose }) => {
+}> = ({ mcpConnected, sessionInfo, onRotateToken, onCreateNewSession, onClose }) => {
   useEscapeClose(onClose);
   const [health, setHealth] = useState<{
     ok?: boolean;
@@ -1405,29 +1428,50 @@ export const McpStatusModal: React.FC<{
     clients?: number;
     mcpUrl?: string;
     wsUrl?: string;
+    authRequired?: boolean;
+    activeSessionCount?: number;
     dwgConverterAvailable?: boolean;
     venueName?: string;
     projectorCount?: number;
   } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [revealToken, setRevealToken] = useState(false);
+  const [busyAction, setBusyAction] = useState<'rotate' | 'new' | null>(null);
 
   const apiBase = resolveMcpApiBaseUrl();
   const originBase =
     apiBase || (typeof window !== 'undefined' ? window.location.origin : 'https://staging-veldlux.udp.co.id');
-  const mcpUrl = health?.mcpUrl ?? `${originBase}/mcp`;
-  const wsUrl = health?.wsUrl ?? resolveLiveSyncWsUrl();
-  const snippet = JSON.stringify(
-    {
-      mcpServers: {
-        veldlux: {
-          type: 'http',
-          url: mcpUrl,
+  const authActive = Boolean(sessionInfo?.authRequired || health?.authRequired);
+  const mcpUrl = sessionInfo?.mcpUrl ?? health?.mcpUrl ?? `${originBase}/mcp`;
+  const wsUrl = sessionInfo?.wsUrl ?? health?.wsUrl ?? resolveLiveSyncWsUrl();
+  const maskedToken = sessionInfo?.token
+    ? revealToken
+      ? sessionInfo.token
+      : `${sessionInfo.token.slice(0, 6)}••••••••••••••••••••••••${sessionInfo.token.slice(-4)}`
+    : authActive
+      ? 'Menyiapkan token sesi…'
+      : 'Local dev (no bearer token required)';
+
+  const snippet = useMemo(() => {
+    const serverConfig: Record<string, unknown> = {
+      type: 'http',
+      url: mcpUrl,
+    };
+    if (sessionInfo?.token) {
+      serverConfig.headers = {
+        Authorization: `Bearer ${sessionInfo.token}`,
+      };
+    }
+    return JSON.stringify(
+      {
+        mcpServers: {
+          veldlux: serverConfig,
         },
       },
-    },
-    null,
-    2,
-  );
+      null,
+      2,
+    );
+  }, [mcpUrl, sessionInfo?.token]);
 
   useEffect(() => {
     let active = true;
@@ -1448,6 +1492,26 @@ export const McpStatusModal: React.FC<{
     window.setTimeout(() => setCopied(null), 1800);
   };
 
+  const handleRotate = async () => {
+    if (!onRotateToken || busyAction) return;
+    setBusyAction('rotate');
+    try {
+      await onRotateToken();
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleNewSession = async () => {
+    if (!onCreateNewSession || busyAction) return;
+    setBusyAction('new');
+    try {
+      await onCreateNewSession();
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   return (
     <div
       role="dialog"
@@ -1456,12 +1520,25 @@ export const McpStatusModal: React.FC<{
       data-testid="mcp-status-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
     >
-      <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-[#0d121b] p-4 text-xs shadow-2xl">
+      <div className="w-full max-w-xl rounded-xl border border-slate-700 bg-[#0d121b] p-4 text-xs shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+          <div className="flex items-center gap-2">
             <Radio className={`h-4 w-4 ${mcpConnected || health?.ok ? 'text-cyan-400' : 'text-slate-400'}`} />
-            VeldLux MCP Bridge & Streamable HTTP
-          </h2>
+            <h2 className="text-sm font-semibold text-white">
+              VeldLux MCP Bridge & Streamable HTTP
+            </h2>
+            <span
+              data-testid="mcp-auth-badge"
+              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium ${
+                authActive
+                  ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                  : 'border border-slate-700 bg-slate-800 text-slate-300'
+              }`}
+            >
+              <ShieldCheck className="h-3 w-3" />
+              {authActive ? 'Bearer Auth Active' : 'Local Dev No-Auth'}
+            </span>
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -1497,11 +1574,79 @@ export const McpStatusModal: React.FC<{
           </div>
         </div>
 
+        {authActive && (
+          <div className="mt-3 space-y-2 rounded-lg border border-cyan-500/25 bg-[#090d14] p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-[10px] text-slate-400">Isolated Session ID (Terikat ke Aset 3D Tab Ini)</div>
+                <div data-testid="mcp-session-id" className="font-mono text-[11px] font-semibold text-cyan-200">
+                  {sessionInfo?.sessionId ?? 'Menginisialisasi sesi…'}
+                </div>
+              </div>
+              {onCreateNewSession && (
+                <button
+                  type="button"
+                  data-testid="mcp-new-session-btn"
+                  disabled={busyAction !== null}
+                  onClick={() => void handleNewSession()}
+                  className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                >
+                  <Plus className="h-3 w-3" />
+                  {busyAction === 'new' ? 'Membuat…' : 'New Session'}
+                </button>
+              )}
+            </div>
+
+            <div>
+              <div className="mb-0.5 text-[10px] text-slate-400">Session Bearer Token</div>
+              <div className="flex items-center gap-1.5 rounded border border-slate-800 bg-[#070a10] px-2 py-1.5 font-mono text-[11px] text-emerald-200">
+                <span data-testid="mcp-bearer-token" className="min-w-0 flex-1 truncate">
+                  {maskedToken}
+                </span>
+                {sessionInfo?.token && (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="mcp-toggle-token-btn"
+                      onClick={() => setRevealToken((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+                    >
+                      {revealToken ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                      {revealToken ? 'Hide' : 'Reveal'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="mcp-copy-token-btn"
+                      onClick={() => copyText('token', sessionInfo.token)}
+                      className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+                    >
+                      <Copy className="h-3 w-3" />
+                      {copied === 'token' ? 'Copied' : 'Copy'}
+                    </button>
+                    {onRotateToken && (
+                      <button
+                        type="button"
+                        data-testid="mcp-rotate-token-btn"
+                        disabled={busyAction !== null}
+                        onClick={() => void handleRotate()}
+                        className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-amber-200 hover:bg-slate-700 disabled:opacity-50"
+                      >
+                        <RefreshCw className={`h-3 w-3 ${busyAction === 'rotate' ? 'animate-spin' : ''}`} />
+                        Rotate
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="mt-3 space-y-2">
           <div>
             <div className="mb-0.5 text-[10px] text-slate-400">Streamable HTTP MCP Endpoint</div>
             <div className="flex items-center gap-1.5 rounded border border-slate-800 bg-[#090d14] px-2.5 py-1.5 font-mono text-[11px] text-cyan-200">
-              <span className="min-w-0 flex-1 truncate">{mcpUrl}</span>
+              <span data-testid="mcp-endpoint-url" className="min-w-0 flex-1 truncate">{mcpUrl}</span>
               <button
                 type="button"
                 onClick={() => copyText('mcp', mcpUrl)}
@@ -1537,7 +1682,7 @@ export const McpStatusModal: React.FC<{
                 {copied === 'json' ? 'Copied JSON' : 'Copy JSON'}
               </button>
             </div>
-            <pre className="overflow-x-auto rounded border border-slate-800 bg-[#070a10] p-2 font-mono text-[10px] text-slate-300">
+            <pre data-testid="mcp-config-snippet" className="overflow-x-auto rounded border border-slate-800 bg-[#070a10] p-2 font-mono text-[10px] text-slate-300">
               {snippet}
             </pre>
           </div>

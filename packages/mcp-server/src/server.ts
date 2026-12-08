@@ -1059,6 +1059,7 @@ if (import.meta.main) {
     : undefined;
   const hostname = process.env.VELDLUX_HOST ?? (staticDir ? '0.0.0.0' : '127.0.0.1');
   const includeInternalSamples = process.env.INCLUDE_INTERNAL_SAMPLES === 'true';
+  const requireAuth = process.env.VELDLUX_REQUIRE_AUTH === '1' || Boolean(staticDir);
 
   try {
     startLiveSyncBridge(store, {
@@ -1066,7 +1067,8 @@ if (import.meta.main) {
       hostname,
       staticDir,
       includeInternalSamples,
-      createMcpServer: () => createVeldLuxMcpServer(store),
+      requireAuth,
+      createMcpServer: (targetStore) => createVeldLuxMcpServer(targetStore),
       toolCount: MCP_TOOL_COUNT,
     });
   } catch {
