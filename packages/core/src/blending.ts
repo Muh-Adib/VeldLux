@@ -1,5 +1,5 @@
 import { ensureDefaultMagicSplashMesh, resolveVenueFloorZones } from './geometry';
-import { floorFootprintXZ, measureHead, projectorRasterRay } from './optics';
+import { floorFootprintXZ, measureHead, projectorRasterRay , computeProjectorBasis } from './optics';
 import type {
   CalibrationGridSpec,
   CornerPinWarp,
@@ -12,6 +12,7 @@ import type {
   SharedCanvasSlice,
   SoftEdgeCurve,
   Vec2,
+  Vec3,
   Venue,
   WalkableFloorZone,
 } from './types';
@@ -198,10 +199,22 @@ function computeWallGroupIntervals(
     return { head, tel };
   });
 
-  // Sort wall projectors along natural walkthrough progression (front +Z -> -Z -> -X)
+  // Compute mean inward horizontal wall normal so viewer left-to-right tangent T = (nz, 0, -nx)
+  // orders SharedCanvas UV slices [0 -> 1] strictly left-to-right from the audience perspective
+  // on ANY wall orientation (+X, -X, +Z, -Z, or diagonal), instead of hardcoded WAHANA_1 coordinates!
+  let sumNx = 0;
+  let sumNz = 0;
+  for (const item of raw) {
+    sumNx += item.tel.hitNormal.x;
+    sumNz += item.tel.hitNormal.z;
+  }
+  const hLen = Math.hypot(sumNx, sumNz);
+  const tanX = hLen > 1e-4 ? sumNz / hLen : 1;
+  const tanZ = hLen > 1e-4 ? -sumNx / hLen : 0;
+
   raw.sort((a, b) => {
-    const scoreA = -a.tel.hitPoint.z + Math.max(0, 45 - a.tel.hitPoint.x);
-    const scoreB = -b.tel.hitPoint.z + Math.max(0, 45 - b.tel.hitPoint.x);
+    const scoreA = a.tel.hitPoint.x * tanX + a.tel.hitPoint.z * tanZ;
+    const scoreB = b.tel.hitPoint.x * tanX + b.tel.hitPoint.z * tanZ;
     return scoreA - scoreB;
   });
 
@@ -713,5 +726,64 @@ export function auditWallCoverage(
   }
   return {
     coveragePct: Math.round((validRays / Math.max(1, totalRays)) * 1000) / 10,
+  };
+}
+
+
+/**
+ * Analytically computes a 4-corner homography (`CornerPinWarp`) that morphs a tilted or oblique
+ * wall projector's trapezoid footprint onto an exact axis-aligned 3D rectangle `(sw, se, ne, nw)`.
+ * Eliminates vertical/horizontal keystone distortion, aligns top/bottom horizons across neighboring
+ * heads in a ScreenGroup, and clips ceiling/floor overshoot outside `[0..1]^2`.
+ */
+export function solveWallRectCornerPin(
+  head: ProjectorHead,
+  corners3D: { sw: Vec3; se: Vec3; ne: Vec3; nw: Vec3 },
+): { cornerPin: CornerPinWarp; inFrustum: boolean } {
+  const basis = computeProjectorBasis(head);
+  const tr = Math.max(0.15, head.throwRatio);
+  const aspect = Math.max(0.25, head.resX / Math.max(1, head.resY));
+  const sh = (head.hShiftPct ?? 0) / 100;
+  const sv = (head.vShiftPct ?? 0) / 100;
+
+  const projectPt = (pt: Vec3): Vec2 | null => {
+    const dx = pt.x - head.position.x;
+    const dy = pt.y - head.position.y;
+    const dz = pt.z - head.position.z;
+    const xc = dx * basis.right.x + dy * basis.right.y + dz * basis.right.z;
+    const yc = dx * basis.up.x + dy * basis.up.y + dz * basis.up.z;
+    const zc = dx * basis.backward.x + dy * basis.backward.y + dz * basis.backward.z;
+    const d = -zc;
+    if (d <= 0.05) return null;
+    const u = Math.round((0.5 - sh + (tr * xc) / d) * 10000) / 10000;
+    const v = Math.round((0.5 - sv + (tr * aspect * yc) / d) * 10000) / 10000;
+    return { u, v };
+  };
+
+  const sw = projectPt(corners3D.sw);
+  const se = projectPt(corners3D.se);
+  const ne = projectPt(corners3D.ne);
+  const nw = projectPt(corners3D.nw);
+
+  if (!sw || !se || !ne || !nw) {
+    return {
+      cornerPin: {
+        enabled: false,
+        sw: { u: 0, v: 0 },
+        se: { u: 1, v: 0 },
+        ne: { u: 1, v: 1 },
+        nw: { u: 0, v: 1 },
+      },
+      inFrustum: false,
+    };
+  }
+
+  const inFrustum = [sw, se, ne, nw].every(
+    (p) => p.u >= 0.002 && p.u <= 0.998 && p.v >= 0.002 && p.v <= 0.998,
+  );
+
+  return {
+    cornerPin: { enabled: true, sw, se, ne, nw },
+    inFrustum,
   };
 }

@@ -25,6 +25,7 @@ import {
   sampleLensView13Pt,
   solveFloorGrid,
   solveGroupSeams,
+  solveWallRectCornerPin,
   solveWallSpan,
   splitTargetPartition,
   SURFACE_MATERIAL_PRESETS,
@@ -239,6 +240,8 @@ server.tool(
         z: z.number(),
         pitchDeg: z.number().default(-90),
         yawDeg: z.number().default(0),
+        rollDeg: z.number().optional(),
+        isPortrait: z.boolean().optional(),
         throwRatio: z.number().optional(),
         vShiftPct: z.number().default(0),
         hShiftPct: z.number().default(0),
@@ -248,6 +251,26 @@ server.tool(
     ),
   },
   async ({ projectors }) => {
+    const curGroups = new Set(store.getState().groups.map((g) => g.id));
+    const missingGroups = [];
+    for (const p of projectors) {
+      if (p.groupId && !curGroups.has(p.groupId)) {
+        curGroups.add(p.groupId);
+        missingGroups.push({
+          id: p.groupId,
+          name: p.groupId,
+          orientation: p.mountMode === 'nadir' ? ('floor' as const) : ('wall-left' as const),
+          color: '#38bdf8',
+          blendEnabled: true,
+          blendCurve: 's-curve' as const,
+          mediaMode: 'calibration-1to1' as const,
+          fitMode: 'stretch' as const,
+        });
+      }
+    }
+    if (missingGroups.length > 0) {
+      store.dispatch({ type: 'UPSERT_GROUPS', groups: missingGroups });
+    }
     const built = projectors.map((p) => ({
       id: p.id,
       name: p.name,
@@ -257,6 +280,8 @@ server.tool(
       mountMode: p.mountMode,
       pitchDeg: p.mountMode === 'nadir' ? -90 : p.pitchDeg,
       yawDeg: p.yawDeg,
+      rollDeg: p.rollDeg,
+      isPortrait: p.isPortrait,
       throwRatio: p.throwRatio,
       vShiftPct: p.vShiftPct,
       hShiftPct: p.hShiftPct,
@@ -399,6 +424,14 @@ server.tool(
         sw: z.object({ u: z.number(), v: z.number() }),
       })
       .optional(),
+    rectifyWallCorners3D: z
+      .object({
+        sw: z.object({ x: z.number(), y: z.number(), z: z.number() }),
+        se: z.object({ x: z.number(), y: z.number(), z: z.number() }),
+        ne: z.object({ x: z.number(), y: z.number(), z: z.number() }),
+        nw: z.object({ x: z.number(), y: z.number(), z: z.number() }),
+      })
+      .optional(),
     masks: z
       .array(
         z.object({
@@ -411,11 +444,21 @@ server.tool(
       )
       .optional(),
   },
-  async ({ projectorId, cornerPin, masks }) => {
-    store.dispatch({ type: 'UPDATE_HEAD_WARP_AND_MASKS', id: projectorId, cornerPin, masks });
+  async ({ projectorId, cornerPin, rectifyWallCorners3D, masks }) => {
+    let resolvedPin = cornerPin;
+    let inFrustum: boolean | undefined;
+    if (rectifyWallCorners3D) {
+      const curHead = store.getState().projectors.find((p) => p.id === projectorId);
+      if (curHead) {
+        const solved = solveWallRectCornerPin(curHead, rectifyWallCorners3D);
+        resolvedPin = solved.cornerPin;
+        inFrustum = solved.inFrustum;
+      }
+    }
+    store.dispatch({ type: 'UPDATE_HEAD_WARP_AND_MASKS', id: projectorId, cornerPin: resolvedPin, masks });
     const head = store.getState().projectors.find((p) => p.id === projectorId);
     return {
-      content: [{ type: 'text', text: JSON.stringify(head ?? { error: 'Not found' }, null, 2) }],
+      content: [{ type: 'text', text: JSON.stringify(head ? { ...head, inFrustum } : { error: 'Not found' }, null, 2) }],
     };
   },
 );

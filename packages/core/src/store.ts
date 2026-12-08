@@ -1244,7 +1244,10 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       return recomputeSurfacesInState({ ...state, venue: extruded });
     }
     case 'REPLACE_PROJECT':
-      return cmd.project;
+      return {
+        ...cmd.project,
+        projectors: (cmd.project.projectors ?? []).map((p) => hydrateProjectorHead(p)),
+      };
     default:
       return state;
   }

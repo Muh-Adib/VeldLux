@@ -159,6 +159,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
   const [playingShow, setPlayingShow] = useState(false);
   const [cueFadeSec, setCueFadeSec] = useState(1.5);
   const [dragCorner, setDragCorner] = useState<'nw' | 'ne' | 'se' | 'sw' | null>(null);
+  const [dragMaskVertex, setDragMaskVertex] = useState<{ maskId: string; idx: number } | null>(null);
   const [libraryAssets, setLibraryAssets] = useState<MediaAssetMeta[]>([]);
   const [uploadingGroupId, setUploadingGroupId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -220,13 +221,26 @@ export const PlayDock: React.FC<PlayDockProps> = ({
     project.projectors.find((p) => p.id === selectedId) ?? project.projectors[0];
 
   const handleCornerPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!dragCorner || !activeHead) return;
+    if ((!dragCorner && !dragMaskVertex) || !activeHead) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const u = Math.max(0, Math.min(1, Math.round(((e.clientX - rect.left) / rect.width) * 100) / 100));
     const v = Math.max(
       0,
       Math.min(1, Math.round((1 - (e.clientY - rect.top) / rect.height) * 100) / 100),
     );
+    if (dragMaskVertex) {
+      const nextMasks = activeHead.masks.map((m) =>
+        m.id === dragMaskVertex.maskId
+          ? {
+              ...m,
+              points: m.points.map((pt, idx) => (idx === dragMaskVertex.idx ? { u, v } : pt)),
+            }
+          : m,
+      );
+      onUpdateWarpAndMasks(activeHead.id, activeHead.cornerPin, nextMasks);
+      return;
+    }
+    if (!dragCorner) return;
     const base: CornerPinWarp = activeHead.cornerPin ?? {
       enabled: true,
       nw: { u: 0, v: 1 },
@@ -1004,8 +1018,8 @@ export const PlayDock: React.FC<PlayDockProps> = ({
               <svg
                 viewBox="0 0 320 200"
                 onPointerMove={handleCornerPointerMove}
-                onPointerUp={() => setDragCorner(null)}
-                onPointerLeave={() => setDragCorner(null)}
+                onPointerUp={() => { setDragCorner(null); setDragMaskVertex(null); }}
+                onPointerLeave={() => { setDragCorner(null); setDragMaskVertex(null); }}
                 className="h-full w-64 shrink-0 rounded border border-slate-700 bg-[#05080e] select-none"
                 aria-label={`Corner Pin and Polygon Mask canvas for ${activeHead.name}`}
               >
@@ -1016,13 +1030,31 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                   </g>
                 ))}
                 {activeHead.masks.map((m) => (
-                  <polygon
-                    key={m.id}
-                    points={m.points.map((p) => `${p.u * 320},${(1 - p.v) * 200}`).join(' ')}
-                    fill={m.invert ? 'rgba(34, 211, 238, 0.25)' : 'rgba(244, 63, 94, 0.48)'}
-                    stroke={m.invert ? '#22d3ee' : '#fb7185'}
-                    strokeWidth="2"
-                  />
+                  <g key={m.id}>
+                    <polygon
+                      points={m.points.map((p) => `${p.u * 320},${(1 - p.v) * 200}`).join(' ')}
+                      fill={m.invert ? 'rgba(34, 211, 238, 0.25)' : 'rgba(244, 63, 94, 0.48)'}
+                      stroke={m.invert ? '#22d3ee' : '#fb7185'}
+                      strokeWidth="2"
+                    />
+                    {!isSimulate &&
+                      m.points.map((p, idx) => (
+                        <circle
+                          key={`${m.id}-pt-${idx}`}
+                          cx={p.u * 320}
+                          cy={(1 - p.v) * 200}
+                          r="5"
+                          fill={m.invert ? '#22d3ee' : '#fb7185'}
+                          stroke="#0f172a"
+                          strokeWidth="1.5"
+                          className="cursor-grab"
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            setDragMaskVertex({ maskId: m.id, idx });
+                          }}
+                        />
+                      ))}
+                  </g>
                 ))}
                 {(() => {
                   const cp = activeHead.cornerPin ?? {
