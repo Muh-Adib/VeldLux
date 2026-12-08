@@ -365,9 +365,20 @@ export function collectProjectMediaReferences(
   if (Array.isArray(project.projectors)) {
     for (const p of project.projectors) {
       if (p && typeof p === 'object') {
-        const assetId = parseMediaLibraryRef((p as { customMediaUrl?: string }).customMediaUrl);
+        const pjObj = p as {
+          id?: string;
+          name?: string;
+          customMediaUrl?: string;
+          independentBackup?: { customMediaUrl?: string };
+        };
+        const label = `Projector "${pjObj.name ?? pjObj.id ?? 'unknown'}"`;
+        const assetId = parseMediaLibraryRef(pjObj.customMediaUrl);
         if (assetId) {
-          pushRef(assetId, `Projector "${(p as { name?: string; id?: string }).name ?? (p as { id?: string }).id ?? 'unknown'}"`);
+          pushRef(assetId, label);
+        }
+        const backupId = parseMediaLibraryRef(pjObj.independentBackup?.customMediaUrl);
+        if (backupId) {
+          pushRef(backupId, `${label} (independent backup)`);
         }
       }
     }

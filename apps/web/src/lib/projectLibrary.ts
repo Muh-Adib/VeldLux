@@ -16,7 +16,11 @@
  * legacy snapshots keep loading.
  */
 
-import { fallbackProjectName, validateProjectSnapshot } from './projectValidation';
+import {
+  fallbackProjectName,
+  validateProjectName,
+  validateProjectSnapshot,
+} from './projectValidation';
 import { broadcastCrossTabEvent, withCoordinationLock } from './crossTabCoordinator';
 
 const DB_NAME = 'veldlux-projects';
@@ -168,6 +172,7 @@ export async function saveProject(
         name,
         createdAt: existing?.createdAt ?? Date.now(),
         updatedAt: Date.now(),
+        trashedAt: existing?.trashedAt ?? undefined,
         snapshot,
       };
       store.put(rec);
@@ -262,8 +267,9 @@ export async function renameProject(id: string, name: string): Promise<void> {
     'renameProject',
     async () => {
       const trimmed = name.trim();
-      if (!trimmed) {
-        throw new ProjectStorageError('renameProject: name must not be blank', 'invalid');
+      const nameError = validateProjectName(trimmed);
+      if (nameError) {
+        throw new ProjectStorageError(`renameProject: ${nameError}`, 'invalid');
       }
       const db = await openDb();
       const tx = db.transaction(STORE, 'readwrite');
@@ -517,6 +523,7 @@ export async function saveProjectWithVersion(
         name,
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
+        trashedAt: existing?.trashedAt ?? undefined,
         snapshot,
       };
       const version: ProjectVersionRecord = {
@@ -610,6 +617,7 @@ export async function restoreProjectVersion(
         name: projectName,
         createdAt: existingProject?.createdAt ?? now,
         updatedAt: now,
+        trashedAt: existingProject?.trashedAt ?? undefined,
         snapshot: restoredSnap,
       };
       const newVersion: ProjectVersionRecord = {
@@ -716,8 +724,9 @@ export async function saveSnapshotAs(
   label = 'Save As',
 ): Promise<{ meta: ProjectRecordMeta; version: ProjectVersionRecord }> {
   const trimmed = newName.trim();
-  if (!trimmed) {
-    throw new ProjectStorageError('saveSnapshotAs: name must not be blank', 'invalid');
+  const nameError = validateProjectName(trimmed);
+  if (nameError) {
+    throw new ProjectStorageError(`saveSnapshotAs: ${nameError}`, 'invalid');
   }
   const validation = validateProjectSnapshot(snapshot);
   if (!validation.ok) {

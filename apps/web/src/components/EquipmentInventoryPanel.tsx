@@ -8,7 +8,17 @@
  * never be mistaken for measured field results.
  */
 import React from 'react';
-import { computeEquipmentInventory, computeBomQc, buildHandoffZip, inventoryToCsv, type VeldLuxProject, type EquipmentInventoryLine } from '@veldlux/core';
+import {
+  buildHandoffZip,
+  computeBomQc,
+  computeEquipmentInventory,
+  computePowerAndNetworkSummary,
+  inventoryToCsv,
+  simulateStageLightingScenario,
+  validateDmxPatch,
+  type EquipmentInventoryLine,
+  type VeldLuxProject,
+} from '@veldlux/core';
 import {
   downloadBinary,
   exportBomXlsxBytes,
@@ -21,6 +31,7 @@ export const EQUIP_TESTIDS = {
   exportCsv: 'equipment-inventory-export-csv',
   exportXlsx: 'equipment-inventory-export-xlsx',
   exportHandoffZip: 'equipment-inventory-export-handoff-zip',
+  p0Summary: 'equipment-p0-summary',
 } as const;
 
 const PROVENANCE_STYLES: Record<string, string> = {
@@ -45,6 +56,13 @@ export const EquipmentInventoryPanel: React.FC<{
     fixtures as never,
     projectors as never,
   );
+  const dmx = validateDmxPatch(project.fixtures);
+  const powerNet = computePowerAndNetworkSummary(
+    project.projectors,
+    project.fixtures,
+    project.ledWalls ?? [],
+  );
+  const lightSim = simulateStageLightingScenario(project.fixtures, project.venue);
 
   const snapshotDate = new Date().toISOString().slice(0, 10);
   const download = (data: Uint8Array | string, filename: string, mime: string) => {
@@ -104,9 +122,12 @@ export const EquipmentInventoryPanel: React.FC<{
         <div className="font-semibold uppercase tracking-wider text-slate-300">
           Equipment Inventory
         </div>
-        <div className="text-slate-400">
+        <div
+          className="text-slate-400"
+          title={`BOM est. ${fmtPower(inv.totalPowerWatts)} · P0 Installed ${fmtPower(powerNet.installedLoadW)} / Operating ${fmtPower(powerNet.operatingLoadW)}`}
+        >
           {inv.projectorCount} proj · {inv.fixtureCount} fx ·{' '}
-          <span className="font-mono text-amber-300">{fmtPower(inv.totalPowerWatts)}</span>
+          <span className="font-mono text-amber-300">{fmtPower(powerNet.installedLoadW)}</span>
         </div>
       </div>
 
@@ -148,6 +169,35 @@ export const EquipmentInventoryPanel: React.FC<{
       {inv.lines.length === 0 && (
         <p className="text-slate-500">No equipment placed yet.</p>
       )}
+
+      <div
+        data-testid={EQUIP_TESTIDS.p0Summary}
+        className="space-y-0.5 rounded border border-slate-800 bg-slate-950/60 px-2 py-1 text-[10px] text-slate-300"
+      >
+        <div className="flex justify-between">
+          <span>Installed / Operating:</span>
+          <span className="font-mono text-amber-300">
+            {fmtPower(powerNet.installedLoadW)} / {fmtPower(powerNet.operatingLoadW)}
+          </span>
+        </div>
+        <div className="flex justify-between text-slate-400">
+          <span>+{powerNet.headroomPct}% headroom / Unknown:</span>
+          <span className="font-mono">
+            {fmtPower(powerNet.recommendedWithHeadroomW)} · {powerNet.unknownLoadCount} unk
+          </span>
+        </div>
+        <div className="flex justify-between text-slate-400">
+          <span>DMX / IP / Cones:</span>
+          <span className="font-mono">
+            {dmx.errors.length > 0 ? (
+              <span className="text-rose-400">{dmx.errors.length} DMX err</span>
+            ) : (
+              `${dmx.entries.length} patched`
+            )}{' '}
+            · {powerNet.network.ipDeviceCount} IP · {lightSim.results.length} sim
+          </span>
+        </div>
+      </div>
 
       <div className="grid grid-cols-2 gap-1.5">
         <button

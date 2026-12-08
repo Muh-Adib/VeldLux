@@ -1,0 +1,635 @@
+import { PROJECTOR_CATALOG } from './catalog';
+import type {
+  AtmosphereDeviceSpec,
+  FieldProvenance,
+  LedWallGroup,
+  LedWallSpec,
+  LightingSpec,
+  ProjectorHead,
+  ProvenancedValue,
+  StageFixture,
+} from './types';
+
+const POWER_HEADROOM_PCT = 20;
+
+export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
+  'generic-led-par-rgbw': {
+    id: 'generic-led-par-rgbw',
+    brand: 'Chauvet-Class',
+    model: 'COLORdash Par-Quad 18 Class',
+    category: 'led-par',
+    datasheetUrl: 'in-repo://catalog/lighting/generic-led-par-rgbw',
+    lumens: { value: 4500, provenance: 'datasheet', sourceRef: 'manufacturer-photometry' },
+    powerWattsMax: { value: 180, provenance: 'datasheet', sourceRef: 'manufacturer-electrical' },
+    beamAngleDeg: { value: 25, provenance: 'datasheet', sourceRef: 'manufacturer-optics' },
+    fieldAngleDeg: { value: 40, provenance: 'datasheet', sourceRef: 'manufacturer-optics' },
+    colorSystem: 'rgbw',
+    panRangeDeg: null,
+    tiltRangeDeg: null,
+    dmxModes: [
+      { name: '4ch-RGBW', channelCount: 4, footprint: ['R', 'G', 'B', 'W'] },
+      { name: '8ch-RGBW', channelCount: 8, footprint: ['Dim', 'R', 'G', 'B', 'W', 'Strobe', 'Macro', 'Speed'] },
+    ],
+    ipRequired: false,
+  },
+  'generic-spot-moving-head': {
+    id: 'generic-spot-moving-head',
+    brand: 'Robe-Class',
+    model: 'Pointe / Hybrid Spot Class',
+    category: 'moving-head',
+    datasheetUrl: 'in-repo://catalog/lighting/generic-spot-moving-head',
+    lumens: { value: 12000, provenance: 'datasheet', sourceRef: 'manufacturer-photometry' },
+    powerWattsMax: { value: 380, provenance: 'datasheet', sourceRef: 'manufacturer-electrical' },
+    beamAngleDeg: { value: 14, provenance: 'datasheet', sourceRef: 'manufacturer-optics' },
+    fieldAngleDeg: { value: 22, provenance: 'datasheet', sourceRef: 'manufacturer-optics' },
+    colorSystem: 'cmy',
+    panRangeDeg: [0, 540],
+    tiltRangeDeg: [0, 270],
+    dmxModes: [
+      { name: '16ch-Standard', channelCount: 16 },
+      { name: '24ch-Extended', channelCount: 24 },
+    ],
+    ipRequired: true,
+  },
+  'generic-fountain-wash': {
+    id: 'generic-fountain-wash',
+    brand: 'IP65-Wash-Class',
+    model: 'Architectural Flood IP65',
+    category: 'fountain-wash',
+    datasheetUrl: 'in-repo://catalog/lighting/generic-fountain-wash',
+    lumens: { value: 6200, provenance: 'datasheet', sourceRef: 'manufacturer-photometry' },
+    powerWattsMax: { value: 180, provenance: 'datasheet', sourceRef: 'manufacturer-electrical' },
+    beamAngleDeg: { value: 30, provenance: 'datasheet', sourceRef: 'manufacturer-optics' },
+    fieldAngleDeg: { value: 48, provenance: 'datasheet', sourceRef: 'manufacturer-optics' },
+    colorSystem: 'rgbw',
+    panRangeDeg: null,
+    tiltRangeDeg: null,
+    dmxModes: [{ name: '6ch-RGBW', channelCount: 6 }],
+    ipRequired: false,
+  },
+  'unknown-lumens-fixture': {
+    id: 'unknown-lumens-fixture',
+    brand: 'Unverified',
+    model: 'Custom Unmeasured Fixture (Unknown Lumens)',
+    category: 'fountain-wash',
+    datasheetUrl: 'in-repo://catalog/lighting/unknown-lumens-fixture',
+    lumens: { value: null, provenance: 'user-provided', sourceRef: 'missing-datasheet' },
+    powerWattsMax: { value: 220, provenance: 'user-provided', sourceRef: 'operator-input' },
+    beamAngleDeg: { value: 30, provenance: 'user-provided', sourceRef: 'operator-input' },
+    fieldAngleDeg: { value: 45, provenance: 'derived', sourceRef: '1.5x-beam-angle' },
+    colorSystem: 'rgb',
+    panRangeDeg: null,
+    tiltRangeDeg: null,
+    dmxModes: [{ name: '4ch-Basic', channelCount: 4 }],
+    ipRequired: false,
+  },
+  'generic-dmx-dimmer-node': {
+    id: 'generic-dmx-dimmer-node',
+    brand: 'Touring-Node-Class',
+    model: '6ch Dimmer / Art-Net Node',
+    category: 'dmx-dimmer',
+    datasheetUrl: 'in-repo://catalog/lighting/generic-dmx-dimmer-node',
+    lumens: { value: null, provenance: 'datasheet', sourceRef: 'not-applicable-controller' },
+    powerWattsMax: { value: 1200, provenance: 'datasheet', sourceRef: 'manufacturer-electrical' },
+    beamAngleDeg: { value: null, provenance: 'datasheet', sourceRef: 'not-applicable-controller' },
+    fieldAngleDeg: { value: null, provenance: 'datasheet', sourceRef: 'not-applicable-controller' },
+    colorSystem: 'fixed',
+    panRangeDeg: null,
+    tiltRangeDeg: null,
+    dmxModes: [{ name: '6ch-Dimmer', channelCount: 6 }],
+    ipRequired: true,
+  },
+};
+
+export const LED_WALL_CATALOG: Record<string, LedWallSpec> = {
+  'indoor-p26-500x500': {
+    id: 'indoor-p26-500x500',
+    brand: 'Absen-Class',
+    model: 'PL2.5 Pro Class (500x500mm P2.6)',
+    datasheetUrl: 'in-repo://catalog/led/indoor-p26-500x500',
+    cabinetSizeMm: { w: 500, h: 500 },
+    nativeRes: { w: 192, h: 192 },
+    pixelPitchMm: { value: 2.6, provenance: 'derived', sourceRef: '500/192' },
+    weightKgPerCabinet: { value: 7.5, provenance: 'datasheet', sourceRef: 'cabinet-spec' },
+    powerWPerCabinetMax: { value: 165, provenance: 'datasheet', sourceRef: 'max-draw-spec' },
+    brightnessNitMax: { value: 1000, provenance: 'datasheet', sourceRef: 'nits-spec' },
+    processorModel: 'Novastar MX40 / MCTRL4K Class',
+    processorBandwidthMbps: { value: 650, provenance: 'datasheet', sourceRef: 'port-bandwidth' },
+  },
+  'outdoor-p39-500x1000': {
+    id: 'outdoor-p39-500x1000',
+    brand: 'ROE-Class',
+    model: 'Touring P3.9 500x1000mm',
+    datasheetUrl: 'in-repo://catalog/led/outdoor-p39-500x1000',
+    cabinetSizeMm: { w: 500, h: 1000 },
+    nativeRes: { w: 128, h: 256 },
+    pixelPitchMm: { value: 3.91, provenance: 'derived', sourceRef: '500/128' },
+    weightKgPerCabinet: { value: 14.5, provenance: 'datasheet', sourceRef: 'cabinet-spec' },
+    powerWPerCabinetMax: { value: 320, provenance: 'datasheet', sourceRef: 'max-draw-spec' },
+    brightnessNitMax: { value: 4500, provenance: 'datasheet', sourceRef: 'nits-spec' },
+    processorModel: 'Brompton SX40 / Tessera Class',
+    processorBandwidthMbps: { value: 1000, provenance: 'datasheet', sourceRef: '10g-uplink' },
+  },
+};
+
+export const ATMOSPHERE_CATALOG: Record<string, AtmosphereDeviceSpec> = {
+  'generic-touring-hazer': {
+    id: 'generic-touring-hazer',
+    brand: 'MDG-Class',
+    model: 'Water-Based Touring Hazer 1500W',
+    datasheetUrl: 'in-repo://catalog/atmosphere/generic-touring-hazer',
+    fluidType: 'water-based',
+    outputM3Min: { value: 28, provenance: 'datasheet', sourceRef: 'output-cfm-converted' },
+    warmupTimeMin: { value: 8, provenance: 'datasheet', sourceRef: 'manual-warmup' },
+    powerWattsMax: { value: 1500, provenance: 'datasheet', sourceRef: 'electrical-label' },
+    coverageRadiusM: 12,
+    fogDensityModelHint: 0.15,
+  },
+  'generic-oil-hazer': {
+    id: 'generic-oil-hazer',
+    brand: 'TourHaze-Class',
+    model: 'Oil-Cracked Fine Mist Hazer',
+    datasheetUrl: 'in-repo://catalog/atmosphere/generic-oil-hazer',
+    fluidType: 'oil',
+    outputM3Min: { value: null, provenance: 'user-provided', sourceRef: 'unrated-cfm' },
+    warmupTimeMin: { value: 2, provenance: 'datasheet', sourceRef: 'compressor-spec' },
+    powerWattsMax: { value: 650, provenance: 'datasheet', sourceRef: 'electrical-label' },
+    coverageRadiusM: 18,
+    fogDensityModelHint: 0.1,
+  },
+};
+
+const VALID_PROVENANCE = new Set<FieldProvenance>(['datasheet', 'user-provided', 'derived']);
+
+function checkProvenancedField(
+  name: string,
+  pv: ProvenancedValue<number>,
+  errors: string[],
+): void {
+  if (!VALID_PROVENANCE.has(pv.provenance)) {
+    errors.push(`${name}: invalid provenance "${pv.provenance}"`);
+  }
+  if (pv.value !== null && (!Number.isFinite(pv.value) || pv.value < 0)) {
+    errors.push(`${name}: non-null value must be finite >= 0`);
+  }
+}
+
+export function validateCatalogProvenance(): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  for (const [id, spec] of Object.entries(LIGHTING_CATALOG)) {
+    if (!spec.datasheetUrl) errors.push(`LIGHTING_CATALOG.${id}: missing datasheetUrl`);
+    checkProvenancedField(`LIGHTING.${id}.lumens`, spec.lumens, errors);
+    checkProvenancedField(`LIGHTING.${id}.powerWattsMax`, spec.powerWattsMax, errors);
+    checkProvenancedField(`LIGHTING.${id}.beamAngleDeg`, spec.beamAngleDeg, errors);
+    checkProvenancedField(`LIGHTING.${id}.fieldAngleDeg`, spec.fieldAngleDeg, errors);
+  }
+  for (const [id, spec] of Object.entries(LED_WALL_CATALOG)) {
+    if (!spec.datasheetUrl) errors.push(`LED_WALL_CATALOG.${id}: missing datasheetUrl`);
+    checkProvenancedField(`LED.${id}.pixelPitchMm`, spec.pixelPitchMm, errors);
+    checkProvenancedField(`LED.${id}.weightKgPerCabinet`, spec.weightKgPerCabinet, errors);
+    checkProvenancedField(`LED.${id}.powerWPerCabinetMax`, spec.powerWPerCabinetMax, errors);
+    checkProvenancedField(`LED.${id}.brightnessNitMax`, spec.brightnessNitMax, errors);
+    checkProvenancedField(`LED.${id}.processorBandwidthMbps`, spec.processorBandwidthMbps, errors);
+  }
+  for (const [id, spec] of Object.entries(ATMOSPHERE_CATALOG)) {
+    if (!spec.datasheetUrl) errors.push(`ATMOSPHERE_CATALOG.${id}: missing datasheetUrl`);
+    checkProvenancedField(`ATMOSPHERE.${id}.outputM3Min`, spec.outputM3Min, errors);
+    checkProvenancedField(`ATMOSPHERE.${id}.warmupTimeMin`, spec.warmupTimeMin, errors);
+    checkProvenancedField(`ATMOSPHERE.${id}.powerWattsMax`, spec.powerWattsMax, errors);
+  }
+  for (const [id, spec] of Object.entries(PROJECTOR_CATALOG)) {
+    if (spec.throwRatioMin <= 0 || spec.throwRatioMax < spec.throwRatioMin) {
+      errors.push(`PROJECTOR.${id}: invalid throw ratio bounds`);
+    }
+    if (spec.powerWatts <= 0 || spec.lumens <= 0) {
+      errors.push(`PROJECTOR.${id}: invalid power/lumens`);
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+export function checkProjectorLensCompatibility(
+  head: Pick<ProjectorHead, 'specId' | 'throwRatio' | 'vShiftPct' | 'hShiftPct'>,
+): {
+  compatible: boolean;
+  issues: string[];
+  provenance: 'datasheet' | 'unknown-spec';
+  lensLabel: string;
+} {
+  const spec = PROJECTOR_CATALOG[head.specId];
+  if (!spec) {
+    return {
+      compatible: false,
+      issues: [`Unknown projector/lens spec "${head.specId}"`],
+      provenance: 'unknown-spec',
+      lensLabel: 'Unknown',
+    };
+  }
+  const issues: string[] = [];
+  if (head.throwRatio < spec.throwRatioMin - 0.005 || head.throwRatio > spec.throwRatioMax + 0.005) {
+    issues.push(
+      `Configured throw ${head.throwRatio.toFixed(2)}:1 outside lens ${spec.lens} range (${spec.throwRatioMin}–${spec.throwRatioMax}:1)`,
+    );
+  }
+  if (Math.abs(head.vShiftPct) > spec.vShiftMaxPct + 0.5) {
+    issues.push(`Vertical lens shift ${head.vShiftPct}% exceeds ±${spec.vShiftMaxPct}%`);
+  }
+  if (Math.abs(head.hShiftPct) > spec.hShiftMaxPct + 0.5) {
+    issues.push(`Horizontal lens shift ${head.hShiftPct}% exceeds ±${spec.hShiftMaxPct}%`);
+  }
+  return {
+    compatible: issues.length === 0,
+    issues,
+    provenance: 'datasheet',
+    lensLabel: spec.lens,
+  };
+}
+
+export interface DmxPatchIssue {
+  code: 'dmx-overlap' | 'dmx-out-of-range' | 'dmx-unpatched';
+  severity: 'error' | 'warning';
+  universe?: number;
+  fixtureId: string;
+  fixtureName: string;
+  message: string;
+}
+
+export interface DmxPatchEntry {
+  universe: number;
+  startAddress: number;
+  endAddress: number;
+  channelCount: number;
+  fixtureId: string;
+  fixtureName: string;
+  modeName: string;
+}
+
+export interface DmxPatchReport {
+  entries: DmxPatchEntry[];
+  errors: DmxPatchIssue[];
+  warnings: DmxPatchIssue[];
+  valid: boolean;
+  note: string;
+}
+
+export function validateDmxPatch(
+  fixtures: StageFixture[],
+  lightingCatalog: Record<string, LightingSpec> = LIGHTING_CATALOG,
+): DmxPatchReport {
+  const entries: DmxPatchEntry[] = [];
+  const errors: DmxPatchIssue[] = [];
+  const warnings: DmxPatchIssue[] = [];
+
+  for (const fx of fixtures) {
+    if (fx.kind === 'audio-speaker') continue;
+    const spec = fx.specId ? lightingCatalog[fx.specId] : undefined;
+    let modeSpec = fx.dmxModeName
+      ? spec?.dmxModes?.find((m) => m.name === fx.dmxModeName)
+      : spec?.dmxModes?.[0];
+    if (fx.dmxModeName && spec && !modeSpec) {
+      warnings.push({
+        code: 'dmx-unpatched',
+        severity: 'warning',
+        universe: fx.dmxUniverse,
+        fixtureId: fx.id,
+        fixtureName: fx.name,
+        message: `"${fx.name}" references unknown DMX mode "${fx.dmxModeName}" for spec "${spec.id}"`,
+      });
+      continue;
+    }
+    const chCount = modeSpec?.channelCount ?? null;
+
+    if (fx.dmxUniverse == null || fx.dmxAddress == null || chCount == null) {
+      warnings.push({
+        code: 'dmx-unpatched',
+        severity: 'warning',
+        universe: fx.dmxUniverse,
+        fixtureId: fx.id,
+        fixtureName: fx.name,
+        message: `"${fx.name}" is unpatched (missing universe, start address, or DMX mode channel footprint)`,
+      });
+      continue;
+    }
+
+    if (
+      !Number.isFinite(fx.dmxUniverse) ||
+      !Number.isInteger(fx.dmxUniverse) ||
+      !Number.isFinite(fx.dmxAddress) ||
+      !Number.isInteger(fx.dmxAddress)
+    ) {
+      errors.push({
+        code: 'dmx-out-of-range',
+        severity: 'error',
+        universe: Number.isFinite(fx.dmxUniverse) ? fx.dmxUniverse : undefined,
+        fixtureId: fx.id,
+        fixtureName: fx.name,
+        message: `"${fx.name}" DMX universe/address must be finite integers`,
+      });
+      continue;
+    }
+
+    const endAddr = fx.dmxAddress + chCount - 1;
+    if (fx.dmxUniverse < 1 || fx.dmxAddress < 1 || endAddr > 512) {
+      errors.push({
+        code: 'dmx-out-of-range',
+        severity: 'error',
+        universe: fx.dmxUniverse,
+        fixtureId: fx.id,
+        fixtureName: fx.name,
+        message: `"${fx.name}" DMX ${fx.dmxUniverse}.${fx.dmxAddress}..${endAddr} exceeds valid 1..512 range`,
+      });
+      continue;
+    }
+
+    entries.push({
+      universe: fx.dmxUniverse,
+      startAddress: fx.dmxAddress,
+      endAddress: endAddr,
+      channelCount: chCount,
+      fixtureId: fx.id,
+      fixtureName: fx.name,
+      modeName: modeSpec?.name ?? fx.dmxModeName ?? 'Unknown',
+    });
+  }
+
+  // Per-universe overlap scan
+  const byUniverse = new Map<number, DmxPatchEntry[]>();
+  for (const entry of entries) {
+    const arr = byUniverse.get(entry.universe) ?? [];
+    arr.push(entry);
+    byUniverse.set(entry.universe, arr);
+  }
+  for (const [univ, list] of byUniverse) {
+    list.sort((a, b) => a.startAddress - b.startAddress);
+    for (let i = 1; i < list.length; i++) {
+      const prev = list[i - 1];
+      const curr = list[i];
+      if (curr.startAddress <= prev.endAddress) {
+        errors.push({
+          code: 'dmx-overlap',
+          severity: 'error',
+          universe: univ,
+          fixtureId: curr.fixtureId,
+          fixtureName: curr.fixtureName,
+          message: `Universe ${univ} overlap: "${prev.fixtureName}" (${prev.startAddress}..${prev.endAddress}) vs "${curr.fixtureName}" (${curr.startAddress}..${curr.endAddress})`,
+        });
+      }
+    }
+  }
+
+  return {
+    entries,
+    errors,
+    warnings,
+    valid: errors.length === 0,
+    note: 'Analytical DMX512 patch table (1..512 channels per universe). Does not emit Art-Net/sACN.',
+  };
+}
+
+export interface LedWallEvaluation {
+  groupId: string;
+  name: string;
+  cabinetCount: number;
+  totalRes: { w: number; h: number } | null;
+  physicalSizeM: { w: number; h: number } | null;
+  pixelPitchMm: number | null;
+  powerWattsMax: ProvenancedValue<number>;
+  processorCount: number;
+  mappingValid: boolean;
+  valid: boolean;
+  issues: string[];
+}
+
+export function evaluateLedWallGroup(
+  group: LedWallGroup,
+  catalog: Record<string, LedWallSpec> = LED_WALL_CATALOG,
+): LedWallEvaluation {
+  const issues: string[] = [];
+  const validGridNums =
+    Number.isFinite(group.cols) &&
+    Number.isInteger(group.cols) &&
+    Number.isFinite(group.rows) &&
+    Number.isInteger(group.rows);
+  const cols = validGridNums ? Math.max(0, group.cols) : 0;
+  const rows = validGridNums ? Math.max(0, group.rows) : 0;
+  const cabinetCount = cols * rows;
+  if (!validGridNums || cabinetCount < 1) {
+    issues.push('LED wall requires finite integer cols * rows >= 1');
+  }
+  if (!Number.isFinite(group.processorCount) || !Number.isInteger(group.processorCount) || group.processorCount < 1) {
+    issues.push('LED wall requires at least 1 finite integer video processor');
+  }
+  let mappingValid = true;
+  if (group.mapping) {
+    const { u0, v0, u1, v1 } = group.mapping;
+    if (
+      !Number.isFinite(u0) ||
+      !Number.isFinite(v0) ||
+      !Number.isFinite(u1) ||
+      !Number.isFinite(v1) ||
+      u0 < 0 ||
+      u1 > 1 ||
+      v0 < 0 ||
+      v1 > 1 ||
+      u1 <= u0 ||
+      v1 <= v0
+    ) {
+      mappingValid = false;
+      issues.push('LED wall pixel-map UV region must satisfy finite 0 <= u0 < u1 <= 1 and 0 <= v0 < v1 <= 1');
+    }
+  }
+
+  const spec = catalog[group.specId];
+  if (!spec) {
+    issues.push(`Unknown LED cabinet spec "${group.specId}"`);
+    return {
+      groupId: group.id,
+      name: group.name,
+      cabinetCount,
+      totalRes: null,
+      physicalSizeM: null,
+      pixelPitchMm: null,
+      powerWattsMax: { value: null, provenance: 'user-provided', sourceRef: 'unresolved-spec' },
+      processorCount: group.processorCount,
+      mappingValid,
+      valid: false,
+      issues,
+    };
+  }
+
+  const maxW = spec.powerWPerCabinetMax.value;
+  return {
+    groupId: group.id,
+    name: group.name,
+    cabinetCount,
+    totalRes: { w: cols * spec.nativeRes.w, h: rows * spec.nativeRes.h },
+    physicalSizeM: {
+      w: Math.round(((cols * spec.cabinetSizeMm.w) / 1000) * 1000) / 1000,
+      h: Math.round(((rows * spec.cabinetSizeMm.h) / 1000) * 1000) / 1000,
+    },
+    pixelPitchMm: spec.pixelPitchMm.value,
+    powerWattsMax: {
+      value: maxW !== null ? Math.round(cabinetCount * maxW) : null,
+      provenance: spec.powerWPerCabinetMax.provenance,
+      sourceRef: `${spec.id} (${cabinetCount} cabinets × max draw)`,
+    },
+    processorCount: group.processorCount,
+    mappingValid,
+    valid: issues.length === 0,
+    issues,
+  };
+}
+
+export interface AtmosphereSummary {
+  count: number;
+  devices: Array<{
+    fixtureId: string;
+    name: string;
+    fluidType: string;
+    outputM3Min: number | null;
+    warmupTimeMin: number | null;
+    coverageRadiusM: number | null;
+    provenance: string;
+  }>;
+  cfdSimulated: false;
+  planningNote: string;
+}
+
+export function summarizeAtmosphereDevices(
+  fixtures: StageFixture[],
+  catalog: Record<string, AtmosphereDeviceSpec> = ATMOSPHERE_CATALOG,
+): AtmosphereSummary {
+  const foggers = fixtures.filter((f) => f.kind === 'fog-machine');
+  return {
+    count: foggers.length,
+    devices: foggers.map((f) => {
+      const spec = f.specId ? catalog[f.specId] : undefined;
+      return {
+        fixtureId: f.id,
+        name: f.name,
+        fluidType: spec?.fluidType ?? 'Unknown',
+        outputM3Min: spec?.outputM3Min.value ?? null,
+        warmupTimeMin: spec?.warmupTimeMin.value ?? null,
+        coverageRadiusM: spec?.coverageRadiusM ?? null,
+        provenance: spec ? spec.datasheetUrl : 'unresolved-spec',
+      };
+    }),
+    cfdSimulated: false,
+    planningNote:
+      'Fog/Haze entries are placement and warm-up planning notes only (NOT CFD dispersion simulation). Photometric extinction uses project.fogDensity (estimated:simulation).',
+  };
+}
+
+export interface NetworkDeviceEntry {
+  label: string;
+  role: string;
+  bandwidthHintMbps: number | null;
+  provenance: string;
+}
+
+export interface PowerAndNetworkSummary {
+  installedLoadW: number;
+  operatingLoadW: number;
+  unknownLoadCount: number;
+  headroomPct: number;
+  recommendedWithHeadroomW: number;
+  network: {
+    ipDeviceCount: number;
+    devices: NetworkDeviceEntry[];
+  };
+  disclaimer: string;
+}
+
+export function computePowerAndNetworkSummary(
+  projectors: ProjectorHead[],
+  fixtures: StageFixture[],
+  ledWalls: LedWallGroup[] = [],
+): PowerAndNetworkSummary {
+  let installedLoadW = 0;
+  let operatingLoadW = 0;
+  let unknownLoadCount = 0;
+  const networkDevices: NetworkDeviceEntry[] = [];
+
+  for (const head of projectors) {
+    const stack = Math.max(1, head.stackCount ?? 1);
+    const spec = PROJECTOR_CATALOG[head.specId];
+    if (!spec || !Number.isFinite(spec.powerWatts) || spec.powerWatts <= 0) {
+      unknownLoadCount += stack;
+    } else {
+      const w = Math.round(spec.powerWatts * stack);
+      installedLoadW += w;
+      if (head.power) operatingLoadW += w;
+    }
+    networkDevices.push({
+      label: head.name,
+      role: 'Projector Control /PJLink',
+      bandwidthHintMbps: null, // Unknown without bitrate stream spec
+      provenance: 'controller-endpoint',
+    });
+  }
+
+  for (const fx of fixtures) {
+    const lightSpec = fx.specId ? LIGHTING_CATALOG[fx.specId] : undefined;
+    const atmoSpec = fx.specId ? ATMOSPHERE_CATALOG[fx.specId] : undefined;
+    // Never mask an explicit catalog null (`Unknown`) with hydrated fallback defaults
+    const resolvedWatts = lightSpec
+      ? lightSpec.powerWattsMax.value
+      : atmoSpec
+        ? atmoSpec.powerWattsMax.value
+        : fx.specId
+          ? null
+          : fx.powerWatts > 0
+            ? fx.powerWatts
+            : null;
+
+    if (resolvedWatts === null || !Number.isFinite(resolvedWatts) || resolvedWatts <= 0) {
+      unknownLoadCount += 1;
+    } else {
+      installedLoadW += Math.round(resolvedWatts);
+      if (fx.power) operatingLoadW += Math.round(resolvedWatts);
+    }
+
+    if (fx.ipRequired || lightSpec?.ipRequired) {
+      networkDevices.push({
+        label: fx.name,
+        role: `${fx.kind} (sACN/Art-Net node)`,
+        bandwidthHintMbps: 10,
+        provenance: lightSpec ? lightSpec.datasheetUrl : 'user-provided',
+      });
+    }
+  }
+
+  for (const wall of ledWalls) {
+    const evalWall = evaluateLedWallGroup(wall);
+    if (evalWall.powerWattsMax.value === null) {
+      unknownLoadCount += 1;
+    } else {
+      installedLoadW += evalWall.powerWattsMax.value;
+      if (wall.power !== false) operatingLoadW += evalWall.powerWattsMax.value;
+    }
+    const spec = LED_WALL_CATALOG[wall.specId];
+    for (let p = 0; p < Math.max(0, wall.processorCount); p++) {
+      networkDevices.push({
+        label: `${wall.name} Processor #${p + 1}`,
+        role: spec?.processorModel ?? 'LED Processor (Unknown spec)',
+        bandwidthHintMbps: spec?.processorBandwidthMbps.value ?? null,
+        provenance: spec ? spec.datasheetUrl : 'unresolved-spec',
+      });
+    }
+  }
+
+  const headroomMult = 1 + POWER_HEADROOM_PCT / 100;
+  return {
+    installedLoadW,
+    operatingLoadW,
+    unknownLoadCount,
+    headroomPct: POWER_HEADROOM_PCT,
+    recommendedWithHeadroomW: Math.round(installedLoadW * headroomMult),
+    network: {
+      ipDeviceCount: networkDevices.length,
+      devices: networkDevices,
+    },
+    disclaimer:
+      'Power demand is derived from datasheet/default ratings plus 20% planning headroom; unknown devices are counted separately rather than zero-padded. This is a planning estimate and not an electrical circuit audit.',
+  };
+}

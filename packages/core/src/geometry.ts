@@ -18,6 +18,14 @@ import type {
   disposeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
+export interface LayerSourceMaterial {
+  baseColorHex: string;
+  roughness: number;
+  metalness: number;
+  opacity: number;
+  hasTexture: boolean;
+}
+
 export interface LayerMeshBuffer {
   layerId: string;
   name: string;
@@ -25,11 +33,15 @@ export interface LayerMeshBuffer {
   normals: Float32Array;
   uvs?: Float32Array;
   indices?: Uint32Array;
+  /** Runtime source material metadata + texture (stored in registry, never serialized in JSON). */
+  sourceMaterial?: LayerSourceMaterial;
+  sourceTexture?: THREE.Texture;
 }
 
 export interface VenueMeshRuntime {
   venueId: string;
   layers: Map<string, LayerMeshBuffer>;
+  cachedBuffers: LayerMeshBuffer[];
   /** Cached BVH per role-signature + visibility mask */
   bvhCache: Map<
     string,
@@ -75,6 +87,7 @@ export function registerVenueMeshBuffers(venueId: string, buffers: LayerMeshBuff
   VENUE_MESH_REGISTRY.set(venueId, {
     venueId,
     layers: map,
+    cachedBuffers: Array.from(map.values()),
     bvhCache: new Map(),
   });
 }
@@ -82,7 +95,7 @@ export function registerVenueMeshBuffers(venueId: string, buffers: LayerMeshBuff
 export function getVenueMeshBuffers(venueId: string): LayerMeshBuffer[] | null {
   const rt = VENUE_MESH_REGISTRY.get(venueId);
   if (!rt || rt.layers.size === 0) return null;
-  return Array.from(rt.layers.values());
+  return rt.cachedBuffers;
 }
 
 export function hasVenueMeshBuffers(venueId: string): boolean {

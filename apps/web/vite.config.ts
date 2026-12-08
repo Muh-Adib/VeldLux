@@ -1,8 +1,59 @@
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { createReadStream, existsSync, statSync, writeFileSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+
+function resolveBuildMeta(): { app: 'veldlux'; sha: string; builtAt: string } {
+  const envSha = (process.env.VITE_BUILD_SHA || process.env.SOURCE_COMMIT || '').trim();
+  let sha = envSha && envSha !== 'unknown' ? envSha.slice(0, 7) : '';
+  if (!sha) {
+    try {
+      sha = execSync('git rev-parse --short HEAD', { cwd: resolve(__dirname, '../..'), stdio: ['ignore', 'pipe', 'ignore'] })
+        .toString('utf8')
+        .trim();
+    } catch {
+      sha = 'dev';
+    }
+  }
+  return {
+    app: 'veldlux',
+    sha: sha || 'dev',
+    builtAt: new Date().toISOString(),
+  };
+}
+
+function buildVersionPlugin(meta: { app: 'veldlux'; sha: string; builtAt: string }): Plugin {
+  const payload = `${JSON.stringify(meta, null, 2)}\n`;
+  const serve = (
+    req: { url?: string },
+    res: { statusCode: number; setHeader: (k: string, v: string) => void; end: (s?: string) => void },
+    next: () => void,
+  ) => {
+    const rawUrl = req.url?.split('?')[0] ?? '';
+    if (rawUrl !== '/version.json') return next();
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(payload);
+  };
+  return {
+    name: 'veldlux-build-version',
+    configureServer(server) {
+      server.middlewares.use(serve);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(serve);
+    },
+    closeBundle() {
+      const distDir = resolve(__dirname, 'dist');
+      if (existsSync(distDir)) {
+        writeFileSync(resolve(distDir, 'version.json'), payload, 'utf8');
+      }
+    },
+  };
+}
 
 const MIME_MAP: Record<string, string> = {
   '.fbx': 'application/octet-stream',
@@ -94,6 +145,11 @@ function serveMagicSplashAssets(): Plugin {
       return;
     }
     const target = resolve(dataRoot, rel);
+    if (!target.startsWith(dataRoot + '/') && target !== dataRoot) {
+      res.statusCode = 403;
+      res.end('Forbidden');
+      return;
+    }
     if (!existsSync(target) || !statSync(target).isFile()) {
       return next();
     }
@@ -115,8 +171,14 @@ function serveMagicSplashAssets(): Plugin {
   };
 }
 
+const buildMeta = resolveBuildMeta();
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), serveMagicSplashAssets(), serveSampleProjectMedia()],
+  define: {
+    __VELDLUX_BUILD_SHA__: JSON.stringify(buildMeta.sha),
+    __VELDLUX_BUILD_TIME__: JSON.stringify(buildMeta.builtAt),
+  },
+  plugins: [react(), tailwindcss(), buildVersionPlugin(buildMeta), serveMagicSplashAssets(), serveSampleProjectMedia()],
   server: {
     port: 5175,
     host: '127.0.0.1',

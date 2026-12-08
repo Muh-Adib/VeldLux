@@ -121,6 +121,8 @@ describe('A04 handoff ZIP package (slice 6)', () => {
       'BOM.xlsx',
       'RIDER.txt',
       'PLAN-A3.svg',
+      'RIDER-A4.pdf',
+      'PLAN-A3.pdf',
     ]);
   });
 
@@ -194,7 +196,7 @@ describe('A04 handoff ZIP slice 8 — rider + scaled plan bundled', () => {
   );
   const project = createProjectFromPreset('blank-studio');
 
-  test('zip contains RIDER.txt and PLAN-A3.svg after BOM.xlsx in fixed order', () => {
+  test('zip contains RIDER.txt and PLAN-A3.svg and vector PDFs in fixed order', () => {
     const zip = buildHandoffZip({ project, inventory: inv, meta: META });
     const entries = readZipEntries(zip);
     expect(entries.map((e) => e.name)).toEqual([
@@ -204,9 +206,13 @@ describe('A04 handoff ZIP slice 8 — rider + scaled plan bundled', () => {
       'BOM.xlsx',
       'RIDER.txt',
       'PLAN-A3.svg',
+      'RIDER-A4.pdf',
+      'PLAN-A3.pdf',
     ]);
     expect(entries.find((e) => e.name === 'RIDER.txt')!.size).toBeGreaterThan(0);
     expect(entries.find((e) => e.name === 'PLAN-A3.svg')!.size).toBeGreaterThan(0);
+    expect(entries.find((e) => e.name === 'RIDER-A4.pdf')!.size).toBeGreaterThan(200);
+    expect(entries.find((e) => e.name === 'PLAN-A3.pdf')!.size).toBeGreaterThan(200);
   });
 
   test('RIDER.txt matches riderToText output byte-for-byte (qc null)', () => {

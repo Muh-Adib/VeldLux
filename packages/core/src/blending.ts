@@ -265,9 +265,17 @@ function computeWallGroupIntervals(
   };
 }
 
+export function isIndependentProjector(
+  head: Pick<ProjectorHead, 'groupId'>,
+  groups: ReadonlyArray<Pick<ScreenGroup, 'id'>>,
+): boolean {
+  return !head.groupId || !groups.some((g) => g.id === head.groupId);
+}
+
 /**
  * Detects ProjectionSurfaces AND computes each ProjectorHead's panoramic SharedCanvasSlice
- * + 4-edge Soft Edge neighbor blend fractions for BOTH floor and wall ScreenGroups!
+ * + 4-edge Soft Edge neighbor blend fractions for explicitly grouped ScreenGroups ONLY.
+ * Independent projectors never get implicitly grouped, sliced, or edge-blended!
  */
 export function detectSurfacesAndSlices(
   groups: ScreenGroup[],
@@ -276,6 +284,7 @@ export function detectSurfacesAndSlices(
 ): { groups: ScreenGroup[]; projectors: ProjectorHead[] } {
   ensureDefaultMagicSplashMesh(venue);
   const headUpdates = new Map<string, SharedCanvasSlice>();
+  const groupSet = new Set(groups.map((g) => g.id));
 
   const nextGroups = groups.map((group) => {
     const members = projectors.filter((p) => p.groupId === group.id && p.power);
@@ -419,6 +428,21 @@ export function detectSurfacesAndSlices(
   });
 
   const nextProjectors = projectors.map((p) => {
+    if (!p.groupId || !groupSet.has(p.groupId)) {
+      return {
+        ...p,
+        slice: {
+          uMin: 0,
+          uMax: 1,
+          vMin: 0,
+          vMax: 1,
+          edgeBlendLeft: 0,
+          edgeBlendRight: 0,
+          edgeBlendTop: 0,
+          edgeBlendBottom: 0,
+        },
+      };
+    }
     const slice = headUpdates.get(p.id);
     return slice ? { ...p, slice } : p;
   });
@@ -585,6 +609,39 @@ export function buildCalibrationSpec(group: ScreenGroup): CalibrationGridSpec {
     secondaryColor: palette.c2,
     accentColor: palette.accent,
     prefix: palette.prefix,
+  };
+}
+
+const HEAD_CALIBRATION_COLORS = [
+  { c1: '#00ebff', c2: '#e0faff', accent: '#f43f5e' },
+  { c1: '#a3e635', c2: '#f4fce3', accent: '#ea580c' },
+  { c1: '#fbbf24', c2: '#fef9c3', accent: '#2563eb' },
+  { c1: '#e879f9', c2: '#fae8ff', accent: '#10b981' },
+  { c1: '#38bdf8', c2: '#e0f2fe', accent: '#f59e0b' },
+  { c1: '#fb7185', c2: '#ffe4e6', accent: '#06b6d4' },
+];
+
+/**
+ * Generates an independent 1:1 physical-aspect CalibrationGridSpec for a single projector head.
+ */
+export function buildHeadCalibrationSpec(
+  head: ProjectorHead,
+  index = 0,
+): CalibrationGridSpec {
+  const aspect = head.resX / Math.max(1, head.resY);
+  const widthPx = aspect >= 1 ? 1280 : Math.max(512, Math.round(1280 * aspect));
+  const heightPx = aspect >= 1 ? Math.max(512, Math.round(1280 / aspect)) : 1280;
+  const pal = HEAD_CALIBRATION_COLORS[Math.abs(index) % HEAD_CALIBRATION_COLORS.length]!;
+  return {
+    groupId: head.id,
+    widthPx,
+    heightPx,
+    cellPx: 80,
+    cellMeters: 1.0,
+    primaryColor: pal.c1,
+    secondaryColor: pal.c2,
+    accentColor: pal.accent,
+    prefix: head.name.slice(0, 6).toUpperCase() || `PJ${index + 1}`,
   };
 }
 

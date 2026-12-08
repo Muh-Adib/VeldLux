@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   Anchor,
@@ -12,16 +12,29 @@ import {
 } from 'lucide-react';
 import { EquipmentInventoryPanel } from './EquipmentInventoryPanel';
 import {
+  ATMOSPHERE_CATALOG,
+  evaluateLedWallGroup,
+  formatDatumCoord,
+  LED_WALL_CATALOG,
+  LIGHTING_CATALOG,
   measureHead,
   PROJECTOR_CATALOG,
+  resolveStageDatum,
+  simulateStageLightingScenario,
+  toMediaLibraryRef,
+  validateDmxPatch,
   type AmbientPreset,
   type EnvironmentPatch,
+  type LedWallGroup,
   type ProjectorHead,
   type ProjectorPatternOverlay,
   type ScreenGroup,
+  type StageDatum,
   type StageFixture,
   type VeldLuxProject,
 } from '@veldlux/core';
+import { snapToGrid } from '../lib/localSettings';
+import { saveMediaAsset } from '../lib/mediaLibrary';
 
 interface InspectorPanelProps {
   project: VeldLuxProject;
@@ -35,6 +48,21 @@ interface InspectorPanelProps {
   onDeleteFixture: (id: string) => void;
   onPatchEnvironment: (patch: EnvironmentPatch) => void;
   onUpdateGroup: (grp: ScreenGroup) => void;
+  onSetStageDatum?: (datum: StageDatum) => void;
+  onUpsertLedWalls?: (walls: LedWallGroup[]) => void;
+  onDeleteLedWall?: (id: string) => void;
+  onSetProjectorMedia?: (
+    projectorId: string,
+    mediaMode: NonNullable<ProjectorHead['mediaMode']>,
+    mediaUrl?: string,
+    mediaName?: string,
+    fitMode?: ProjectorHead['fitMode'],
+    mediaKind?: ProjectorHead['mediaKind'],
+  ) => void;
+  onUngroupProjectors?: (projectorIds: string[]) => void;
+  onOpenMediaManager?: () => void;
+  gridSnapM?: number;
+  widthPx?: number;
 }
 
 const AMBIENT_PRESETS: Array<{ id: AmbientPreset; label: string; lux: number }> = [
@@ -56,7 +84,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onDeleteFixture,
   onPatchEnvironment,
   onUpdateGroup,
+  onSetStageDatum,
+  onUpsertLedWalls,
+  onDeleteLedWall,
+  onSetProjectorMedia,
+  onUngroupProjectors,
+  onOpenMediaManager,
+  gridSnapM = 0,
+  widthPx,
 }) => {
+  const [mediaUploadError, setMediaUploadError] = useState<string | null>(null);
+  const isSimulate = project.workspaceMode === 'simulate';
+  const maybeSnap = (m: number) => (gridSnapM > 0 ? snapToGrid(m, gridSnapM as 0 | 0.1 | 0.25 | 0.5 | 1.0) : m);
+  const asideStyle = widthPx ? { width: `${widthPx}px` } : undefined;
   const unitMult = project.displayUnit === 'mm' ? 1000 : 1;
   const fmt = (m: number) =>
     project.displayUnit === 'mm' ? String(Math.round(m * 1000)) : m.toFixed(2);
@@ -75,6 +115,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     return (
       <aside
         aria-label="Venue and Environment Inspector"
+        style={asideStyle}
         className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs text-slate-300 space-y-3"
       >
         {project.workspaceMode === 'simulate' && (
@@ -124,6 +165,258 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           projectors={project.projectors}
           project={project}
         />
+
+        {/* F-09 Interactive Stage Datum Editor */}
+        {(() => {
+          const datum = resolveStageDatum(project);
+          const venueCenter = {
+            x: (project.venue.bounds.min.x + project.venue.bounds.max.x) / 2,
+            y: project.venue.bounds.min.y,
+            z: (project.venue.bounds.min.z + project.venue.bounds.max.z) / 2,
+          };
+          const updateDatum = (patch: Partial<StageDatum>) =>
+            onSetStageDatum?.({
+              ...datum,
+              ...patch,
+            });
+          return (
+            <section
+              data-testid="stage-datum-editor"
+              className="rounded-md border border-slate-800 bg-[#090d14] p-2.5 space-y-2"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-semibold uppercase tracking-wider text-slate-300">
+                  Stage Datum (F-09)
+                </span>
+                <select
+                  aria-label="Datum display unit"
+                  data-testid="datum-unit-select"
+                  disabled={isSimulate}
+                  value={datum.displayUnit}
+                  onChange={(e) =>
+                    updateDatum({ displayUnit: e.target.value as StageDatum['displayUnit'] })
+                  }
+                  className="rounded border border-slate-700 bg-[#0f141e] px-1.5 py-0.5 text-[10px] font-mono text-cyan-200 disabled:opacity-50"
+                >
+                  <option value="m">m</option>
+                  <option value="cm">cm</option>
+                  <option value="mm">mm</option>
+                </select>
+              </div>
+              <label className="block">
+                <span className="text-[10px] text-slate-400">Reference Label</span>
+                <input
+                  type="text"
+                  data-testid="datum-label-input"
+                  disabled={isSimulate}
+                  value={datum.label}
+                  onChange={(e) => updateDatum({ label: e.target.value })}
+                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-xs text-white disabled:opacity-50"
+                />
+              </label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['x', 'y', 'z'] as const).map((axis) => (
+                  <label key={axis} className="block">
+                    <span className="text-[10px] font-bold uppercase text-slate-400">
+                      {axis} (m)
+                    </span>
+                    <input
+                      type="number"
+                      step={gridSnapM > 0 ? gridSnapM : 0.1}
+                      data-testid={`datum-origin-${axis}`}
+                      disabled={isSimulate}
+                      value={datum.originM[axis]}
+                      onChange={(e) =>
+                        updateDatum({
+                          originM: {
+                            ...datum.originM,
+                            [axis]: Number.isFinite(Number(e.target.value))
+                              ? Number(e.target.value)
+                              : 0,
+                          },
+                        })
+                      }
+                      onBlur={(e) => {
+                        const snapped = maybeSnap(Number(e.target.value) || 0);
+                        if (snapped !== datum.originM[axis]) {
+                          updateDatum({
+                            originM: {
+                              ...datum.originM,
+                              [axis]: snapped,
+                            },
+                          });
+                        }
+                      }}
+                      className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-1.5 py-1 font-mono text-xs text-white disabled:opacity-50"
+                    />
+                  </label>
+                ))}
+              </div>
+              <div
+                data-testid="datum-readout"
+                className="rounded border border-slate-800/80 bg-[#0d121b] px-2 py-1 font-mono text-[10px] text-cyan-200"
+              >
+                Venue Center → {formatDatumCoord(venueCenter, datum)}
+              </div>
+            </section>
+          );
+        })()}
+
+        {/* A04 Interactive LED Wall Editor */}
+        <section
+          data-testid="led-wall-editor"
+          className="rounded-md border border-slate-800 bg-[#090d14] p-2.5 space-y-2"
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-semibold uppercase tracking-wider text-slate-300">
+              LED Walls ({(project.ledWalls ?? []).length})
+            </span>
+            <button
+              type="button"
+              data-testid="add-led-wall-btn"
+              disabled={isSimulate || !onUpsertLedWalls}
+              onClick={() => {
+                const idx = (project.ledWalls ?? []).length + 1;
+                const defaultSpec = Object.keys(LED_WALL_CATALOG)[0] ?? 'indoor-p26-500x500';
+                onUpsertLedWalls?.([
+                  {
+                    id: `led-${Date.now().toString(36)}-${idx}`,
+                    name: `LED Wall ${idx}`,
+                    specId: defaultSpec,
+                    cols: 4,
+                    rows: 3,
+                    origin: { x: 0, y: 0, z: 0 },
+                    rotationDeg: 0,
+                    processorCount: 1,
+                    power: true,
+                    mapping: {
+                      sourceGroupId: project.groups[0]?.id ?? 'grp-main',
+                      u0: 0,
+                      v0: 0,
+                      u1: 1,
+                      v1: 1,
+                    },
+                  },
+                ]);
+              }}
+              className="rounded border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-medium text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-40"
+            >
+              + Add LED Wall
+            </button>
+          </div>
+          {(project.ledWalls ?? []).length === 0 ? (
+            <p className="text-[11px] text-slate-500">
+              No LED walls configured yet.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {(project.ledWalls ?? []).map((wall) => {
+                const evalWall = evaluateLedWallGroup(wall);
+                return (
+                  <div
+                    key={wall.id}
+                    data-testid={`led-wall-item-${wall.id}`}
+                    className="rounded border border-slate-800 bg-[#0d121b] p-2 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <input
+                        type="text"
+                        aria-label={`LED wall ${wall.name} name`}
+                        data-testid={`led-wall-name-${wall.id}`}
+                        disabled={isSimulate}
+                        value={wall.name}
+                        onChange={(e) => onUpsertLedWalls?.([{ ...wall, name: e.target.value }])}
+                        className="min-w-0 flex-1 rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 text-xs text-white disabled:opacity-50"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Delete ${wall.name}`}
+                        data-testid={`delete-led-wall-${wall.id}`}
+                        disabled={isSimulate}
+                        onClick={() => onDeleteLedWall?.(wall.id)}
+                        className="rounded p-1 text-slate-400 hover:bg-rose-950/60 hover:text-rose-300 disabled:opacity-40"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                    <select
+                      aria-label={`LED wall ${wall.name} cabinet spec`}
+                      disabled={isSimulate}
+                      value={wall.specId}
+                      onChange={(e) => onUpsertLedWalls?.([{ ...wall, specId: e.target.value }])}
+                      className="w-full rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 text-[11px] text-slate-200 disabled:opacity-50"
+                    >
+                      {Object.values(LED_WALL_CATALOG).map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.brand} {s.model}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="grid grid-cols-3 gap-1">
+                      <label className="block">
+                        <span className="text-[9px] text-slate-400">Cols</span>
+                        <input
+                          type="number"
+                          min={1}
+                          data-testid={`led-wall-cols-${wall.id}`}
+                          disabled={isSimulate}
+                          value={wall.cols}
+                          onChange={(e) =>
+                            onUpsertLedWalls?.([
+                              { ...wall, cols: Math.max(1, Number(e.target.value) || 1) },
+                            ])
+                          }
+                          className="w-full rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 font-mono text-[11px] text-white disabled:opacity-50"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-[9px] text-slate-400">Rows</span>
+                        <input
+                          type="number"
+                          min={1}
+                          data-testid={`led-wall-rows-${wall.id}`}
+                          disabled={isSimulate}
+                          value={wall.rows}
+                          onChange={(e) =>
+                            onUpsertLedWalls?.([
+                              { ...wall, rows: Math.max(1, Number(e.target.value) || 1) },
+                            ])
+                          }
+                          className="w-full rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 font-mono text-[11px] text-white disabled:opacity-50"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-[9px] text-slate-400">Proc</span>
+                        <input
+                          type="number"
+                          min={1}
+                          disabled={isSimulate}
+                          value={wall.processorCount}
+                          onChange={(e) =>
+                            onUpsertLedWalls?.([
+                              { ...wall, processorCount: Math.max(1, Number(e.target.value) || 1) },
+                            ])
+                          }
+                          className="w-full rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 font-mono text-[11px] text-white disabled:opacity-50"
+                        />
+                      </label>
+                    </div>
+                    <div className="text-[10px] font-mono text-slate-300">
+                      {evalWall.cabinetCount} cab ·{' '}
+                      {evalWall.totalRes ? `${evalWall.totalRes.w}×${evalWall.totalRes.h}` : 'Unknown'} ·{' '}
+                      {evalWall.powerWattsMax.value ?? 'Unknown'} W max
+                    </div>
+                    {!evalWall.valid && (
+                      <div className="text-[10px] text-amber-300">
+                        {evalWall.issues.join('; ')}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
         {/* Ambient Light & Contrast Settings */}
         <div className="rounded-md border border-slate-800 bg-[#090d14] p-2.5 space-y-2">
@@ -267,10 +560,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   if (pj) {
     const tel = measureHead(pj, project.venue, project.ambientLux);
     const spec = PROJECTOR_CATALOG[pj.specId];
+    const activeGroup = pj.groupId ? project.groups.find((g) => g.id === pj.groupId) : undefined;
+    const isIndependent = !activeGroup;
 
     return (
       <aside
         aria-label="Projector inspector"
+        style={asideStyle}
         className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs space-y-3"
       >
         {project.workspaceMode === 'simulate' && (
@@ -285,18 +581,40 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         <div className="flex items-center justify-between border-b border-slate-800 pb-2">
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold text-white">{pj.name}</div>
-            <div className="text-[11px] text-slate-400">
-              {pj.mountMode === 'nadir' ? 'Nadir Floor Rig (Tilt-Locked 0°)' : 'Cross-Room Wall Rig'}
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+              <span>{pj.mountMode === 'nadir' ? 'Nadir Floor Rig' : 'Cross-Room Wall Rig'}</span>
+              <span
+                data-testid="inspector-projector-mode-badge"
+                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                  isIndependent
+                    ? 'bg-cyan-500/20 text-cyan-200'
+                    : 'bg-purple-500/20 text-purple-200'
+                }`}
+              >
+                {isIndependent ? 'Independent' : `Group: ${activeGroup.name}`}
+              </span>
+              {!isIndependent && onUngroupProjectors && (
+                <button
+                  type="button"
+                  disabled={isSimulate}
+                  data-testid="inspector-ungroup-btn"
+                  onClick={() => onUngroupProjectors([pj.id])}
+                  className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200 disabled:opacity-40"
+                >
+                  Ungroup
+                </button>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-1">
             <button
               type="button"
+              disabled={isSimulate}
               onClick={() => onUpdateProjector({ ...pj, power: !pj.power })}
               aria-label="Toggle projector power"
               aria-pressed={pj.power}
               title="Power On/Off"
-              className={`rounded p-1.5 ${
+              className={`rounded p-1.5 disabled:opacity-40 ${
                 pj.power ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-500'
               }`}
             >
@@ -304,11 +622,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </button>
             <button
               type="button"
+              disabled={isSimulate}
               onClick={() => onUpdateProjector({ ...pj, locked: !pj.locked })}
               aria-label="Lock projector position"
               aria-pressed={pj.locked}
               title="Lock/Unlock position"
-              className={`rounded p-1.5 ${
+              className={`rounded p-1.5 disabled:opacity-40 ${
                 pj.locked ? 'bg-amber-500/20 text-amber-300' : 'text-slate-400 hover:bg-slate-800'
               }`}
             >
@@ -316,19 +635,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </button>
             <button
               type="button"
+              disabled={isSimulate}
               onClick={() => onDuplicateProjector(pj)}
               aria-label="Duplicate projector"
               title="Duplicate Projector Head"
-              className="rounded p-1.5 text-slate-300 hover:bg-slate-800"
+              className="rounded p-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-40"
             >
               <Copy className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
+              disabled={isSimulate}
               onClick={() => onDeleteProjector(pj.id)}
               aria-label="Delete projector"
               title="Delete Projector Head"
-              className="rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+              className="rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400 disabled:opacity-40"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -347,8 +668,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </button>
           <button
             type="button"
+            disabled={isSimulate}
             onClick={() => onSnapProjectorToTruss(pj.id)}
-            className="flex items-center justify-center gap-1.5 rounded-md border border-slate-700 bg-slate-800/80 py-1.5 font-medium text-slate-200 hover:border-cyan-500/40"
+            className="flex items-center justify-center gap-1.5 rounded-md border border-slate-700 bg-slate-800/80 py-1.5 font-medium text-slate-200 hover:border-cyan-500/40 disabled:opacity-40"
           >
             <Anchor className="h-3.5 w-3.5 text-cyan-400" />
             Snap to Truss
@@ -375,6 +697,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <label key={axis} className="flex items-center gap-1.5 text-[10px] text-slate-300">
                 <input
                   type="checkbox"
+                  disabled={isSimulate}
                   checked={Boolean(pj.lockedAxes?.[axis])}
                   onChange={(e) =>
                     onUpdateProjector({
@@ -451,6 +774,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <label className="block">
             <span className="text-[11px] text-slate-400">Hardware Spec (Real Brand)</span>
             <select
+              disabled={isSimulate}
               value={pj.specId}
               onChange={(e) => {
                 const nextSpec = PROJECTOR_CATALOG[e.target.value];
@@ -480,12 +804,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
           <div className="grid grid-cols-2 gap-2">
             <label className="block">
-              <span className="text-[11px] text-slate-400">Screen Group</span>
+              <span className="text-[11px] text-slate-400">Grouping (Optional)</span>
               <select
-                value={pj.groupId}
-                onChange={(e) => onUpdateProjector({ ...pj, groupId: e.target.value })}
-                className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100"
+                disabled={isSimulate}
+                value={activeGroup ? activeGroup.id : ''}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (!val && onUngroupProjectors) {
+                    onUngroupProjectors([pj.id]);
+                  } else {
+                    onUpdateProjector({ ...pj, groupId: val });
+                  }
+                }}
+                className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100 disabled:opacity-50"
               >
+                <option value="">Independent (No Group)</option>
                 {project.groups.map((g) => (
                   <option key={g.id} value={g.id}>
                     {g.name}
@@ -497,6 +830,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <label className="block">
               <span className="text-[11px] text-slate-400">Mount Mode</span>
               <select
+                disabled={isSimulate}
                 value={pj.mountMode}
                 onChange={(e) =>
                   onUpdateProjector({
@@ -514,6 +848,128 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
         </div>
 
+        {/* Independent Projector Media & Fit Controls */}
+        {isIndependent && onSetProjectorMedia && (
+          <div
+            data-testid="inspector-independent-media"
+            className="space-y-2 rounded-md border border-cyan-500/30 bg-[#090d14] p-2.5"
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-semibold uppercase tracking-wider text-cyan-300">
+                Individual Media & Fit
+              </span>
+              {onOpenMediaManager && (
+                <button
+                  type="button"
+                  onClick={onOpenMediaManager}
+                  className="text-[10px] text-cyan-300 hover:underline"
+                >
+                  Open Library
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {([
+                ['calibration-1to1', 'Grid 1:1'],
+                ['test-pattern', 'Pattern'],
+                ['custom-media', 'Media'],
+              ] as const).map(([modeId, label]) => (
+                <button
+                  key={modeId}
+                  type="button"
+                  disabled={isSimulate}
+                  data-testid={`inspector-media-mode-${modeId}`}
+                  onClick={() =>
+                    onSetProjectorMedia(
+                      pj.id,
+                      modeId,
+                      modeId === 'custom-media' ? pj.customMediaUrl : undefined,
+                      modeId === 'custom-media' ? pj.mediaName : undefined,
+                      pj.fitMode ?? 'stretch',
+                      modeId === 'custom-media' ? pj.mediaKind : undefined,
+                    )
+                  }
+                  className={`rounded py-1 text-[10px] font-semibold disabled:opacity-40 ${
+                    (pj.mediaMode ?? 'calibration-1to1') === modeId
+                      ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/50'
+                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[10px] font-medium text-cyan-200 hover:bg-slate-700">
+                Upload Image / Video
+                <input
+                  type="file"
+                  accept="image/*,video/*"
+                  disabled={isSimulate}
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    setMediaUploadError(null);
+                    try {
+                      const meta = await saveMediaAsset(file);
+                      if (meta.kind === 'model') {
+                        setMediaUploadError(
+                          `"${file.name}" is a 3D model — only images or videos can be assigned to a projector.`,
+                        );
+                        return;
+                      }
+                      onSetProjectorMedia(
+                        pj.id,
+                        'custom-media',
+                        toMediaLibraryRef(meta.id),
+                        meta.name,
+                        pj.fitMode ?? 'stretch',
+                        meta.kind,
+                      );
+                    } catch (err) {
+                      setMediaUploadError(
+                        `Upload failed for "${file.name}": ${err instanceof Error ? err.message : String(err)}`,
+                      );
+                    }
+                  }}
+                />
+              </label>
+              <select
+                aria-label="Media aspect fit mode"
+                disabled={isSimulate}
+                value={pj.fitMode ?? 'stretch'}
+                onChange={(e) =>
+                  onSetProjectorMedia(
+                    pj.id,
+                    pj.mediaMode ?? 'calibration-1to1',
+                    pj.customMediaUrl,
+                    pj.mediaName,
+                    e.target.value as 'fill' | 'fit' | 'stretch',
+                    pj.mediaKind,
+                  )
+                }
+                className="rounded border border-slate-700 bg-[#0d121b] px-1.5 py-1 text-[10px] text-slate-200"
+              >
+                <option value="stretch">Stretch</option>
+                <option value="fit">Fit (Letterbox)</option>
+                <option value="fill">Fill (Crop)</option>
+              </select>
+            </div>
+            {pj.mediaName && pj.mediaMode === 'custom-media' && (
+              <div className="truncate text-[10px] text-slate-400">
+                Active: <span className="text-slate-200">{pj.mediaName}</span>
+              </div>
+            )}
+            {mediaUploadError && (
+              <p role="alert" className="text-[10px] text-rose-400">
+                {mediaUploadError}
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Screen Group Surface Editing (free surface definition) */}
         {(() => {
           const grp = project.groups.find((g) => g.id === pj.groupId);
@@ -527,6 +983,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <label className="block">
                   <span className="text-[10px] text-slate-400">Orientation</span>
                   <select
+                    disabled={isSimulate}
                     value={grp.orientation}
                     onChange={(e) =>
                       onUpdateGroup({
@@ -534,7 +991,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         orientation: e.target.value as ScreenGroup['orientation'],
                       })
                     }
-                    className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100"
+                    className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100 disabled:opacity-50"
                   >
                     <option value="floor">Floor</option>
                     <option value="wall-left">Wall Left</option>
@@ -545,6 +1002,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <label className="block">
                   <span className="text-[10px] text-slate-400">Shape</span>
                   <select
+                    disabled={isSimulate}
                     value={grp.canvasShape ?? 'planar'}
                     onChange={(e) =>
                       onUpdateGroup({
@@ -552,7 +1010,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         canvasShape: e.target.value as ScreenGroup['canvasShape'],
                       })
                     }
-                    className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100"
+                    className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100 disabled:opacity-50"
                   >
                     <option value="planar">Planar</option>
                     <option value="cylinder">Cylinder</option>
@@ -563,9 +1021,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <span className="text-[10px] text-slate-400">Group Name</span>
                 <input
                   type="text"
+                  disabled={isSimulate}
                   value={grp.name}
                   onChange={(e) => onUpdateGroup({ ...grp, name: e.target.value })}
-                  className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100"
+                  className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100 disabled:opacity-50"
                 />
               </label>
             </div>
@@ -580,8 +1039,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </span>
             <button
               type="button"
+              disabled={isSimulate}
               onClick={() => onUpdateProjector({ ...pj, vShiftPct: 0, hShiftPct: 0 })}
-              className="text-[10px] text-cyan-300 hover:underline"
+              className="text-[10px] text-cyan-300 hover:underline disabled:opacity-40"
             >
               Reset Shift
             </button>
@@ -593,9 +1053,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <input
                 type="number"
                 step="0.01"
+                disabled={isSimulate}
                 value={pj.throwRatio}
                 onChange={(e) => onUpdateProjector({ ...pj, throwRatio: Number(e.target.value) })}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white"
+                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white disabled:opacity-50"
               />
             </label>
             <label className="block">
@@ -605,9 +1066,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <input
                 type="number"
                 step="1"
+                disabled={isSimulate}
                 value={pj.vShiftPct}
                 onChange={(e) => onUpdateProjector({ ...pj, vShiftPct: Number(e.target.value) })}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white"
+                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white disabled:opacity-50"
               />
             </label>
             <label className="block">
@@ -617,9 +1079,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <input
                 type="number"
                 step="1"
+                disabled={isSimulate}
                 value={pj.hShiftPct}
                 onChange={(e) => onUpdateProjector({ ...pj, hShiftPct: Number(e.target.value) })}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white"
+                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white disabled:opacity-50"
               />
             </label>
           </div>
@@ -632,11 +1095,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 min={10}
                 max={100}
                 step={5}
+                disabled={isSimulate}
                 value={pj.brightnessFactorPct ?? 100}
                 onChange={(e) =>
                   onUpdateProjector({ ...pj, brightnessFactorPct: Number(e.target.value) })
                 }
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white"
+                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white disabled:opacity-50"
               />
             </label>
             <label className="block">
@@ -645,14 +1109,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 type="number"
                 min={1}
                 max={4}
+                disabled={isSimulate}
                 value={pj.stackCount ?? 1}
                 onChange={(e) => onUpdateProjector({ ...pj, stackCount: Number(e.target.value) })}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white"
+                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white disabled:opacity-50"
               />
             </label>
             <label className="block">
               <span className="text-[10px] text-slate-400">Overlay</span>
               <select
+                disabled={isSimulate}
                 value={pj.patternOverlay ?? 'none'}
                 onChange={(e) =>
                   onUpdateProjector({
@@ -660,7 +1126,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     patternOverlay: e.target.value as ProjectorPatternOverlay,
                   })
                 }
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-1.5 py-1 text-white"
+                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-1.5 py-1 text-white disabled:opacity-50"
               >
                 <option value="none">None</option>
                 <option value="border">Border</option>
@@ -681,6 +1147,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <label className="flex items-center gap-1 text-[10px] text-slate-400">
               <input
                 type="checkbox"
+                disabled={isSimulate}
                 checked={Boolean(pj.isPortrait)}
                 onChange={(e) => onUpdateProjector({ ...pj, isPortrait: e.target.checked })}
                 className="accent-cyan-400"
@@ -703,6 +1170,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       position: { ...pj.position, [axis]: parse(e.target.value) },
                     })
                   }
+                  onBlur={(e) => {
+                    if (gridSnapM <= 0) return;
+                    const snapped = maybeSnap(parse(e.target.value));
+                    if (Math.abs(snapped - pj.position[axis]) > 1e-4) {
+                      onUpdateProjector({
+                        ...pj,
+                        position: { ...pj.position, [axis]: snapped },
+                      });
+                    }
+                  }}
                   className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
                 />
               </label>
@@ -754,8 +1231,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   return (
     <aside
       aria-label="Stage fixture inspector"
+      style={asideStyle}
       className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs space-y-3"
     >
+      {isSimulate && (
+        <p
+          data-testid="inspector-simulate-notice"
+          className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-[11px] leading-snug text-amber-200"
+        >
+          <span className="font-semibold">Simulate mode</span> — design edits are locked. Switch
+          back to Design to edit (Shift+1 or the TopBar toggle).
+        </p>
+      )}
       <div className="flex items-center justify-between border-b border-slate-800 pb-2">
         <div>
           <div className="text-sm font-semibold text-white">{fx!.name}</div>
@@ -764,9 +1251,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         <div className="flex items-center gap-1">
           <button
             type="button"
+            disabled={isSimulate}
             onClick={() => onUpdateFixture({ ...fx!, power: !fx!.power })}
             aria-label="Toggle fixture power"
-            className={`rounded p-1.5 ${
+            className={`rounded p-1.5 disabled:opacity-40 ${
               fx!.power ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-500'
             }`}
           >
@@ -774,9 +1262,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </button>
           <button
             type="button"
+            disabled={isSimulate}
             onClick={() => onDeleteFixture(fx!.id)}
             aria-label="Delete fixture"
-            className="rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+            className="rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400 disabled:opacity-40"
           >
             <Trash2 className="h-4 w-4" />
           </button>
@@ -793,6 +1282,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <span className="text-[10px] font-bold uppercase text-slate-400">{axis}</span>
               <input
                 type="number"
+                disabled={isSimulate}
                 value={fmt(fx!.position[axis])}
                 onChange={(e) =>
                   onUpdateFixture({
@@ -800,7 +1290,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     position: { ...fx!.position, [axis]: parse(e.target.value) },
                   })
                 }
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white"
+                onBlur={(e) => {
+                  if (gridSnapM <= 0) return;
+                  const snapped = maybeSnap(parse(e.target.value));
+                  if (Math.abs(snapped - fx!.position[axis]) > 1e-4) {
+                    onUpdateFixture({
+                      ...fx!,
+                      position: { ...fx!.position, [axis]: snapped },
+                    });
+                  }
+                }}
+                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
               />
             </label>
           ))}
@@ -815,6 +1315,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <span className="text-[10px] font-bold uppercase text-slate-400">T-{axis}</span>
               <input
                 type="number"
+                disabled={isSimulate}
                 value={fmt(fx!.target[axis])}
                 onChange={(e) =>
                   onUpdateFixture({
@@ -822,7 +1323,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     target: { ...fx!.target, [axis]: parse(e.target.value) },
                   })
                 }
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white"
+                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
               />
             </label>
           ))}
@@ -833,9 +1334,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <span className="text-[10px] text-slate-400">Color</span>
             <input
               type="color"
+              disabled={isSimulate}
               value={fx!.colorHex}
               onChange={(e) => onUpdateFixture({ ...fx!, colorHex: e.target.value })}
-              className="mt-0.5 h-8 w-full cursor-pointer rounded border border-slate-700 bg-[#0f141e]"
+              className="mt-0.5 h-8 w-full cursor-pointer rounded border border-slate-700 bg-[#0f141e] disabled:opacity-50"
             />
           </label>
           <label className="block">
@@ -844,18 +1346,201 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               type="range"
               min={0}
               max={100}
+              disabled={isSimulate}
               value={fx!.intensity}
               onChange={(e) => onUpdateFixture({ ...fx!, intensity: Number(e.target.value) })}
-              className="mt-2 w-full accent-cyan-400"
+              className="mt-2 w-full accent-cyan-400 disabled:opacity-50"
             />
           </label>
         </div>
+
+        {/* A04 Equipment Spec, DMX Patch & Lighting Telemetry */}
+        {(() => {
+          const isFog = fx!.kind === 'fog-machine';
+          const catalogEntries = isFog
+            ? Object.values(ATMOSPHERE_CATALOG)
+            : Object.values(LIGHTING_CATALOG);
+          const selectedLightSpec = !isFog && fx!.specId ? LIGHTING_CATALOG[fx!.specId] : undefined;
+          const dmxReport = validateDmxPatch(project.fixtures);
+          const fxDmxIssues = [
+            ...dmxReport.errors.filter((i) => i.fixtureId === fx!.id),
+            ...dmxReport.warnings.filter((i) => i.fixtureId === fx!.id),
+          ];
+          const simResult = simulateStageLightingScenario([fx!], project.venue).results[0];
+
+          return (
+            <div className="space-y-2 border-t border-slate-800 pt-2">
+              <label className="block">
+                <span className="text-[10px] text-slate-400">Catalog Spec (Datasheet)</span>
+                <select
+                  data-testid="fixture-spec-select"
+                  disabled={isSimulate}
+                  value={fx!.specId ?? ''}
+                  onChange={(e) => {
+                    const nextSpecId = e.target.value || undefined;
+                    const nextLight = nextSpecId && !isFog ? LIGHTING_CATALOG[nextSpecId] : undefined;
+                    onUpdateFixture({
+                      ...fx!,
+                      specId: nextSpecId,
+                      dmxUniverse: fx!.dmxUniverse ?? (nextLight ? 1 : undefined),
+                      dmxAddress: fx!.dmxAddress ?? (nextLight ? 1 : undefined),
+                      dmxModeName: nextLight?.dmxModes?.[0]?.name ?? fx!.dmxModeName,
+                      beamAngleDeg: nextLight?.beamAngleDeg.value ?? fx!.beamAngleDeg,
+                      fieldAngleDeg: nextLight?.fieldAngleDeg.value ?? fx!.fieldAngleDeg,
+                      powerWatts: nextLight?.powerWattsMax.value ?? fx!.powerWatts,
+                    });
+                  }}
+                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-xs text-white disabled:opacity-50"
+                >
+                  <option value="">Custom / Unlinked Spec</option>
+                  {catalogEntries.map((spec) => (
+                    <option key={spec.id} value={spec.id}>
+                      {spec.brand} — {spec.model}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {fx!.kind !== 'audio-speaker' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <span className="text-[10px] text-slate-400">DMX Universe</span>
+                    <input
+                      type="number"
+                      min={1}
+                      placeholder="1"
+                      data-testid="fixture-dmx-universe"
+                      disabled={isSimulate}
+                      value={fx!.dmxUniverse ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        onUpdateFixture({
+                          ...fx!,
+                          dmxUniverse: raw === '' ? undefined : Math.max(1, Math.round(Number(raw) || 1)),
+                        });
+                      }}
+                      className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] text-slate-400">DMX Address</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={512}
+                      placeholder="1"
+                      data-testid="fixture-dmx-address"
+                      disabled={isSimulate}
+                      value={fx!.dmxAddress ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        onUpdateFixture({
+                          ...fx!,
+                          dmxAddress:
+                            raw === ''
+                              ? undefined
+                              : Math.max(1, Math.min(512, Math.round(Number(raw) || 1))),
+                        });
+                      }}
+                      className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                    />
+                  </label>
+                </div>
+              )}
+
+              {selectedLightSpec?.dmxModes && selectedLightSpec.dmxModes.length > 0 && (
+                <label className="block">
+                  <span className="text-[10px] text-slate-400">DMX Mode Footprint</span>
+                  <select
+                    data-testid="fixture-dmx-mode"
+                    disabled={isSimulate}
+                    value={fx!.dmxModeName ?? selectedLightSpec.dmxModes[0]?.name ?? ''}
+                    onChange={(e) =>
+                      onUpdateFixture({ ...fx!, dmxModeName: e.target.value })
+                    }
+                    className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-xs text-white disabled:opacity-50"
+                  >
+                    {selectedLightSpec.dmxModes.map((m) => (
+                      <option key={m.name} value={m.name}>
+                        {m.name} ({m.channelCount} ch)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              {!isFog && fx!.kind !== 'audio-speaker' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <span className="text-[10px] text-slate-400">Beam (°)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={165}
+                      disabled={isSimulate}
+                      value={fx!.beamAngleDeg ?? 25}
+                      onChange={(e) =>
+                        onUpdateFixture({ ...fx!, beamAngleDeg: Number(e.target.value) })
+                      }
+                      className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] text-slate-400">Field (°)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={170}
+                      disabled={isSimulate}
+                      value={fx!.fieldAngleDeg ?? Math.round((fx!.beamAngleDeg ?? 25) * 1.45)}
+                      onChange={(e) =>
+                        onUpdateFixture({ ...fx!, fieldAngleDeg: Number(e.target.value) })
+                      }
+                      className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                    />
+                  </label>
+                </div>
+              )}
+
+              <div
+                data-testid="fixture-dmx-status"
+                className={`rounded border px-2 py-1 text-[10px] ${
+                  fxDmxIssues.some((i) => i.severity === 'error')
+                    ? 'border-rose-500/50 bg-rose-950/40 text-rose-200'
+                    : fxDmxIssues.length > 0
+                      ? 'border-amber-500/50 bg-amber-950/30 text-amber-200'
+                      : 'border-emerald-500/40 bg-emerald-950/20 text-emerald-200'
+                }`}
+              >
+                {fxDmxIssues.length === 0
+                  ? `DMX U${fx!.dmxUniverse ?? '?'}.${fx!.dmxAddress ?? '?'} OK`
+                  : fxDmxIssues.map((i) => i.message).join(' · ')}
+              </div>
+
+              {simResult && (
+                <div
+                  data-testid="fixture-sim-readout"
+                  className="rounded border border-slate-800 bg-[#090d14] px-2 py-1 font-mono text-[10px] text-slate-300"
+                >
+                  Throw {simResult.distanceM} m · Beam Ø{' '}
+                  {simResult.beamDiameterM !== null ? `${simResult.beamDiameterM} m` : 'Unknown'} ·
+                  Center{' '}
+                  {simResult.centerIlluminanceLux !== null
+                    ? `${simResult.centerIlluminanceLux} lx`
+                    : 'Unknown'}{' '}
+                  ({simResult.modelKind})
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {fx!.kind !== 'fog-machine' && (
           <label className="flex cursor-pointer items-center justify-between pt-1 text-slate-200">
             <span>Cast GPU Spotlight Shadow</span>
             <input
               type="checkbox"
+              disabled={isSimulate}
               checked={fx!.castsShadow}
               onChange={(e) => onUpdateFixture({ ...fx!, castsShadow: e.target.checked })}
               className="accent-cyan-400"

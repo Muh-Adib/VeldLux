@@ -126,6 +126,22 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
     }
   }, [open, refresh]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (renaming) {
+          setRenaming(null);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, renaming, onClose]);
+
   if (!open) return null;
 
   const runWithUnsavedGuard = (label: string, action: () => void) => {
@@ -637,6 +653,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                         value={renameValue}
                         onChange={(e) => setRenameValue(e.target.value)}
                         autoFocus
+                        maxLength={500}
                         aria-label="New project name"
                         className="min-w-0 flex-1 rounded border border-slate-600 bg-[#090d14] px-2 py-1 text-xs text-white"
                       />

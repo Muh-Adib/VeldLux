@@ -1,18 +1,203 @@
 import * as THREE from 'three';
 import { evaluatePolygonMasks, solveInverseHomography } from './blending';
 import { computeProjectorMatrices } from './optics';
-import type { HeatmapMode, HeatmapScale, VeldLuxProject } from './types';
+import type {
+  HeatmapMode,
+  HeatmapScale,
+  ScreenGroup,
+  VeldLuxProject,
+  ViewportVisualMode,
+} from './types';
 
 export const MAX_GPU_PROJECTORS = 64;
-export const MAX_GPU_SCREEN_GROUPS = 8;
+export const MAX_GPU_SCREEN_GROUPS = 12;
+export const MAX_GPU_TEXTURE_SLOTS = 12;
+export const UNMAPPED_MEDIA_SLOT = -1;
 const TABLE_WIDTH = 12; // 12 RGBA32F texels per projector row
 const MASK_ATLAS_GRID = 8; // 8x8 tiles = 64 projectors
-const MASK_TILE_PX = 48; // 384x384 RGBA8 mask LUT texture (fast CPU bake, crisp feathered SDF!)
+const MASK_TILE_PX = 48; // 384x384 RGBA8 mask LUT texture
+
+export interface MediaSlotSource {
+  slot: number;
+  kind: 'group' | 'independent';
+  ownerId: string;
+  label: string;
+  color: string;
+  mediaMode: 'calibration-1to1' | 'custom-media' | 'test-pattern';
+  mediaUrl?: string;
+  mediaName?: string;
+  mediaKind?: 'image' | 'video';
+  fitMode?: 'fill' | 'fit' | 'stretch';
+}
+
+const SLOT_COLORS = [
+  '#00ebff',
+  '#8cff3c',
+  '#ffbe28',
+  '#e879f9',
+  '#fb7185',
+  '#38bdf8',
+  '#34d399',
+  '#f97316',
+];
+
+export interface ProjectorMediaSlotResolution {
+  slots: MediaSlotSource[];
+  headSlotMap: Map<string, number>;
+  unmappedProjectorIds: string[];
+  unmappedGroupIds: string[];
+  capacityExceeded: boolean;
+  maxSlots: number;
+  uniqueSourcesRequired: number;
+}
 
 /**
- * Packs up to 64 active ProjectorHeads into a single Float32 DataTexture (`12 x 64`)
- * + a feathered PolygonMask atlas (`384 x 384`) so 60+ projectors evaluate inside
- * ONE GLSL fragment pass on real Venue triangles with ZERO shader recompilation!
+ * Resolves unified GPU texture slots (max 12 hardware slots alongside static uniforms)
+ * across active ScreenGroups and active independent ProjectorHeads:
+ * - Empty or muted/non-solo groups NEVER consume GPU slots ahead of active heads.
+ * - Identical `custom-media` URLs (+ mediaKind) share one slot cleanly.
+ * - Any active source beyond the 12-slot GPU budget is explicitly marked
+ *   `UNMAPPED_MEDIA_SLOT` (`-1`) instead of silently aliasing to `idx % 12` or slot `0`.
+ */
+export function resolveProjectorMediaSlots(project: VeldLuxProject): ProjectorMediaSlotResolution {
+  const slots: MediaSlotSource[] = [];
+  const headSlotMap = new Map<string, number>();
+  const groupSlotMap = new Map<string, number>();
+  const urlSlotMap = new Map<string, number>();
+  const unmappedProjectorIds: string[] = [];
+  const unmappedGroupIdSet = new Set<string>();
+  const overflowSourceKeys = new Set<string>();
+  const groupMap = new Map<string, ScreenGroup>(project.groups.map((g) => [g.id, g]));
+  const anySolo = project.groups.some((g) => g.solo);
+
+  const isHeadActive = (head: VeldLuxProject['projectors'][number]): boolean => {
+    if (!head.power) return false;
+    const grp = head.groupId ? groupMap.get(head.groupId) : undefined;
+    if (grp?.muted) return false;
+    if (anySolo && (!grp || !grp.solo)) return false;
+    return true;
+  };
+
+  const makeUrlKey = (
+    mediaMode: MediaSlotSource['mediaMode'],
+    mediaUrl: string | undefined,
+    mediaKind: MediaSlotSource['mediaKind'],
+  ): string | undefined => {
+    if (mediaMode !== 'custom-media' || !mediaUrl) return undefined;
+    return `${mediaKind ?? 'auto'}::${mediaUrl}`;
+  };
+
+  // Pass 1: Allocate slots strictly in active-head order so empty or muted groups
+  // never evict active heads, and overflow heads map deterministically to -1.
+  project.projectors.forEach((head, idx) => {
+    if (!isHeadActive(head)) return;
+
+    const grp = head.groupId ? groupMap.get(head.groupId) : undefined;
+    if (grp) {
+      const existingGroupSlot = groupSlotMap.get(grp.id);
+      if (existingGroupSlot !== undefined) {
+        headSlotMap.set(head.id, existingGroupSlot);
+        return;
+      }
+
+      const grpUrlKey = makeUrlKey(grp.mediaMode, grp.mediaUrl, grp.mediaKind);
+      if (grpUrlKey && urlSlotMap.has(grpUrlKey)) {
+        const sharedSlot = urlSlotMap.get(grpUrlKey)!;
+        groupSlotMap.set(grp.id, sharedSlot);
+        headSlotMap.set(head.id, sharedSlot);
+        return;
+      }
+
+      if (slots.length < MAX_GPU_TEXTURE_SLOTS) {
+        const slot = slots.length;
+        slots.push({
+          slot,
+          kind: 'group',
+          ownerId: grp.id,
+          label: grp.name,
+          color: grp.color,
+          mediaMode: grp.mediaMode,
+          mediaUrl: grp.mediaUrl,
+          mediaName: grp.mediaName,
+          mediaKind: grp.mediaKind,
+          fitMode: grp.fitMode,
+        });
+        groupSlotMap.set(grp.id, slot);
+        if (grpUrlKey) urlSlotMap.set(grpUrlKey, slot);
+        headSlotMap.set(head.id, slot);
+      } else {
+        headSlotMap.set(head.id, UNMAPPED_MEDIA_SLOT);
+        unmappedGroupIdSet.add(grp.id);
+        unmappedProjectorIds.push(head.id);
+        overflowSourceKeys.add(grpUrlKey ?? `group:${grp.id}`);
+      }
+      return;
+    }
+
+    const mediaMode =
+      head.mediaMode ?? (head.customMediaUrl ? 'custom-media' : 'calibration-1to1');
+    const url = mediaMode === 'custom-media' ? head.customMediaUrl : undefined;
+    const urlKey = makeUrlKey(mediaMode, url, head.mediaKind);
+
+    if (urlKey && urlSlotMap.has(urlKey)) {
+      headSlotMap.set(head.id, urlSlotMap.get(urlKey)!);
+      return;
+    }
+
+    if (slots.length < MAX_GPU_TEXTURE_SLOTS) {
+      const slot = slots.length;
+      slots.push({
+        slot,
+        kind: 'independent',
+        ownerId: head.id,
+        label: head.name,
+        color: SLOT_COLORS[idx % SLOT_COLORS.length]!,
+        mediaMode,
+        mediaUrl: url,
+        mediaName: head.mediaName,
+        mediaKind: head.mediaKind,
+        fitMode: head.fitMode ?? 'stretch',
+      });
+      if (urlKey) urlSlotMap.set(urlKey, slot);
+      headSlotMap.set(head.id, slot);
+    } else {
+      headSlotMap.set(head.id, UNMAPPED_MEDIA_SLOT);
+      unmappedProjectorIds.push(head.id);
+      overflowSourceKeys.add(urlKey ?? `head:${head.id}`);
+    }
+  });
+
+  // Pass 2: Assign inactive/powered-off/muted heads to an already allocated shared slot if any,
+  // otherwise UNMAPPED_MEDIA_SLOT (never stealing GPU slots or raising overflow).
+  for (const head of project.projectors) {
+    if (headSlotMap.has(head.id)) continue;
+    const grp = head.groupId ? groupMap.get(head.groupId) : undefined;
+    if (grp) {
+      const gSlot = groupSlotMap.get(grp.id);
+      headSlotMap.set(head.id, gSlot ?? UNMAPPED_MEDIA_SLOT);
+      continue;
+    }
+    const mediaMode =
+      head.mediaMode ?? (head.customMediaUrl ? 'custom-media' : 'calibration-1to1');
+    const urlKey = makeUrlKey(mediaMode, head.customMediaUrl, head.mediaKind);
+    const sharedSlot = urlKey ? urlSlotMap.get(urlKey) : undefined;
+    headSlotMap.set(head.id, sharedSlot ?? UNMAPPED_MEDIA_SLOT);
+  }
+
+  return {
+    slots,
+    headSlotMap,
+    unmappedProjectorIds,
+    unmappedGroupIds: Array.from(unmappedGroupIdSet),
+    capacityExceeded: unmappedProjectorIds.length > 0,
+    maxSlots: MAX_GPU_TEXTURE_SLOTS,
+    uniqueSourcesRequired: slots.length + overflowSourceKeys.size,
+  };
+}
+
+/**
+ * Packs up to 64 active ProjectorHeads into a Float32 DataTexture (`12 x 64`)
+ * + feathered PolygonMask atlas (`384 x 384`) for single-pass multi-projector evaluation.
  */
 export interface PackedProjectorGpuData {
   activeCount: number;
@@ -42,17 +227,16 @@ export function packProjectorsForGpu(
       : new Uint8Array(atlasSize * atlasSize * 4);
   maskBytes.fill(255);
 
-  const groupIndexMap = new Map<string, number>();
-  project.groups.slice(0, MAX_GPU_SCREEN_GROUPS).forEach((g, idx) => groupIndexMap.set(g.id, idx));
   const groupMap = new Map(project.groups.map((g) => [g.id, g]));
+  const { headSlotMap } = resolveProjectorMediaSlots(project);
   const anySolo = project.groups.some((g) => g.solo);
 
   const activeHeads = project.projectors
     .filter((h) => {
       if (!h.power) return false;
-      const g = groupMap.get(h.groupId);
+      const g = h.groupId ? groupMap.get(h.groupId) : undefined;
       if (g?.muted) return false;
-      if (anySolo && !g?.solo) return false;
+      if (anySolo && (!g || !g.solo)) return false;
       return true;
     })
     .slice(0, MAX_GPU_PROJECTORS);
@@ -61,19 +245,19 @@ export function packProjectorsForGpu(
 
   for (let i = 0; i < activeHeads.length; i++) {
     const head = activeHeads[i];
-    const group = groupMap.get(head.groupId);
+    const group = head.groupId ? groupMap.get(head.groupId) : undefined;
+    const isGrouped = Boolean(group);
     const matrices = computeProjectorMatrices(head, 0.2, 85);
     const invH = solveInverseHomography(head.cornerPin);
     shadowMatrices.push(matrices.viewProjMatrix);
 
     const rowBase = i * TABLE_WIDTH * 4;
-    const vp = matrices.viewProjMatrix.elements; // column-major 16 floats
-    // Texels 0..3: columns 0..3 of viewProjMatrix
+    const vp = matrices.viewProjMatrix.elements;
     for (let k = 0; k < 16; k++) {
       paramData[rowBase + k] = vp[k];
     }
 
-    // Texels 4..6: rows of invHomography (row-major 3x3)
+    // Texels 4..6: inverse homography + enable + throwRatio + aspect
     paramData[rowBase + 16] = invH[0];
     paramData[rowBase + 17] = invH[1];
     paramData[rowBase + 18] = invH[2];
@@ -106,32 +290,31 @@ export function packProjectorsForGpu(
     paramData[rowBase + 34] = matrices.basis.forward.z;
     paramData[rowBase + 35] = isFloor;
 
-    // Texel 9: SharedCanvas UV slice [uMin, uMax, vMin, vMax]
-    const sl = head.slice;
+    // Texel 9: SharedCanvas UV slice for grouped heads, or full [0..1] for independent heads!
+    const sl = isGrouped ? head.slice : undefined;
     paramData[rowBase + 36] = sl?.uMin ?? 0.0;
     paramData[rowBase + 37] = sl?.uMax ?? 1.0;
     paramData[rowBase + 38] = sl?.vMin ?? 0.0;
     paramData[rowBase + 39] = sl?.vMax ?? 1.0;
 
-    // Texel 10: 4-edge Soft Edge fractions (left, right, bottom, top)
-    const blendOn = group?.blendEnabled ?? true;
+    // Texel 10: 4-edge Soft Edge ONLY when explicitly grouped & blendEnabled === true
+    const blendOn = isGrouped && group?.blendEnabled === true;
     paramData[rowBase + 40] = blendOn ? (sl?.edgeBlendLeft ?? 0) : 0;
     paramData[rowBase + 41] = blendOn ? (sl?.edgeBlendRight ?? 0) : 0;
     paramData[rowBase + 42] = blendOn ? (sl?.edgeBlendBottom ?? 0) : 0;
     paramData[rowBase + 43] = blendOn ? (sl?.edgeBlendTop ?? 0) : 0;
 
-    // Texel 11: groupSlot (0..3), curveId (0=linear,1=gamma22,2=s-curve), patternOverlay, resX
+    // Texel 11: texture slot (0..11), curveId, patternOverlay, resX
     const curve = group?.blendCurve ?? 's-curve';
     const curveId = curve === 'linear' ? 0 : curve === 'gamma22' ? 1 : 2;
     const pat = head.patternOverlay ?? 'none';
     const patId =
       pat === 'border' ? 1 : pat === 'grid' ? 2 : pat === 'checkerboard' ? 3 : pat === 'crosshair' ? 4 : 0;
-    paramData[rowBase + 44] = groupIndexMap.get(head.groupId) ?? 0;
+    paramData[rowBase + 44] = headSlotMap.get(head.id) ?? UNMAPPED_MEDIA_SLOT;
     paramData[rowBase + 45] = curveId;
     paramData[rowBase + 46] = patId;
     paramData[rowBase + 47] = head.resX;
 
-    // Bake PolygonMasks into tile `i` of maskAtlasTexture if head has masks
     if (head.masks && head.masks.length > 0) {
       const tileCol = i % MASK_ATLAS_GRID;
       const tileRow = Math.floor(i / MASK_ATLAS_GRID);
@@ -180,11 +363,13 @@ export function packProjectorsForGpu(
 const VERTEX_SHADER = /* glsl */ `
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
+varying vec2 vUv;
 
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorldPos = wp.xyz;
   vWorldNormal = normalize(mat3(modelMatrix) * normal);
+  vUv = uv;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
@@ -194,6 +379,7 @@ precision highp float;
 
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
+varying vec2 vUv;
 
 uniform int uActiveCount;
 uniform sampler2D uProjTable;
@@ -209,6 +395,10 @@ uniform sampler2D uGroupTex4;
 uniform sampler2D uGroupTex5;
 uniform sampler2D uGroupTex6;
 uniform sampler2D uGroupTex7;
+uniform sampler2D uGroupTex8;
+uniform sampler2D uGroupTex9;
+uniform sampler2D uGroupTex10;
+uniform sampler2D uGroupTex11;
 
 uniform vec3 uBaseWallColor;
 uniform float uClayBrightness;
@@ -224,6 +414,14 @@ uniform int uFaceNormalOverlay;
 uniform int uClipCeilingLid;
 uniform float uCeilingClipY;
 
+// Wave 1: 3-mode visual lighting cleanly separated from physical simulation uniforms
+uniform int uVisualMode;       // 0=studio, 1=original, 2=simulation
+uniform float uViewportBrightness;
+uniform float uIsFloor;
+uniform vec3 uSourceAlbedoColor;
+uniform float uHasSourceTex;
+uniform sampler2D uSourceTex;
+
 vec4 fetchParam(int col, int row) {
   vec2 uv = (vec2(float(col) + 0.5, float(row) + 0.5)) / vec2(12.0, 64.0);
   return texture2D(uProjTable, uv);
@@ -236,7 +434,8 @@ float evalCurve(float t, float curveId) {
   return 0.5 - 0.5 * cos(3.14159265 * x);
 }
 
-vec3 sampleGroupTexture(int slot, vec2 uv) {
+vec3 sampleSlotTexture(int slot, vec2 uv) {
+  if (slot < 0 || slot >= 12) return vec3(0.96, 0.58, 0.06);
   vec2 cUv = clamp(uv, 0.0, 1.0);
   if (slot == 0) return texture2D(uGroupTex0, cUv).rgb;
   if (slot == 1) return texture2D(uGroupTex1, cUv).rgb;
@@ -245,7 +444,11 @@ vec3 sampleGroupTexture(int slot, vec2 uv) {
   if (slot == 4) return texture2D(uGroupTex4, cUv).rgb;
   if (slot == 5) return texture2D(uGroupTex5, cUv).rgb;
   if (slot == 6) return texture2D(uGroupTex6, cUv).rgb;
-  return texture2D(uGroupTex7, cUv).rgb;
+  if (slot == 7) return texture2D(uGroupTex7, cUv).rgb;
+  if (slot == 8) return texture2D(uGroupTex8, cUv).rgb;
+  if (slot == 9) return texture2D(uGroupTex9, cUv).rgb;
+  if (slot == 10) return texture2D(uGroupTex10, cUv).rgb;
+  return texture2D(uGroupTex11, cUv).rgb;
 }
 
 vec3 turboColormap(float x) {
@@ -266,9 +469,11 @@ void main() {
     discard;
   }
 
-  vec3 nW = normalize(vWorldNormal);
-  // Orient double-sided SketchUp face normal toward camera in view if needed
+  vec3 nW = length(vWorldNormal) < 0.001 ? vec3(0.0, 1.0, 0.0) : normalize(vWorldNormal);
   if (!gl_FrontFacing) {
+    nW = -nW;
+  }
+  if (uIsFloor > 0.5 && nW.y < 0.0 && cameraPosition.y > vWorldPos.y) {
     nW = -nW;
   }
 
@@ -279,6 +484,7 @@ void main() {
 
   vec3 accumProjRgb = vec3(0.0);
   float totalLux = 0.0;
+  float projCoverage = 0.0;
   float bestMmPerPx = 9999.0;
 
   for (int i = 0; i < 64; i++) {
@@ -318,10 +524,8 @@ void main() {
     float rDist = length(rVec);
     if (rDist < 0.15) continue;
 
-    // Orient double-sided wall normal toward projector ray if thin SketchUp wall
     vec3 surfN = nW;
     float rawDot = dot(surfN, -rVec / rDist);
-    // Floor surfaces strictly point up (+Y); wall double-faces orient toward incoming beam
     if (abs(nW.y) < 0.5 && rawDot < 0.0) {
       surfN = -surfN;
       rawDot = -rawDot;
@@ -329,7 +533,6 @@ void main() {
     float cosInc = max(0.0, rawDot);
     if (cosInc <= 0.01) continue;
 
-    // >81 deg Fold Mask: cos(82)=0.1392, cos(80)=0.1736
     float wFold = 1.0;
     if (fwdKind.w > 0.5) {
       wFold = smoothstep(0.1392, 0.1736, surfN.y);
@@ -339,7 +542,6 @@ void main() {
     }
     if (wFold <= 0.002) continue;
 
-    // Depth Shadow Atlas check (8x8 grid)
     float vis = 1.0;
     if (uUseShadows > 0.5) {
       float tileCol = mod(float(i), 8.0);
@@ -354,7 +556,6 @@ void main() {
     }
     if (vis <= 0.0) continue;
 
-    // Polygon Mask Atlas lookup (8x8 grid)
     float mCol = mod(float(i), 8.0);
     float mRow = floor(float(i) / 8.0);
     vec2 maskUv = (vec2(mCol, mRow) + clamp(rawUv, 0.01, 0.99)) / 8.0;
@@ -388,18 +589,24 @@ void main() {
     float atten = uFogBeta > 0.0 ? exp(-uFogBeta * rDist) : 1.0;
     float lux = posLum.w * tr * tr * aspect * ((rDist * cosInc) / (zAxial * zAxial * zAxial)) * weight * atten;
     totalLux += lux;
+    projCoverage = max(projCoverage, weight);
 
     float pitch = (1000.0 * rDist) / (tr * max(1.0, meta.w) * max(0.15, cosInc));
     bestMmPerPx = min(bestMmPerPx, pitch);
 
-    // Map local warpedUv into group's panoramic SharedCanvas UV window
     vec2 canvasUv = vec2(
       mix(sliceRect.x, sliceRect.y, warpedUv.x),
       mix(sliceRect.z, sliceRect.w, warpedUv.y)
     );
-    vec3 texRgb = sampleGroupTexture(int(meta.x + 0.5), canvasUv);
+    int slotIdx = int(floor(meta.x + 0.5));
+    vec3 texRgb;
+    if (slotIdx < 0 || slotIdx >= 12) {
+      float stripe = step(0.5, fract((warpedUv.x + warpedUv.y) * 8.0));
+      texRgb = mix(vec3(0.015, 0.012, 0.010), vec3(0.96, 0.58, 0.06), stripe);
+    } else {
+      texRgb = sampleSlotTexture(slotIdx, canvasUv);
+    }
 
-    // Optional per-projector test pattern overlay (border/grid/checker/crosshair)
     int patId = int(meta.z + 0.5);
     if (patId == 1) {
       if (warpedUv.x < 0.015 || warpedUv.x > 0.985 || warpedUv.y < 0.02 || warpedUv.y > 0.98) {
@@ -417,15 +624,14 @@ void main() {
       }
     }
 
-    // Physical exposure scaling around nominal 220 lx indoor target
     float optGain = clamp((lux / 210.0) * uScreenGain, 0.0, 2.2);
     accumProjRgb += texRgb * weight * mix(0.88, optGain, 0.45);
   }
 
-  // Base architectural clay shading + ambient stray light wash
+  // Physical base shading factor (used for Heatmap & Simulation mode — unaffected by studio brightness)
   float hemi = 0.55 + 0.45 * clamp(nW.y * 0.5 + 0.5, 0.0, 1.0);
   float ambWash = clamp(uAmbientLux / 450.0, 0.0, 0.65);
-  vec3 baseLit = uBaseWallColor * (uClayBrightness * hemi + ambWash);
+  vec3 physBaseLit = uBaseWallColor * (uClayBrightness * hemi + ambWash);
 
   if (uHeatmapMode > 0) {
     float nit = (totalLux * uReflectance * uScreenGain) / 3.14159265;
@@ -446,22 +652,43 @@ void main() {
     }
 
     if (totalLux <= 0.5) {
-      gl_FragColor = vec4(baseLit * 0.55, 1.0);
+      gl_FragColor = vec4(physBaseLit * 0.55, 1.0);
       return;
     }
 
     float normVal = clamp(metric / maxRef, 0.0, 1.0);
     if (uHeatmapScale == 2 && uHeatmapMode == 1) {
-      // Deviation around target lux: 0.5 = exact target, 0 = -50%, 1 = +50%
       normVal = clamp(0.5 + (totalLux - uHeatmapTargetLux) / max(20.0, uHeatmapTargetLux), 0.0, 1.0);
     }
     vec3 heatRgb = turboColormap(normVal);
-    gl_FragColor = vec4(mix(baseLit, heatRgb, 0.86), 1.0);
+    gl_FragColor = vec4(mix(physBaseLit, heatRgb, 0.86), 1.0);
     return;
   }
 
-  // Tone-mapped physical composite (ambient light washes out darks realistically!)
-  vec3 combined = baseLit + accumProjRgb * (1.0 - ambWash * 0.45);
+  // Visual modes: Studio (0), Original Material (1), Physical Simulation (2)
+  if (uVisualMode < 2) {
+    vec3 keyDir = normalize(vec3(0.55, 0.85, 0.45));
+    vec3 fillDir = normalize(vec3(-0.6, 0.35, -0.5));
+    float keyLight = max(0.0, abs(dot(nW, keyDir))) * 0.42;
+    float fillLight = max(0.0, abs(dot(nW, fillDir))) * 0.24;
+    float studioShade = (0.48 * hemi + keyLight + fillLight) * clamp(uViewportBrightness, 0.25, 2.0);
+
+    vec3 studioAlbedo = uIsFloor > 0.5 ? vec3(0.56, 0.61, 0.68) : vec3(0.73, 0.77, 0.83);
+    vec3 origAlbedo = uSourceAlbedoColor;
+    if (uHasSourceTex > 0.5) {
+      origAlbedo *= texture2D(uSourceTex, vUv).rgb;
+    }
+
+    vec3 surfaceAlbedo = uVisualMode == 1 ? origAlbedo : studioAlbedo;
+    vec3 studioLit = surfaceAlbedo * studioShade;
+    vec3 combinedStudio = studioLit * (1.0 - min(0.72, projCoverage * 0.72)) + accumProjRgb;
+    vec3 mappedStudio = combinedStudio / (1.0 + combinedStudio * 0.14);
+    gl_FragColor = vec4(mappedStudio, 1.0);
+    return;
+  }
+
+  // Simulation mode (2): strictly physical ambient + projector lumens
+  vec3 combined = physBaseLit + accumProjRgb * (1.0 - ambWash * 0.45);
   vec3 mapped = combined / (1.0 + combined * 0.18);
   gl_FragColor = vec4(mapped, 1.0);
 }
@@ -481,21 +708,30 @@ const HEATMAP_SCALE_ID: Record<HeatmapScale, number> = {
   deviation: 2,
 };
 
-/**
- * Creates the multi-projector GPU Projective Receiver ShaderMaterial for Venue receiver meshes.
- */
+const VISUAL_MODE_ID: Record<ViewportVisualMode, number> = {
+  studio: 0,
+  original: 1,
+  simulation: 2,
+};
+
+const FALLBACK_WHITE_TEX = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+FALLBACK_WHITE_TEX.needsUpdate = true;
+
 export function createVenueReceiverMaterial(params: {
   packed: PackedProjectorGpuData;
-  groupTextures: THREE.Texture[];
+  groupTextures: ReadonlyArray<THREE.Texture | null | undefined>;
   shadowAtlas?: THREE.Texture | null;
   project: VeldLuxProject;
   isFloorLayer?: boolean;
+  visualMode?: ViewportVisualMode;
+  viewportBrightness?: number;
+  sourceColorHex?: string;
+  sourceTexture?: THREE.Texture;
 }): THREE.ShaderMaterial {
-  const whiteTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
-  whiteTex.needsUpdate = true;
-
-  const gTex = [0, 1, 2, 3, 4, 5, 6, 7].map((idx) => params.groupTextures[idx] ?? whiteTex);
+  const gTex = Array.from({ length: MAX_GPU_TEXTURE_SLOTS }, (_, idx) => params.groupTextures[idx] ?? FALLBACK_WHITE_TEX);
   const baseCol = params.isFloorLayer ? new THREE.Color('#141c27') : new THREE.Color('#1f2937');
+  const sourceCol = new THREE.Color(params.sourceColorHex ?? (params.isFloorLayer ? '#94a3b8' : '#cbd5e1'));
+  const vMode = params.visualMode ?? 'studio';
 
   return new THREE.ShaderMaterial({
     vertexShader: VERTEX_SHADER,
@@ -505,7 +741,7 @@ export function createVenueReceiverMaterial(params: {
       uActiveCount: { value: params.packed.activeCount },
       uProjTable: { value: params.packed.paramTexture },
       uMaskAtlas: { value: params.packed.maskAtlasTexture },
-      uShadowAtlas: { value: params.shadowAtlas ?? whiteTex },
+      uShadowAtlas: { value: params.shadowAtlas ?? FALLBACK_WHITE_TEX },
       uUseShadows: { value: params.shadowAtlas ? 1.0 : 0.0 },
       uGroupTex0: { value: gTex[0] },
       uGroupTex1: { value: gTex[1] },
@@ -515,6 +751,10 @@ export function createVenueReceiverMaterial(params: {
       uGroupTex5: { value: gTex[5] },
       uGroupTex6: { value: gTex[6] },
       uGroupTex7: { value: gTex[7] },
+      uGroupTex8: { value: gTex[8] },
+      uGroupTex9: { value: gTex[9] },
+      uGroupTex10: { value: gTex[10] },
+      uGroupTex11: { value: gTex[11] },
       uBaseWallColor: { value: baseCol },
       uClayBrightness: { value: params.project.layoutBrightness },
       uReflectance: { value: params.project.venue.reflectance ?? 0.6 },
@@ -528,6 +768,12 @@ export function createVenueReceiverMaterial(params: {
       uFaceNormalOverlay: { value: params.project.faceNormalOverlay ? 1 : 0 },
       uClipCeilingLid: { value: params.project.venue.ceilingLidHidden !== false ? 1 : 0 },
       uCeilingClipY: { value: Math.min(3.65, (params.project.venue.bounds.max.y ?? 5.5) - 0.6) },
+      uVisualMode: { value: VISUAL_MODE_ID[vMode] },
+      uViewportBrightness: { value: params.viewportBrightness ?? 1.0 },
+      uIsFloor: { value: params.isFloorLayer ? 1.0 : 0.0 },
+      uSourceAlbedoColor: { value: sourceCol },
+      uHasSourceTex: { value: params.sourceTexture ? 1.0 : 0.0 },
+      uSourceTex: { value: params.sourceTexture ?? FALLBACK_WHITE_TEX },
     },
   });
 }
@@ -536,8 +782,14 @@ export function updateVenueReceiverUniforms(
   mat: THREE.ShaderMaterial,
   packed: PackedProjectorGpuData,
   project: VeldLuxProject,
-  groupTextures: THREE.Texture[],
+  groupTextures: ReadonlyArray<THREE.Texture | null | undefined>,
   shadowAtlas?: THREE.Texture | null,
+  visualOptions?: {
+    visualMode?: ViewportVisualMode;
+    viewportBrightness?: number;
+    sourceColorHex?: string;
+    sourceTexture?: THREE.Texture;
+  },
 ): void {
   const u = mat.uniforms;
   u.uActiveCount.value = packed.activeCount;
@@ -549,14 +801,12 @@ export function updateVenueReceiverUniforms(
   } else {
     u.uUseShadows.value = 0.0;
   }
-  if (groupTextures[0]) u.uGroupTex0.value = groupTextures[0];
-  if (groupTextures[1]) u.uGroupTex1.value = groupTextures[1];
-  if (groupTextures[2]) u.uGroupTex2.value = groupTextures[2];
-  if (groupTextures[3]) u.uGroupTex3.value = groupTextures[3];
-  if (groupTextures[4]) u.uGroupTex4.value = groupTextures[4];
-  if (groupTextures[5]) u.uGroupTex5.value = groupTextures[5];
-  if (groupTextures[6]) u.uGroupTex6.value = groupTextures[6];
-  if (groupTextures[7]) u.uGroupTex7.value = groupTextures[7];
+  for (let i = 0; i < MAX_GPU_TEXTURE_SLOTS; i++) {
+    const key = `uGroupTex${i}`;
+    if (u[key]) {
+      u[key].value = groupTextures[i] ?? FALLBACK_WHITE_TEX;
+    }
+  }
   u.uClayBrightness.value = project.layoutBrightness;
   u.uReflectance.value = project.venue.reflectance ?? 0.6;
   u.uScreenGain.value = project.venue.screenGain ?? 1.0;
@@ -569,4 +819,20 @@ export function updateVenueReceiverUniforms(
   u.uFaceNormalOverlay.value = project.faceNormalOverlay ? 1 : 0;
   u.uClipCeilingLid.value = project.venue.ceilingLidHidden !== false ? 1 : 0;
   u.uCeilingClipY.value = Math.min(3.65, (project.venue.bounds.max.y ?? 5.5) - 0.6);
+
+  if (visualOptions) {
+    if (visualOptions.visualMode && u.uVisualMode) {
+      u.uVisualMode.value = VISUAL_MODE_ID[visualOptions.visualMode];
+    }
+    if (typeof visualOptions.viewportBrightness === 'number' && u.uViewportBrightness) {
+      u.uViewportBrightness.value = visualOptions.viewportBrightness;
+    }
+    if (visualOptions.sourceColorHex && u.uSourceAlbedoColor) {
+      (u.uSourceAlbedoColor.value as THREE.Color).set(visualOptions.sourceColorHex);
+    }
+    if (u.uHasSourceTex && u.uSourceTex) {
+      u.uHasSourceTex.value = visualOptions.sourceTexture ? 1.0 : 0.0;
+      u.uSourceTex.value = visualOptions.sourceTexture ?? FALLBACK_WHITE_TEX;
+    }
+  }
 }

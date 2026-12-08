@@ -9,6 +9,7 @@ import {
   detectScaleFactor,
   registerVenueMeshBuffers,
   type LayerMeshBuffer,
+  type LayerSourceMaterial,
 } from './geometry';
 import type {
   Box3Bounds,
@@ -303,6 +304,55 @@ function extractTrussesAndSoffits(
   return { trusses, soffits, pillarBuffers };
 }
 
+function extractMaterialMetadata(
+  material: THREE.Material | THREE.Material[] | undefined,
+): { meta: LayerSourceMaterial; texture?: THREE.Texture } {
+  const mat = Array.isArray(material) ? material[0] : material;
+  if (!mat) {
+    return {
+      meta: {
+        baseColorHex: '#cbd5e1',
+        roughness: 0.72,
+        metalness: 0.08,
+        opacity: 1,
+        hasTexture: false,
+      },
+    };
+  }
+  const std = mat as THREE.MeshStandardMaterial & {
+    color?: THREE.Color;
+    map?: THREE.Texture | null;
+    roughness?: number;
+    metalness?: number;
+    opacity?: number;
+  };
+  let texture = std.map ?? undefined;
+  if (texture) {
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.needsUpdate = true;
+  }
+  let baseColorHex = '#cbd5e1';
+  if (std.color && std.color instanceof THREE.Color) {
+    const luma = 0.2126 * std.color.r + 0.7152 * std.color.g + 0.0722 * std.color.b;
+    // Near-black textureless CAD/FBX materials become unreadable silhouettes; lift to safe slate-clay fallback
+    if (luma < 0.04 && !texture) {
+      baseColorHex = '#cbd5e1';
+    } else {
+      baseColorHex = `#${std.color.getHexString()}`;
+    }
+  }
+  return {
+    meta: {
+      baseColorHex,
+      roughness: typeof std.roughness === 'number' && Number.isFinite(std.roughness) ? std.roughness : 0.72,
+      metalness: typeof std.metalness === 'number' && Number.isFinite(std.metalness) ? std.metalness : 0.08,
+      opacity: typeof std.opacity === 'number' && Number.isFinite(std.opacity) ? std.opacity : 1,
+      hasTexture: Boolean(texture),
+    },
+    texture,
+  };
+}
+
 function buildVenueFromObject3D(
   root: THREE.Object3D,
   fileName: string,
@@ -322,7 +372,15 @@ function buildVenueFromObject3D(
   // Group sub-meshes by top-level group under root
   const groupBuckets = new Map<
     string,
-    { box: THREE.Box3; pos: number[]; norm: number[]; tris: number }
+    {
+      box: THREE.Box3;
+      pos: number[];
+      norm: number[];
+      uvs: number[];
+      tris: number;
+      sourceMaterial?: LayerSourceMaterial;
+      sourceTexture?: THREE.Texture;
+    }
   >();
 
   root.traverse((obj) => {
@@ -350,8 +408,14 @@ function buildVenueFromObject3D(
 
     let bucket = groupBuckets.get(groupName);
     if (!bucket) {
-      bucket = { box: emptyBox(), pos: [], norm: [], tris: 0 };
+      bucket = { box: emptyBox(), pos: [], norm: [], uvs: [], tris: 0 };
       groupBuckets.set(groupName, bucket);
+    }
+
+    if (!bucket.sourceMaterial) {
+      const matInfo = extractMaterialMetadata(mesh.material);
+      bucket.sourceMaterial = matInfo.meta;
+      bucket.sourceTexture = matInfo.texture;
     }
 
     const mBox = new THREE.Box3().setFromObject(mesh);
@@ -359,11 +423,23 @@ function buildVenueFromObject3D(
 
     const pArr = posAttr.array;
     const nArr = normAttr.array;
+    const uvAttr = nonIdx.attributes.uv;
     for (let i = 0; i < pArr.length; i++) {
       bucket.pos.push(pArr[i]);
-      bucket.norm.push(nArr[i]);
+      // Guard zero normals so lighting and receiver shader never divide by zero
+      bucket.norm.push(Number.isFinite(nArr[i]) ? nArr[i] : i % 3 === 1 ? 1 : 0);
     }
-    bucket.tris += Math.floor(posAttr.count / 3);
+    const vertCount = posAttr.count;
+    if (uvAttr && uvAttr.count >= vertCount) {
+      for (let v = 0; v < vertCount; v++) {
+        bucket.uvs.push(uvAttr.getX(v), uvAttr.getY(v));
+      }
+    } else {
+      for (let v = 0; v < vertCount; v++) {
+        bucket.uvs.push(0, 0);
+      }
+    }
+    bucket.tris += Math.floor(vertCount / 3);
     g.dispose();
   });
 
@@ -385,6 +461,9 @@ function buildVenueFromObject3D(
       name,
       positions: new Float32Array(b.pos),
       normals: new Float32Array(b.norm),
+      uvs: b.uvs.length > 0 ? new Float32Array(b.uvs) : undefined,
+      sourceMaterial: b.sourceMaterial,
+      sourceTexture: b.sourceTexture,
     });
   }
 

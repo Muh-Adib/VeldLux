@@ -1,3 +1,11 @@
+import { resolveStageDatum } from './datum';
+import {
+  computePowerAndNetworkSummary,
+  evaluateLedWallGroup,
+  summarizeAtmosphereDevices,
+  validateDmxPatch,
+} from './equipmentP0';
+import { simulateStageLightingScenario } from './lighting';
 import type { VeldLuxProject } from './types';
 import type { EquipmentInventory } from './equipment';
 import type { BomQcReport } from './bomQc';
@@ -27,7 +35,7 @@ const NA = 'N/A';
 const UNKNOWN = 'Unknown';
 
 const fmtM = (v: number | undefined | null): string =>
-  v === undefined || v === null ? UNKNOWN : `${v.toFixed(2)} m`;
+  typeof v !== 'number' || !Number.isFinite(v) ? UNKNOWN : `${v.toFixed(2)} m`;
 
 /**
  * Builds the A4 rider summary text. Deterministic for a given
@@ -84,6 +92,17 @@ export function riderToText(
     );
   }
 
+  const datum = resolveStageDatum(project);
+  const p0Power = computePowerAndNetworkSummary(
+    project.projectors,
+    project.fixtures,
+    project.ledWalls ?? [],
+  );
+  const dmx = validateDmxPatch(project.fixtures);
+  const atmo = summarizeAtmosphereDevices(project.fixtures);
+  const lightSim = simulateStageLightingScenario(project.fixtures, project.venue);
+  const ledEvals = (project.ledWalls ?? []).map((w) => evaluateLedWallGroup(w));
+
   const lines: string[] = [
     '# VeldLux A4 rider (technical rider summary)',
     '',
@@ -91,6 +110,12 @@ export function riderToText(
     `- project id: ${project.id}`,
     `- revision: ${meta.revision}`,
     `- snapshot date: ${meta.snapshotDate}`,
+    '',
+    '## Stage Datum & Units',
+    '',
+    `- datum label: ${datum.label}`,
+    `- datum origin (world 1:1 Y-up m): (${datum.originM.x.toFixed(2)}, ${datum.originM.y.toFixed(2)}, ${datum.originM.z.toFixed(2)}) m`,
+    `- display unit: ${datum.displayUnit}`,
     '',
     '## Venue (1:1 meters)',
     '',
@@ -109,6 +134,18 @@ export function riderToText(
     ...invLines,
     `- DMX universes: ${inventory.dmxUniverses.length === 0 ? NA : inventory.dmxUniverses.join(', ')}`,
     `- inventory disclaimer: ${inventory.disclaimer}`,
+    '',
+    '## Equipment P0 Summary (planning estimates)',
+    '',
+    `- installed load: ${p0Power.installedLoadW} W`,
+    `- operating load: ${p0Power.operatingLoadW} W`,
+    `- unknown-power devices: ${p0Power.unknownLoadCount}`,
+    `- recommended with +${p0Power.headroomPct}% headroom: ${p0Power.recommendedWithHeadroomW} W (${p0Power.disclaimer})`,
+    `- DMX patch: ${dmx.entries.length} patched, ${dmx.errors.length} error(s), ${dmx.warnings.length} unpatched warning(s)`,
+    `- IP network endpoints: ${p0Power.network.ipDeviceCount}`,
+    `- LED walls: ${ledEvals.length === 0 ? NA : ledEvals.map((l) => `${l.name} (${l.cabinetCount} cabinets, ${l.totalRes ? `${l.totalRes.w}x${l.totalRes.h}` : UNKNOWN}, max ${l.powerWattsMax.value ?? UNKNOWN} W)`).join('; ')}`,
+    `- fog/haze planning notes: ${atmo.count === 0 ? NA : `${atmo.count} unit(s) — ${atmo.planningNote}`}`,
+    `- stage lighting analytical cones: ${lightSim.results.length} fixture(s) (${lightSim.provenance})`,
     '',
     '## Projector QC (planning estimates)',
     '',

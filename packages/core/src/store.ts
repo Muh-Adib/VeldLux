@@ -23,6 +23,7 @@ import type {
   FloorPlanSpec,
   HeatmapMode,
   HeatmapScale,
+  LedWallGroup,
   PlayDockStep,
   PolygonMask,
   ProjectorHead,
@@ -30,6 +31,8 @@ import type {
   ScreenGroup,
   WorkspaceMode,
   SoftEdgeCurve,
+  ShowCue,
+  StageDatum,
   StageFixture,
   VeldLuxProject,
   Venue,
@@ -75,11 +78,28 @@ export type ProjectCommand =
         Partial<ProjectorHead> & Pick<ProjectorHead, 'id' | 'name' | 'groupId' | 'position'>
       >;
     }
+  | {
+      type: 'ADD_PROJECTOR';
+      projectors: Array<Partial<ProjectorHead> & { id?: string; name?: string }>;
+    }
+  | {
+      type: 'SET_PROJECTOR_MEDIA';
+      projectorId: string;
+      mediaMode: NonNullable<ProjectorHead['mediaMode']>;
+      mediaUrl?: string;
+      mediaName?: string;
+      mediaKind?: ProjectorHead['mediaKind'];
+      fitMode?: ProjectorHead['fitMode'];
+    }
+  | { type: 'UNGROUP_PROJECTORS'; projectorIds: string[] }
+  | { type: 'ADD_GROUP_MEMBERS'; groupId: string; projectorIds: string[] }
+  | { type: 'REMOVE_GROUP_MEMBERS'; groupId: string; projectorIds: string[] }
+  | { type: 'REORDER_GROUP_MEMBERS'; groupId: string; orderedProjectorIds: string[] }
   | { type: 'SNAP_PROJECTOR_TO_TRUSS'; id: string }
   | { type: 'UPDATE_HEAD_WARP_AND_MASKS'; id: string; cornerPin?: CornerPinWarp; masks?: PolygonMask[] }
   | { type: 'DELETE_PROJECTOR'; id: string }
   | { type: 'UPSERT_GROUPS'; groups: ScreenGroup[] }
-  | { type: 'DELETE_GROUP'; groupId: string }
+  | { type: 'DELETE_GROUP'; groupId: string; reassignToGroupId?: string }
   | {
       type: 'CREATE_GROUP_FROM_SELECTION';
       groupId: string;
@@ -87,6 +107,7 @@ export type ProjectCommand =
       orientation: ScreenGroup['orientation'];
       color: string;
       projectorIds: string[];
+      blendEnabled?: boolean;
     }
   | {
       type: 'SET_GROUP_MEDIA';
@@ -108,6 +129,12 @@ export type ProjectCommand =
       >;
     }
   | { type: 'DELETE_FIXTURE'; id: string }
+  | { type: 'UPSERT_LED_WALLS'; ledWalls: LedWallGroup[] }
+  | { type: 'DELETE_LED_WALL'; id: string }
+  | { type: 'SET_STAGE_DATUM'; stageDatum: StageDatum }
+  | { type: 'UPSERT_CUE'; cue: ShowCue }
+  | { type: 'DELETE_CUE'; id: string }
+  | { type: 'TRIGGER_CUE'; id: string }
   | { type: 'TOGGLE_LAYER_VISIBILITY'; layerId: string; visible: boolean }
   | { type: 'ISOLATE_LAYER'; layerId: string | null }
   | { type: 'SET_LAYER_ROLE'; layerId: string; role: Venue['layers'][number]['role'] }
@@ -320,12 +347,19 @@ export class ProjectStore {
   }
 
   exportTechRiderHtml(): string {
+    const esc = (s: unknown): string =>
+      String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     const p = this.state;
     const qc = this.runQcAudit();
     const rows = p.projectors
       .map((h) => {
         const tel = measureHead(h, p.venue, p.ambientLux);
-        return `<tr><td>${h.name}</td><td>${h.mountMode}</td><td>${h.position.x.toFixed(2)}, ${h.position.y.toFixed(2)}, ${h.position.z.toFixed(2)}</td><td>${h.pitchDeg}° / ${h.yawDeg}°</td><td>${h.throwRatio.toFixed(2)}</td><td>${h.vShiftPct}%</td><td>${tel.axialThrowM.toFixed(2)} m</td><td>${tel.centerLux} lx</td><td>${tel.pixelDensityMmPerPx} mm/px</td></tr>`;
+        return `<tr><td>${esc(h.name)}</td><td>${esc(h.mountMode)}</td><td>${h.position.x.toFixed(2)}, ${h.position.y.toFixed(2)}, ${h.position.z.toFixed(2)}</td><td>${h.pitchDeg}° / ${h.yawDeg}°</td><td>${h.throwRatio.toFixed(2)}</td><td>${h.vShiftPct}%</td><td>${tel.axialThrowM.toFixed(2)} m</td><td>${tel.centerLux} lx</td><td>${tel.pixelDensityMmPerPx} mm/px</td></tr>`;
       })
       .join('\n');
 
@@ -333,7 +367,7 @@ export class ProjectStore {
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>VeldLux Tech Rider — ${p.name}</title>
+<title>VeldLux Tech Rider — ${esc(p.name)}</title>
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; max-width: 1080px; margin: 28px auto; padding: 0 20px; font-size: 12px; }
   h1 { font-size: 22px; margin-bottom: 4px; }
@@ -348,17 +382,17 @@ export class ProjectStore {
 </style>
 </head>
 <body>
-  <h1>VeldLux Engineering Tech Rider — ${p.name}</h1>
+  <h1>VeldLux Engineering Tech Rider — ${esc(p.name)}</h1>
   <p>Generated ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC · 1:1 Metric Specification</p>
   <div class="meta">
-    <div><strong>Venue:</strong> ${p.venue.name} (${p.venue.fileName})</div>
+    <div><strong>Venue:</strong> ${esc(p.venue.name)} (${esc(p.venue.fileName)})</div>
     <div><strong>Projectors / Fixtures:</strong> ${p.projectors.length} PJ / ${p.fixtures.length} FX</div>
     <div><strong>QC Verdict:</strong> <span class="${qc.passed ? 'pass' : 'warn'}">${qc.passed ? 'PASS' : 'ATTENTION'} (${qc.floorCoveragePct}% floor)</span></div>
     <div><strong>Ambient Light:</strong> ${p.ambientLux} lx</div>
     <div><strong>Avg Contrast Ratio:</strong> ${qc.avgContrastRatio ?? 10}:1 (estimated)</div>
     <div><strong>Reflectance / Gain:</strong> ${Math.round((p.venue.reflectance ?? 0.6) * 100)}% / ${(p.venue.screenGain ?? 1.0).toFixed(1)}</div>
   </div>
-  <p><strong>Provenance:</strong> All photometric values in this report are <em>estimated:simulation</em> — not measured on site. Assumptions: ${qc.assumptions.join('; ')}.</p>
+  <p><strong>Provenance:</strong> All photometric values in this report are <em>estimated:simulation</em> — not measured on site. Assumptions: ${esc(qc.assumptions.join('; '))}.</p>
   <h2>Projector Rigging & Optical Schedule</h2>
   <table>
     <thead><tr><th>Projector</th><th>Mount</th><th>Pos (X, Y, Z) m</th><th>Pitch / Yaw</th><th>TR</th><th>V-Shift</th><th>Throw</th><th>Center Lux</th><th>Density</th></tr></thead>
@@ -396,6 +430,12 @@ function recomputeSurfacesInState(state: VeldLuxProject): VeldLuxProject {
  */
 const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'UPSERT_PROJECTORS',
+  'ADD_PROJECTOR',
+  'SET_PROJECTOR_MEDIA',
+  'UNGROUP_PROJECTORS',
+  'ADD_GROUP_MEMBERS',
+  'REMOVE_GROUP_MEMBERS',
+  'REORDER_GROUP_MEMBERS',
   'SNAP_PROJECTOR_TO_TRUSS',
   'UPDATE_HEAD_WARP_AND_MASKS',
   'DELETE_PROJECTOR',
@@ -409,6 +449,11 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'DETECT_ALL_SURFACES',
   'UPSERT_FIXTURES',
   'DELETE_FIXTURE',
+  'UPSERT_LED_WALLS',
+  'DELETE_LED_WALL',
+  'SET_STAGE_DATUM',
+  'UPSERT_CUE',
+  'DELETE_CUE',
   'TOGGLE_LAYER_VISIBILITY',
   'ISOLATE_LAYER',
   'SET_LAYER_ROLE',
@@ -494,6 +539,70 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       }
       return recomputeSurfacesInState({ ...state, projectors: Array.from(map.values()) });
     }
+    case 'ADD_PROJECTOR': {
+      const baseIndex = state.projectors.length;
+      const newHeads = cmd.projectors.map((raw, idx) => {
+        const id =
+          raw.id && raw.id.trim().length > 0
+            ? raw.id
+            : `pj-${Date.now().toString(36)}-${baseIndex + idx + 1}-${Math.random().toString(36).slice(2, 6)}`;
+        const name =
+          raw.name && raw.name.trim().length > 0
+            ? raw.name.trim()
+            : `PJ-${String(baseIndex + idx + 1).padStart(2, '0')}`;
+        const position = raw.position ?? { x: 0, y: 3.2, z: 0 };
+        const resolvedGroupId =
+          raw.groupId && state.groups.some((g) => g.id === raw.groupId) ? raw.groupId : '';
+        return hydrateProjectorHead({
+          ...raw,
+          id,
+          name,
+          groupId: resolvedGroupId,
+          position,
+          mediaMode: raw.mediaMode ?? (raw.customMediaUrl ? 'custom-media' : 'calibration-1to1'),
+          fitMode: raw.fitMode ?? 'stretch',
+        });
+      });
+      return recomputeSurfacesInState({
+        ...state,
+        projectors: [...state.projectors, ...newHeads],
+      });
+    }
+    case 'SET_PROJECTOR_MEDIA': {
+      return {
+        ...state,
+        projectors: state.projectors.map((p) => {
+          if (p.id !== cmd.projectorId) return p;
+          const nextMediaUrl =
+            cmd.mediaUrl !== undefined
+              ? cmd.mediaUrl
+              : cmd.mediaMode === 'custom-media'
+                ? p.customMediaUrl
+                : undefined;
+          const nextMediaName =
+            cmd.mediaName !== undefined
+              ? cmd.mediaName
+              : cmd.mediaMode === 'custom-media'
+                ? p.mediaName
+                : undefined;
+          const nextMediaKind = resolveGroupMediaKind({
+            explicitKind: cmd.mediaKind,
+            mediaMode: cmd.mediaMode,
+            mediaUrl: nextMediaUrl,
+            previousUrl: p.customMediaUrl,
+            previousKind: p.mediaKind,
+          });
+          return {
+            ...p,
+            mediaMode: cmd.mediaMode,
+            customMediaUrl: nextMediaUrl,
+            mediaName: nextMediaName,
+            mediaKind: nextMediaKind,
+            fitMode: cmd.fitMode ?? p.fitMode ?? 'stretch',
+          };
+        }),
+      };
+    }
     case 'SNAP_PROJECTOR_TO_TRUSS': {
       const nextProjectors = state.projectors.map((p) =>
         p.id === cmd.id ? snapHeadToNearestTruss(p, state.venue) : p,
@@ -523,12 +632,32 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       return recomputeSurfacesInState({ ...state, groups: Array.from(map.values()) });
     }
     case 'DELETE_GROUP': {
-      if (state.groups.length <= 1) return state;
       const remaining = state.groups.filter((g) => g.id !== cmd.groupId);
-      const fallbackId = remaining[0].id;
-      const nextProjectors = state.projectors.map((p) =>
-        p.groupId === cmd.groupId ? { ...p, groupId: fallbackId } : p,
-      );
+      const explicitTarget =
+        cmd.reassignToGroupId && remaining.some((g) => g.id === cmd.reassignToGroupId)
+          ? cmd.reassignToGroupId
+          : null;
+      const nextProjectors = state.projectors.map((p) => {
+        if (p.groupId !== cmd.groupId) return p;
+        if (explicitTarget) {
+          return { ...p, groupId: explicitTarget };
+        }
+        const bkp = p.independentBackup;
+        return {
+          ...p,
+          groupId: '',
+          ...(bkp
+            ? {
+                mediaMode: bkp.mediaMode,
+                customMediaUrl: bkp.customMediaUrl,
+                mediaName: bkp.mediaName,
+                mediaKind: bkp.mediaKind,
+                fitMode: bkp.fitMode,
+                independentBackup: undefined,
+              }
+            : {}),
+        };
+      });
       return recomputeSurfacesInState({ ...state, groups: remaining, projectors: nextProjectors });
     }
     case 'CREATE_GROUP_FROM_SELECTION': {
@@ -537,20 +666,122 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
         name: cmd.name,
         orientation: cmd.orientation,
         color: cmd.color,
-        blendEnabled: true,
+        blendEnabled: cmd.blendEnabled ?? false,
         blendCurve: 's-curve',
         mediaMode: 'calibration-1to1',
         fitMode: 'stretch',
       };
       const selSet = new Set(cmd.projectorIds);
-      const nextProjectors = state.projectors.map((p) =>
-        selSet.has(p.id) ? { ...p, groupId: cmd.groupId } : p,
-      );
+      const nextProjectors = state.projectors.map((p) => {
+        if (!selSet.has(p.id)) return p;
+        const backup =
+          p.independentBackup ??
+          ({
+            mediaMode: p.mediaMode ?? (p.customMediaUrl ? 'custom-media' : 'calibration-1to1'),
+            customMediaUrl: p.customMediaUrl,
+            mediaName: p.mediaName,
+            mediaKind: p.mediaKind,
+            fitMode: p.fitMode,
+          } as ProjectorHead['independentBackup']);
+        return { ...p, groupId: cmd.groupId, independentBackup: backup };
+      });
       return recomputeSurfacesInState({
         ...state,
         groups: [...state.groups.filter((g) => g.id !== cmd.groupId), newGrp],
         projectors: nextProjectors,
       });
+    }
+    case 'ADD_GROUP_MEMBERS': {
+      if (!state.groups.some((g) => g.id === cmd.groupId)) return state;
+      const addSet = new Set(cmd.projectorIds);
+      const nextProjectors = state.projectors.map((p) => {
+        if (!addSet.has(p.id)) return p;
+        const backup =
+          p.independentBackup ??
+          ({
+            mediaMode: p.mediaMode ?? (p.customMediaUrl ? 'custom-media' : 'calibration-1to1'),
+            customMediaUrl: p.customMediaUrl,
+            mediaName: p.mediaName,
+            mediaKind: p.mediaKind,
+            fitMode: p.fitMode,
+          } as ProjectorHead['independentBackup']);
+        return { ...p, groupId: cmd.groupId, independentBackup: backup };
+      });
+      return recomputeSurfacesInState({ ...state, projectors: nextProjectors });
+    }
+    case 'REMOVE_GROUP_MEMBERS': {
+      const remSet = new Set(cmd.projectorIds);
+      const nextProjectors = state.projectors.map((p) => {
+        if (p.groupId !== cmd.groupId || !remSet.has(p.id)) return p;
+        const bkp = p.independentBackup;
+        return {
+          ...p,
+          groupId: '',
+          ...(bkp
+            ? {
+                mediaMode: bkp.mediaMode,
+                customMediaUrl: bkp.customMediaUrl,
+                mediaName: bkp.mediaName,
+                mediaKind: bkp.mediaKind,
+                fitMode: bkp.fitMode,
+                independentBackup: undefined,
+              }
+            : {}),
+        };
+      });
+      return recomputeSurfacesInState({ ...state, projectors: nextProjectors });
+    }
+    case 'UNGROUP_PROJECTORS': {
+      const setIds = new Set(cmd.projectorIds);
+      const nextProjectors = state.projectors.map((p) => {
+        if (!setIds.has(p.id)) return p;
+        const bkp = p.independentBackup;
+        return {
+          ...p,
+          groupId: '',
+          ...(bkp
+            ? {
+                mediaMode: bkp.mediaMode,
+                customMediaUrl: bkp.customMediaUrl,
+                mediaName: bkp.mediaName,
+                mediaKind: bkp.mediaKind,
+                fitMode: bkp.fitMode,
+                independentBackup: undefined,
+              }
+            : {}),
+        };
+      });
+      return recomputeSurfacesInState({ ...state, projectors: nextProjectors });
+    }
+    case 'REORDER_GROUP_MEMBERS': {
+      const memberPositions: number[] = [];
+      const memberMap = new Map<string, ProjectorHead>();
+      state.projectors.forEach((p, idx) => {
+        if (p.groupId === cmd.groupId) {
+          memberPositions.push(idx);
+          memberMap.set(p.id, p);
+        }
+      });
+      if (memberPositions.length === 0) return state;
+      const orderedMembers: ProjectorHead[] = [];
+      const placed = new Set<string>();
+      for (const id of cmd.orderedProjectorIds) {
+        const m = memberMap.get(id);
+        if (m && !placed.has(id)) {
+          orderedMembers.push(m);
+          placed.add(id);
+        }
+      }
+      for (const p of state.projectors) {
+        if (p.groupId === cmd.groupId && !placed.has(p.id)) {
+          orderedMembers.push(p);
+        }
+      }
+      const nextProjectors = [...state.projectors];
+      memberPositions.forEach((slotIdx, i) => {
+        nextProjectors[slotIdx] = orderedMembers[i]!;
+      });
+      return recomputeSurfacesInState({ ...state, projectors: nextProjectors });
     }
     case 'SET_GROUP_MEDIA':
       return {
@@ -609,7 +840,12 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
         mediaMode: 'calibration-1to1' as const,
         fitMode: 'stretch' as const,
       }));
-      return recomputeSurfacesInState({ ...state, groups: calGroups });
+      const calProjectors = state.projectors.map((p) =>
+        !p.groupId || !state.groups.some((g) => g.id === p.groupId)
+          ? { ...p, mediaMode: 'calibration-1to1' as const, fitMode: 'stretch' as const }
+          : p,
+      );
+      return recomputeSurfacesInState({ ...state, groups: calGroups, projectors: calProjectors });
     }
     case 'DETECT_ALL_SURFACES':
       return recomputeSurfacesInState(state);
@@ -623,6 +859,133 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
     }
     case 'DELETE_FIXTURE':
       return { ...state, fixtures: state.fixtures.filter((f) => f.id !== cmd.id) };
+
+    case 'UPSERT_LED_WALLS': {
+      const next = [...(state.ledWalls ?? [])];
+      for (const wall of cmd.ledWalls) {
+        const sanitized: LedWallGroup = {
+          ...wall,
+          name: wall.name.trim() || 'LED Wall',
+          cols: Math.max(1, Math.round(Number.isFinite(wall.cols) ? wall.cols : 1)),
+          rows: Math.max(1, Math.round(Number.isFinite(wall.rows) ? wall.rows : 1)),
+          processorCount: Math.max(
+            1,
+            Math.round(Number.isFinite(wall.processorCount) ? wall.processorCount : 1),
+          ),
+          rotationDeg: Number.isFinite(wall.rotationDeg) ? wall.rotationDeg : 0,
+          origin: {
+            x: Number.isFinite(wall.origin?.x) ? wall.origin.x : 0,
+            y: Number.isFinite(wall.origin?.y) ? wall.origin.y : 0,
+            z: Number.isFinite(wall.origin?.z) ? wall.origin.z : 0,
+          },
+        };
+        const idx = next.findIndex((w) => w.id === sanitized.id);
+        if (idx >= 0) next[idx] = sanitized;
+        else next.push(sanitized);
+      }
+      return { ...state, ledWalls: next };
+    }
+
+    case 'DELETE_LED_WALL':
+      return {
+        ...state,
+        ledWalls: (state.ledWalls ?? []).filter((w) => w.id !== cmd.id),
+      };
+
+    case 'SET_STAGE_DATUM': {
+      const d = cmd.stageDatum;
+      const displayUnit =
+        d.displayUnit === 'mm' || d.displayUnit === 'cm' || d.displayUnit === 'm'
+          ? d.displayUnit
+          : 'm';
+      const nextDatum: StageDatum = {
+        originM: {
+          x: Number.isFinite(d.originM?.x) ? d.originM.x : 0,
+          y: Number.isFinite(d.originM?.y) ? d.originM.y : 0,
+          z: Number.isFinite(d.originM?.z) ? d.originM.z : 0,
+        },
+        label: (d.label ?? '').trim() || 'Stage Datum',
+        displayUnit,
+      };
+      const prevD = state.stageDatum;
+      if (
+        prevD &&
+        prevD.label === nextDatum.label &&
+        prevD.displayUnit === nextDatum.displayUnit &&
+        prevD.originM.x === nextDatum.originM.x &&
+        prevD.originM.y === nextDatum.originM.y &&
+        prevD.originM.z === nextDatum.originM.z
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        stageDatum: nextDatum,
+      };
+    }
+
+    case 'UPSERT_CUE': {
+      const cue: ShowCue = {
+        ...cmd.cue,
+        name: (cmd.cue.name ?? '').trim() || 'Cue',
+        fadeSec: Number.isFinite(cmd.cue.fadeSec) ? Math.max(0, cmd.cue.fadeSec) : 1.5,
+      };
+      const existing = [...(state.cues ?? [])];
+      const idx = existing.findIndex((c) => c.id === cue.id);
+      if (idx >= 0) existing[idx] = cue;
+      else existing.push(cue);
+      return {
+        ...state,
+        cues: existing,
+        activeCueId: cue.id,
+      };
+    }
+
+    case 'DELETE_CUE':
+      return {
+        ...state,
+        cues: (state.cues ?? []).filter((c) => c.id !== cmd.id),
+        activeCueId: state.activeCueId === cmd.id ? null : state.activeCueId,
+      };
+
+    case 'TRIGGER_CUE': {
+      const cue = (state.cues ?? []).find((c) => c.id === cmd.id);
+      if (!cue) return state;
+      return {
+        ...state,
+        activeCueId: cue.id,
+        ambientLux: Number.isFinite(cue.ambientLux) ? cue.ambientLux : state.ambientLux,
+        fogDensity: Number.isFinite(cue.fogDensity) ? cue.fogDensity : state.fogDensity,
+        layoutBrightness: Number.isFinite(cue.layoutBrightness)
+          ? cue.layoutBrightness
+          : state.layoutBrightness,
+        fixtures: cue.fixtureStates
+          ? state.fixtures.map((fx) => {
+              const st = cue.fixtureStates?.[fx.id];
+              return st
+                ? {
+                    ...fx,
+                    power: st.power,
+                    intensity: Number.isFinite(st.intensity) ? st.intensity : fx.intensity,
+                    colorHex: st.colorHex ?? fx.colorHex,
+                  }
+                : fx;
+            })
+          : state.fixtures,
+        projectors: cue.projectorStates
+          ? state.projectors.map((pj) => {
+              const st = cue.projectorStates?.[pj.id];
+              return st
+                ? {
+                    ...pj,
+                    power: st.power,
+                    patternOverlay: st.pattern ?? pj.patternOverlay,
+                  }
+                : pj;
+            })
+          : state.projectors,
+      };
+    }
     case 'TOGGLE_LAYER_VISIBILITY':
       return {
         ...state,
@@ -715,7 +1078,16 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     };
   });
 
-  if (groups.length === 0) {
+  const rawExt =
+    raw.veldluxExtensions && typeof raw.veldluxExtensions === 'object'
+      ? (raw.veldluxExtensions as {
+          hasExplicitGroupList?: boolean;
+          blendEnabledByGroup?: Record<string, boolean>;
+        })
+      : undefined;
+  const hasExplicitGroupList = rawExt?.hasExplicitGroupList === true;
+
+  if (groups.length === 0 && !hasExplicitGroupList) {
     groups.push(
       {
         id: 'grp-kiri',
@@ -787,9 +1159,14 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
         id: String(o.id ?? `pj-${projectors.length + 1}`),
         name: String(o.name ?? `Projector ${projectors.length + 1}`),
         specId: matchedSpec.id,
-        groupId: String(
-          o.blendGroupId ?? (isNadir ? groups[groups.length - 1].id : groups[0].id),
-        ),
+        groupId:
+          typeof o.blendGroupId === 'string'
+            ? o.blendGroupId
+            : o.blendGroupId === null
+              ? ''
+              : groups.length > 0
+                ? (isNadir ? groups[groups.length - 1]!.id : groups[0]!.id)
+                : '',
         power: o.isPoweredOn !== false && o.power !== false,
         beamPreview: o.beamVisible !== false,
         locked: Boolean(o.isLocked),
@@ -808,6 +1185,14 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
         vShiftPct: Number(o.verticalShift ?? o.lensShiftV ?? (isNadir ? 0 : -50)),
         hShiftPct: Number(o.horizontalShift ?? o.lensShiftH ?? 0),
         lumens,
+        customMediaUrl: typeof o.customMediaUrl === 'string' ? o.customMediaUrl : undefined,
+        mediaMode: o.mediaMode as ProjectorHead['mediaMode'],
+        mediaName: typeof o.mediaName === 'string' ? o.mediaName : undefined,
+        mediaKind: o.mediaKind as ProjectorHead['mediaKind'],
+        fitMode: o.fitMode as ProjectorHead['fitMode'],
+        targetSurface: typeof o.targetSurface === 'string' ? o.targetSurface : undefined,
+        independentBackup: o.independentBackup as ProjectorHead['independentBackup'],
+        masks: Array.isArray(o.masks) ? (o.masks as PolygonMask[]) : [],
         cornerPin: warpRaw
           ? {
               enabled: true,
@@ -821,15 +1206,74 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     );
   }
 
-  const normalizedScale = detectScaleFactor(fallbackVenue.bounds);
+  const ext =
+    raw.veldluxExtensions && typeof raw.veldluxExtensions === 'object'
+      ? (raw.veldluxExtensions as {
+          displayUnit?: VeldLuxProject['displayUnit'];
+          fixtures?: VeldLuxProject['fixtures'];
+          ledWalls?: VeldLuxProject['ledWalls'];
+          stageDatum?: VeldLuxProject['stageDatum'];
+          cues?: VeldLuxProject['cues'];
+          activeCueId?: VeldLuxProject['activeCueId'];
+          venueMeta?: {
+            id?: string;
+            name?: string;
+            fileName?: string;
+            sourceKind?: Venue['sourceKind'];
+            modelUrl?: string;
+            scaleVerified?: boolean;
+            scaleReference?: string;
+            floorPlan?: Venue['floorPlan'];
+            trusses?: Venue['trusses'];
+            soffits?: Venue['soffits'];
+          };
+          groupMedia?: Record<
+            string,
+            Pick<
+              ScreenGroup,
+              | 'mediaMode'
+              | 'mediaKind'
+              | 'mediaUrl'
+              | 'mediaName'
+              | 'fitMode'
+              | 'blendEnabled'
+              | 'canvasShape'
+              | 'solo'
+              | 'muted'
+            >
+          >;
+        })
+      : undefined;
+
+  const vMeta = ext?.venueMeta;
+  const venueNameStr = String(vMeta?.name ?? modelObj?.name ?? fallbackVenue.name);
+  const fp = vMeta?.floorPlan ?? fallbackVenue.floorPlan;
+  const hasReconstructableFloorPlan =
+    Boolean(fp) &&
+    ((vMeta?.sourceKind ?? fallbackVenue.sourceKind) === 'floor-plan' ||
+      (fp?.rooms?.length ?? 0) > 0 ||
+      (fp?.walls?.length ?? 0) > 0);
+  const structuralVenue =
+    hasReconstructableFloorPlan && fp
+      ? extrudeVenueFromFloorPlan(fp, { venueName: venueNameStr })
+      : fallbackVenue;
+  const normalizedScale = detectScaleFactor(structuralVenue.bounds);
   const venue: Venue = {
-    ...fallbackVenue,
-    name: String(modelObj?.name ?? fallbackVenue.name),
-    fileName: String(modelObj?.fileName ?? fallbackVenue.fileName),
+    ...structuralVenue,
+    id: vMeta?.id ?? structuralVenue.id,
+    name: venueNameStr,
+    fileName: String(vMeta?.fileName ?? modelObj?.fileName ?? structuralVenue.fileName),
+    sourceKind: vMeta?.sourceKind ?? structuralVenue.sourceKind,
+    modelUrl: vMeta?.modelUrl ?? structuralVenue.modelUrl,
+    scaleVerified: vMeta?.scaleVerified ?? structuralVenue.scaleVerified,
+    scaleReference: vMeta?.scaleReference ?? structuralVenue.scaleReference,
+    floorPlan: fp,
+    trusses: Array.isArray(vMeta?.trusses) ? vMeta.trusses : structuralVenue.trusses,
+    soffits: Array.isArray(vMeta?.soffits) ? vMeta.soffits : structuralVenue.soffits,
     ...normalizedScale,
-    reflectance: Number(settings.physicalPreviewSurfaceReflectance ?? fallbackVenue.reflectance ?? 0.6),
-    screenGain: Number(settings.physicalPreviewScreenGain ?? fallbackVenue.screenGain ?? 1.0),
-    layers: classifyVenueLayers(fallbackVenue.layers),
+    reflectance: Number(settings.physicalPreviewSurfaceReflectance ?? structuralVenue.reflectance ?? 0.6),
+    screenGain: Number(settings.physicalPreviewScreenGain ?? structuralVenue.screenGain ?? 1.0),
+    layers: classifyVenueLayers(structuralVenue.layers),
     rawFlxMeta: {
       modelObject: modelObj,
       modelFileUrls: raw.modelFileUrls,
@@ -842,12 +1286,19 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
 
   const detected = detectSurfacesAndSlices(groups, projectors, venue);
 
+  const restoredGroups = ext?.groupMedia
+    ? detected.groups.map((g) => {
+        const gm = ext.groupMedia?.[g.id];
+        return gm ? { ...g, ...gm } : g;
+      })
+    : detected.groups;
+
   return {
     version: '2.0',
     revision: 1,
     id: String(raw.projectId ?? 'imported-veldlux'),
     name: String(raw.name ?? 'Imported FieldLux Project'),
-    displayUnit: 'mm',
+    displayUnit: ext?.displayUnit === 'm' || ext?.displayUnit === 'mm' ? ext.displayUnit : 'mm',
     ambientLux: Number(settings.ambientLux ?? 50),
     layoutBrightness: Number(settings.layoutViewBrightness ?? 0.45),
     heatmapMaxLux: Number(settings.heatmapMaxLux ?? 300),
@@ -856,9 +1307,13 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     workspaceMode: 'design',
     activeStep: 'surfaces',
     venue,
-    groups: detected.groups,
+    groups: restoredGroups,
     projectors: detected.projectors,
-    fixtures: [],
+    fixtures: Array.isArray(ext?.fixtures) ? ext.fixtures : [],
+    ledWalls: Array.isArray(ext?.ledWalls) ? ext.ledWalls : undefined,
+    stageDatum: ext?.stageDatum,
+    cues: Array.isArray(ext?.cues) ? ext.cues : undefined,
+    activeCueId: ext?.activeCueId ?? null,
   };
 }
 
@@ -878,7 +1333,7 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
     objects['model_venue'] = {
       id: 'model_venue',
       type: 'model',
-      name: project.venue.fileName,
+      name: project.venue.name,
       fileName: project.venue.fileName,
       sourceUnit: 'm',
       sourceUpAxis: 'Y',
@@ -942,10 +1397,18 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
             },
           }
         : undefined,
-      // VeldLux extension (review P1 fix): per-head clearance + axis locks must
-      // survive a .flx round-trip. Unknown to FieldLux consumers, ignored there.
+      // VeldLux extension (review P1 fix): per-head clearance + axis locks + independent
+      // media/masks must survive a .flx round-trip. Unknown to FieldLux consumers, ignored there.
       minThrowClearanceM: h.minThrowClearanceM,
       lockedAxes: h.lockedAxes,
+      customMediaUrl: h.customMediaUrl,
+      mediaMode: h.mediaMode,
+      mediaName: h.mediaName,
+      mediaKind: h.mediaKind,
+      fitMode: h.fitMode,
+      targetSurface: h.targetSurface,
+      independentBackup: h.independentBackup,
+      masks: h.masks,
     };
   }
 
@@ -983,6 +1446,43 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
       heatmapReferenceLux: project.heatmapTargetLux ?? 220,
       physicalPreviewSurfaceReflectance: project.venue.reflectance,
       physicalPreviewScreenGain: project.venue.screenGain ?? 1.0,
+    },
+    veldluxExtensions: {
+      hasExplicitGroupList: true,
+      displayUnit: project.displayUnit,
+      fixtures: project.fixtures,
+      ledWalls: project.ledWalls ?? [],
+      stageDatum: project.stageDatum,
+      cues: project.cues ?? [],
+      activeCueId: project.activeCueId ?? null,
+      venueMeta: {
+        id: project.venue.id,
+        name: project.venue.name,
+        fileName: project.venue.fileName,
+        sourceKind: project.venue.sourceKind,
+        modelUrl: project.venue.modelUrl,
+        scaleVerified: project.venue.scaleVerified,
+        scaleReference: project.venue.scaleReference,
+        floorPlan: project.venue.floorPlan,
+        trusses: project.venue.trusses,
+        soffits: project.venue.soffits,
+      },
+      groupMedia: Object.fromEntries(
+        project.groups.map((g) => [
+          g.id,
+          {
+            mediaMode: g.mediaMode,
+            mediaKind: g.mediaKind,
+            mediaUrl: g.mediaUrl,
+            mediaName: g.mediaName,
+            fitMode: g.fitMode,
+            blendEnabled: g.blendEnabled,
+            canvasShape: g.canvasShape,
+            solo: g.solo,
+            muted: g.muted,
+          },
+        ]),
+      ),
     },
   };
 }
@@ -1234,10 +1734,12 @@ export function createMagicSplashPreset(): VeldLuxProject {
 
   const detected = detectSurfacesAndSlices(groups, projectors, venue);
 
+  const instanceId = `vlx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   return {
     version: '2.0',
     revision: 1,
-    id: 'veldlux-magic-splash-demo',
+    id: instanceId,
+    presetId: 'magic-splash',
     name: 'Magic Splash — The Jungle (VeldLux)',
     displayUnit: 'mm',
     ambientLux: 15,
@@ -1264,7 +1766,33 @@ export function createMagicSplashPreset(): VeldLuxProject {
  * Additional verified presets so all Magic Splash plans + 2D Floor Plan Extrusion
  * are accessible in 1 click from Web Studio and MCP!
  */
-export function createProjectFromPreset(presetId: PresetId): VeldLuxProject {
+export function normalizePlayDockStep(step: PlayDockStep): 'venue' | 'projectors' | 'mapping' | 'refine' | 'groups' | 'show' {
+  switch (step) {
+    case 'venue':
+    case 'projectors':
+    case 'mapping':
+    case 'refine':
+    case 'groups':
+    case 'show':
+      return step;
+    case 'outputs':
+      return 'projectors';
+    case 'surfaces':
+    case 'input':
+      return 'mapping';
+    case 'soft-edge':
+      return 'groups';
+    case 'masks':
+      return 'refine';
+    default:
+      return 'venue';
+  }
+}
+
+export function createProjectFromPreset(
+  presetId: PresetId,
+  options?: { startWithoutGroups?: boolean },
+): VeldLuxProject {
   if (presetId === 'magic-splash-60pj') {
     return createMagicSplashPreset();
   }
@@ -1382,11 +1910,14 @@ export function createProjectFromPreset(presetId: PresetId): VeldLuxProject {
     venueName: isBlank ? 'Blank 18×12m Studio' : '2D Floor Plan Extruded Gallery (18×12m)',
   });
 
-  const groups: ScreenGroup[] = [
-    { id: 'grp-kiri', name: 'North Wall', orientation: 'wall-left', color: '#8cff3c', blendEnabled: true, blendCurve: 's-curve', mediaMode: 'calibration-1to1', fitMode: 'stretch' },
-    { id: 'grp-kanan', name: 'South Wall', orientation: 'wall-right', color: '#ffbe28', blendEnabled: true, blendCurve: 's-curve', mediaMode: 'calibration-1to1', fitMode: 'stretch' },
-    { id: 'grp-lantai', name: 'Gallery Floor', orientation: 'floor', color: '#00ebff', blendEnabled: true, blendCurve: 's-curve', mediaMode: 'calibration-1to1', fitMode: 'stretch' },
-  ];
+  const groups: ScreenGroup[] =
+    isBlank && options?.startWithoutGroups
+      ? []
+      : [
+          { id: 'grp-kiri', name: 'North Wall', orientation: 'wall-left', color: '#8cff3c', blendEnabled: true, blendCurve: 's-curve', mediaMode: 'calibration-1to1', fitMode: 'stretch' },
+          { id: 'grp-kanan', name: 'South Wall', orientation: 'wall-right', color: '#ffbe28', blendEnabled: true, blendCurve: 's-curve', mediaMode: 'calibration-1to1', fitMode: 'stretch' },
+          { id: 'grp-lantai', name: 'Gallery Floor', orientation: 'floor', color: '#00ebff', blendEnabled: true, blendCurve: 's-curve', mediaMode: 'calibration-1to1', fitMode: 'stretch' },
+        ];
 
   const projectors = isBlank
     ? []
@@ -1422,10 +1953,12 @@ export function createProjectFromPreset(presetId: PresetId): VeldLuxProject {
       ];
 
   const detected = detectSurfacesAndSlices(groups, projectors, venue);
+  const instanceId = `vlx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   return {
     version: '2.0',
     revision: 1,
-    id: isBlank ? 'veldlux-blank-studio' : 'veldlux-2d-gallery-demo',
+    id: instanceId,
+    presetId: isBlank ? 'blank-studio' : '2d-gallery-demo',
     name: isBlank ? 'New Blank Studio (18×12m)' : 'Extruded 2D Gallery Demo (18×12m)',
     displayUnit: 'm',
     ambientLux: 10,

@@ -661,7 +661,7 @@ export const PlacementToolModal: React.FC<{
   useEscapeClose(onClose);
   const b = project.venue.bounds;
   const [kind, setKind] = useState<'floor-grid' | 'wall-span' | 'circular' | 'mirror'>('floor-grid');
-  const [groupId, setGroupId] = useState(project.groups[0]?.id ?? 'grp-lantai');
+  const [groupId, setGroupId] = useState('');
   const [specId, setSpecId] = useState('epson-eb-pu1007b-elplu03s');
   const [namePrefix, setNamePrefix] = useState('AutoPJ');
   const [yRig, setYRig] = useState(4.1);
@@ -796,12 +796,13 @@ export const PlacementToolModal: React.FC<{
 
           <div className="grid grid-cols-2 gap-2">
             <label className="block">
-              <span className="text-[11px] text-slate-400">Target Screen Group</span>
+              <span className="text-[11px] text-slate-400">Target Screen Group (Optional)</span>
               <select
                 value={groupId}
                 onChange={(e) => setGroupId(e.target.value)}
                 className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
               >
+                <option value="">Independent (No Group)</option>
                 {project.groups.map((g) => (
                   <option key={g.id} value={g.id}>
                     {g.name}

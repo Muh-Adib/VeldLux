@@ -29,6 +29,16 @@
   }
 }
 
+html[data-theme="high-contrast"] {
+  filter: contrast(1.12);
+}
+
+html[data-density="compact"] button,
+html[data-density="compact"] select,
+html[data-density="compact"] input {
+  font-size: 10px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
