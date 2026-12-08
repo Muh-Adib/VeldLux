@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { computeAtmosphereExtinction } from './atmosphere';
 import { getProjectorSpec, hydrateProjectorHead, validateHeadAgainstSpec } from './catalog';
 import { checkClearance, findNearestTruss, raycastVenue } from './geometry';
 import type {
@@ -149,6 +150,12 @@ export function computeProjectorMatrices(
 export interface MeasureHeadOptions {
   /** 0..1 atmospheric extinction density; enables Beer-Lambert attenuation (F-08 parity). */
   fogDensity?: number;
+  /** 0..100% atmospheric relative humidity; adds Mie/mist attenuation above 60% RH. */
+  relativeHumidityPct?: number;
+  /** Optional target surface reflectance override (defaults to venue.reflectance). */
+  surfaceReflectance?: number;
+  /** Optional target surface screen gain override (defaults to venue.screenGain). */
+  surfaceScreenGain?: number;
 }
 
 /**
@@ -234,18 +241,19 @@ export function measureHead(
     ((head.brightnessFactorPct ?? 100) / 100) *
     Math.max(1, head.stackCount ?? 1);
 
-  const fogBeta = (options.fogDensity ?? 0) * 0.045;
-  const atten = fogBeta > 0 ? Math.exp(-fogBeta * shiftedDistanceM) : 1.0;
+  const ext = computeAtmosphereExtinction(options.fogDensity ?? 0, options.relativeHumidityPct ?? 50);
+  const atten = ext.extinctionBeta > 0 ? ext.transmissionAtDistance(shiftedDistanceM) : 1.0;
 
   const centerLux = Math.round((effLumens / areaM2) * cosIncidence * atten);
-  const gain = venue.screenGain ?? 1.0;
-  const refl = venue.reflectance ?? 0.6;
+  const gain = options.surfaceScreenGain ?? venue.screenGain ?? 1.0;
+  const refl = options.surfaceReflectance ?? venue.reflectance ?? 0.6;
   const centerNit = Math.round(((centerLux * refl * gain) / Math.PI) * 10) / 10;
   const spec = getProjectorSpec(head.specId);
   const nativeContrast = spec.nativeContrast ?? 10000;
   const ambNit = (Math.max(0, ambientLux) * refl) / Math.PI;
-  const blackNit = Math.max(0.02, ambNit + centerNit / Math.max(500, nativeContrast));
-  const contrastRatio = Math.round(((centerNit + ambNit) / blackNit) * 10) / 10;
+  const veilNit = ((centerLux * ext.veilingScatterFraction) * 0.65) / Math.PI;
+  const blackNit = Math.max(0.02, ambNit + veilNit + centerNit / Math.max(500, nativeContrast));
+  const contrastRatio = Math.round(((centerNit + ambNit + veilNit) / blackNit) * 10) / 10;
   const pixelDensityMmPerPx = Math.round(((beamWidthM * 1000) / Math.max(1, head.resX)) * 100) / 100;
 
   // Check 4 inset corners (0.04, 0.96) for off-face misses

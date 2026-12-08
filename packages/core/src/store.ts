@@ -17,6 +17,7 @@ import { measureHead, snapHeadToNearestTruss, solveFloorGrid, solveWallSpan } fr
 import { evaluateSurfacePhotometrics } from './photometrics';
 import type {
   AmbientPreset,
+  AtmosphereSettings,
   CameraMode,
   CornerPinWarp,
   DisplayUnit,
@@ -26,16 +27,18 @@ import type {
   LedWallGroup,
   PlayDockStep,
   PolygonMask,
+  ProjectionTargetPartition,
   ProjectorHead,
   QcAuditReport,
   ScreenGroup,
-  WorkspaceMode,
-  SoftEdgeCurve,
   ShowCue,
+  SoftEdgeCurve,
   StageDatum,
   StageFixture,
+  SurfaceMaterialOverride,
   VeldLuxProject,
   Venue,
+  WorkspaceMode,
 } from './types';
 
 export type PresetId =
@@ -52,6 +55,7 @@ export interface EnvironmentPatch {
   screenGain?: number;
   fogDensity?: number;
   ventilationAch?: number;
+  atmosphere?: AtmosphereSettings;
   ceilingLidHidden?: boolean;
   wireframeOverlay?: boolean;
   faceNormalOverlay?: boolean;
@@ -138,6 +142,14 @@ export type ProjectCommand =
   | { type: 'TOGGLE_LAYER_VISIBILITY'; layerId: string; visible: boolean }
   | { type: 'ISOLATE_LAYER'; layerId: string | null }
   | { type: 'SET_LAYER_ROLE'; layerId: string; role: Venue['layers'][number]['role'] }
+  | { type: 'SET_TARGET_PARTITIONS'; partitions: ProjectionTargetPartition[] }
+  | { type: 'SET_LAYER_MATERIAL'; layerId: string; material: SurfaceMaterialOverride | undefined }
+  | {
+      type: 'APPLY_PARTITION_PLAN';
+      heads: ProjectorHead[];
+      groups?: ScreenGroup[];
+      replaceExistingPlanHeads?: boolean;
+    }
   | { type: 'SET_VENUE'; venue: Venue }
   | { type: 'VERIFY_VENUE_SCALE'; verified: boolean; reference?: string }
   | { type: 'EXTRUDE_FLOOR_PLAN'; spec: FloorPlanSpec; venueName?: string }
@@ -224,8 +236,13 @@ export class ProjectStore {
   }
 
   runQcAudit(): QcAuditReport {
-    const { venue, groups, projectors, fixtures, ambientLux } = this.state;
-    const telemetries = projectors.map((p) => measureHead(p, venue, ambientLux));
+    const { venue, groups, projectors, fixtures, ambientLux, fogDensity, atmosphere } = this.state;
+    const telemetries = projectors.map((p) =>
+      measureHead(p, venue, ambientLux, {
+        fogDensity,
+        relativeHumidityPct: atmosphere?.relativeHumidityPct,
+      }),
+    );
     const blockedHeads = telemetries.filter((t) => t.clearance === 'blocked');
     const outOfSpecHeads = telemetries.filter((t) => t.clearance === 'out-of-spec');
     const offFaceHeads = telemetries.filter((t) => (t.offFaceCorners ?? 0) > 2);
@@ -337,7 +354,10 @@ export class ProjectStore {
       `|---|---|---|---|---|---|---|---|---|---|`,
     );
     for (const h of p.projectors) {
-      const tel = measureHead(h, p.venue, p.ambientLux);
+      const tel = measureHead(h, p.venue, p.ambientLux, {
+        fogDensity: p.fogDensity,
+        relativeHumidityPct: p.atmosphere?.relativeHumidityPct,
+      });
       lines.push(
         `| ${h.name} | ${h.groupId} | (${h.position.x.toFixed(2)}, ${h.position.y.toFixed(2)}, ${h.position.z.toFixed(2)}) | ${h.mountMode} | ${h.pitchDeg}° / ${h.yawDeg}° | ${h.throwRatio.toFixed(2)} | ${h.vShiftPct}% | ${tel.axialThrowM.toFixed(2)} | ${tel.centerLux} lx | ${tel.pixelDensityMmPerPx} |`,
       );
@@ -358,7 +378,10 @@ export class ProjectStore {
     const qc = this.runQcAudit();
     const rows = p.projectors
       .map((h) => {
-        const tel = measureHead(h, p.venue, p.ambientLux);
+        const tel = measureHead(h, p.venue, p.ambientLux, {
+          fogDensity: p.fogDensity,
+          relativeHumidityPct: p.atmosphere?.relativeHumidityPct,
+        });
         return `<tr><td>${esc(h.name)}</td><td>${esc(h.mountMode)}</td><td>${h.position.x.toFixed(2)}, ${h.position.y.toFixed(2)}, ${h.position.z.toFixed(2)}</td><td>${h.pitchDeg}° / ${h.yawDeg}°</td><td>${h.throwRatio.toFixed(2)}</td><td>${h.vShiftPct}%</td><td>${tel.axialThrowM.toFixed(2)} m</td><td>${tel.centerLux} lx</td><td>${tel.pixelDensityMmPerPx} mm/px</td></tr>`;
       })
       .join('\n');
@@ -457,6 +480,9 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'TOGGLE_LAYER_VISIBILITY',
   'ISOLATE_LAYER',
   'SET_LAYER_ROLE',
+  'SET_TARGET_PARTITIONS',
+  'SET_LAYER_MATERIAL',
+  'APPLY_PARTITION_PLAN',
   'SET_VENUE',
   'VERIFY_VENUE_SCALE',
   'EXTRUDE_FLOOR_PLAN',
@@ -484,6 +510,23 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       return { ...state, layoutBrightness: Math.max(0.1, Math.min(2.0, cmd.brightness)) };
     case 'SET_ENVIRONMENT': {
       const p = cmd.patch;
+      const nextFog =
+        p.fogDensity !== undefined
+          ? Math.max(0, Math.min(1, p.fogDensity))
+          : p.atmosphere
+            ? Math.max(0, Math.min(1, p.atmosphere.fogDensity))
+            : state.fogDensity;
+      const nextAtmos = p.atmosphere
+        ? {
+            ...p.atmosphere,
+            fogDensity: nextFog ?? p.atmosphere.fogDensity,
+          }
+        : state.atmosphere && p.fogDensity !== undefined
+          ? {
+              ...state.atmosphere,
+              fogDensity: nextFog ?? state.atmosphere.fogDensity,
+            }
+          : state.atmosphere;
       return {
         ...state,
         ambientLux: p.ambientLux !== undefined ? Math.max(0, p.ambientLux) : state.ambientLux,
@@ -492,9 +535,9 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
           p.layoutBrightness !== undefined
             ? Math.max(0.05, Math.min(2.0, p.layoutBrightness))
             : state.layoutBrightness,
-        fogDensity:
-          p.fogDensity !== undefined ? Math.max(0, Math.min(1, p.fogDensity)) : state.fogDensity,
+        fogDensity: nextFog,
         ventilationAch: p.ventilationAch ?? state.ventilationAch,
+        atmosphere: nextAtmos,
         wireframeOverlay: p.wireframeOverlay ?? state.wireframeOverlay,
         faceNormalOverlay: p.faceNormalOverlay ?? state.faceNormalOverlay,
         humanReferenceVisible: p.humanReferenceVisible ?? state.humanReferenceVisible,
@@ -1019,6 +1062,47 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
           ),
         },
       });
+    case 'SET_TARGET_PARTITIONS':
+      return {
+        ...state,
+        targetPartitions: cmd.partitions,
+      };
+    case 'SET_LAYER_MATERIAL': {
+      const nextLayers = state.venue.layers.map((l) =>
+        l.id === cmd.layerId ? { ...l, materialOverride: cmd.material } : l,
+      );
+      const nextPartitions = state.targetPartitions?.map((tp) =>
+        tp.layerId === cmd.layerId && cmd.material
+          ? {
+              ...tp,
+              materialPresetId: cmd.material.presetId,
+              reflectance: cmd.material.reflectance,
+              screenGain: cmd.material.screenGain,
+            }
+          : tp,
+      );
+      return {
+        ...state,
+        venue: { ...state.venue, layers: nextLayers },
+        targetPartitions: nextPartitions,
+      };
+    }
+    case 'APPLY_PARTITION_PLAN': {
+      const replaceExisting = cmd.replaceExistingPlanHeads ?? true;
+      const incomingHeadIds = new Set(cmd.heads.map((h) => h.id));
+      const baseProjectors = replaceExisting
+        ? state.projectors.filter((p) => !p.id.startsWith('pj-plan-') && !incomingHeadIds.has(p.id))
+        : state.projectors.filter((p) => !incomingHeadIds.has(p.id));
+      const incomingGroupIds = new Set((cmd.groups ?? []).map((g) => g.id));
+      const baseGroups = replaceExisting
+        ? state.groups.filter((g) => !g.id.startsWith('grp-plan-') && !incomingGroupIds.has(g.id))
+        : state.groups.filter((g) => !incomingGroupIds.has(g.id));
+      return recomputeSurfacesInState({
+        ...state,
+        projectors: [...baseProjectors, ...cmd.heads],
+        groups: [...baseGroups, ...(cmd.groups ?? [])],
+      });
+    }
     case 'SET_VENUE':
       return recomputeSurfacesInState({ ...state, venue: cmd.venue });
     case 'VERIFY_VENUE_SCALE':

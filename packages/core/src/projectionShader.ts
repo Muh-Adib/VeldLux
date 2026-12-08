@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { computeAtmosphereExtinction } from './atmosphere';
 import { evaluatePolygonMasks, solveInverseHomography } from './blending';
 import { computeProjectorMatrices } from './optics';
 import type {
@@ -624,13 +625,14 @@ void main() {
       }
     }
 
-    float optGain = clamp((lux / 210.0) * uScreenGain, 0.0, 2.2);
+    float optGain = clamp((lux / 210.0) * uScreenGain * (0.45 + 0.55 * uReflectance), 0.0, 2.2);
     accumProjRgb += texRgb * weight * mix(0.88, optGain, 0.45);
   }
 
   // Physical base shading factor (used for Heatmap & Simulation mode — unaffected by studio brightness)
   float hemi = 0.55 + 0.45 * clamp(nW.y * 0.5 + 0.5, 0.0, 1.0);
-  float ambWash = clamp(uAmbientLux / 450.0, 0.0, 0.65);
+  float ambWash = clamp((uAmbientLux * max(0.15, uReflectance)) / 420.0, 0.0, 0.85);
+  float simDayWash = clamp(log2(1.0 + uAmbientLux * 0.02) / 9.5, 0.0, 0.92);
   vec3 physBaseLit = uBaseWallColor * (uClayBrightness * hemi + ambWash);
 
   if (uHeatmapMode > 0) {
@@ -687,8 +689,13 @@ void main() {
     return;
   }
 
-  // Simulation mode (2): strictly physical ambient + projector lumens
-  vec3 combined = physBaseLit + accumProjRgb * (1.0 - ambWash * 0.45);
+  // Simulation mode (2): strictly physical ambient + projector lumens + surface reflectance + atmospheric fog/humidity washout
+  float fogVeil = clamp(uFogBeta * 8.0, 0.0, 0.35);
+  float projContrastAtten = (1.0 - simDayWash * 0.88) * (1.0 - fogVeil * 0.5);
+  vec3 simSurface = mix(uBaseWallColor * 0.65, uSourceAlbedoColor, 0.45);
+  vec3 simAmbient = simSurface * (uReflectance * (uClayBrightness * hemi + ambWash * 1.45) + simDayWash * 0.95);
+  vec3 simFogHaze = vec3(0.55, 0.62, 0.72) * (fogVeil * 0.35 * projCoverage);
+  vec3 combined = simAmbient + accumProjRgb * max(0.06, projContrastAtten) + simFogHaze;
   vec3 mapped = combined / (1.0 + combined * 0.18);
   gl_FragColor = vec4(mapped, 1.0);
 }
@@ -727,11 +734,17 @@ export function createVenueReceiverMaterial(params: {
   viewportBrightness?: number;
   sourceColorHex?: string;
   sourceTexture?: THREE.Texture;
+  reflectanceOverride?: number;
+  screenGainOverride?: number;
 }): THREE.ShaderMaterial {
   const gTex = Array.from({ length: MAX_GPU_TEXTURE_SLOTS }, (_, idx) => params.groupTextures[idx] ?? FALLBACK_WHITE_TEX);
   const baseCol = params.isFloorLayer ? new THREE.Color('#141c27') : new THREE.Color('#1f2937');
   const sourceCol = new THREE.Color(params.sourceColorHex ?? (params.isFloorLayer ? '#94a3b8' : '#cbd5e1'));
   const vMode = params.visualMode ?? 'studio';
+  const ext = computeAtmosphereExtinction(
+    params.project.fogDensity ?? 0,
+    params.project.atmosphere?.relativeHumidityPct ?? 50,
+  );
 
   return new THREE.ShaderMaterial({
     vertexShader: VERTEX_SHADER,
@@ -757,10 +770,10 @@ export function createVenueReceiverMaterial(params: {
       uGroupTex11: { value: gTex[11] },
       uBaseWallColor: { value: baseCol },
       uClayBrightness: { value: params.project.layoutBrightness },
-      uReflectance: { value: params.project.venue.reflectance ?? 0.6 },
-      uScreenGain: { value: params.project.venue.screenGain ?? 1.0 },
+      uReflectance: { value: params.reflectanceOverride ?? params.project.venue.reflectance ?? 0.6 },
+      uScreenGain: { value: params.screenGainOverride ?? params.project.venue.screenGain ?? 1.0 },
       uAmbientLux: { value: params.project.ambientLux ?? 0 },
-      uFogBeta: { value: (params.project.fogDensity ?? 0) * 0.045 },
+      uFogBeta: { value: ext.extinctionBeta },
       uHeatmapMode: { value: HEATMAP_MODE_ID[params.project.heatmapMode ?? 'off'] },
       uHeatmapScale: { value: HEATMAP_SCALE_ID[params.project.heatmapScale ?? 'absolute'] },
       uHeatmapMaxLux: { value: params.project.heatmapMaxLux ?? 350 },
@@ -789,6 +802,8 @@ export function updateVenueReceiverUniforms(
     viewportBrightness?: number;
     sourceColorHex?: string;
     sourceTexture?: THREE.Texture;
+    reflectanceOverride?: number;
+    screenGainOverride?: number;
   },
 ): void {
   const u = mat.uniforms;
@@ -807,11 +822,15 @@ export function updateVenueReceiverUniforms(
       u[key].value = groupTextures[i] ?? FALLBACK_WHITE_TEX;
     }
   }
+  const ext = computeAtmosphereExtinction(
+    project.fogDensity ?? 0,
+    project.atmosphere?.relativeHumidityPct ?? 50,
+  );
   u.uClayBrightness.value = project.layoutBrightness;
-  u.uReflectance.value = project.venue.reflectance ?? 0.6;
-  u.uScreenGain.value = project.venue.screenGain ?? 1.0;
+  u.uReflectance.value = visualOptions?.reflectanceOverride ?? project.venue.reflectance ?? 0.6;
+  u.uScreenGain.value = visualOptions?.screenGainOverride ?? project.venue.screenGain ?? 1.0;
   u.uAmbientLux.value = project.ambientLux ?? 0;
-  u.uFogBeta.value = (project.fogDensity ?? 0) * 0.045;
+  u.uFogBeta.value = ext.extinctionBeta;
   u.uHeatmapMode.value = HEATMAP_MODE_ID[project.heatmapMode ?? 'off'];
   u.uHeatmapScale.value = HEATMAP_SCALE_ID[project.heatmapScale ?? 'absolute'];
   u.uHeatmapMaxLux.value = project.heatmapMaxLux ?? 350;

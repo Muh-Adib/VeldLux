@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { computeAtmosphereExtinction } from './atmosphere';
 import { applyHomographyUV, evaluatePolygonMasks, evaluateQuadEdgeBlend, solveInverseHomography } from './blending';
 import { getProjectorSpec } from './catalog';
 import { ensureDefaultMagicSplashMesh, raycastVenue, resolveVenueFloorZones } from './geometry';
@@ -80,7 +81,11 @@ export function evaluatePointPhotometrics(
 ): PhotometricCell {
   ensureDefaultMagicSplashMesh(project.venue);
   const active = preparedList ?? prepareActiveProjectors(project);
-  const fogBeta = (project.fogDensity ?? 0) * 0.045; // Beer-Lambert extinction (m^-1)
+  const ext = computeAtmosphereExtinction(
+    project.fogDensity ?? 0,
+    project.atmosphere?.relativeHumidityPct ?? 50,
+  );
+  const fogBeta = ext.extinctionBeta; // Beer-Lambert + high-humidity extinction (m^-1)
 
   let totalLux = 0;
   let bestMmPerPx = Infinity;
@@ -173,14 +178,16 @@ export function evaluatePointPhotometrics(
   const gain = project.venue.screenGain ?? 1.0;
   const nit = (totalLux * refl * gain) / Math.PI;
   const ambNit = (Math.max(0, project.ambientLux) * refl) / Math.PI;
-  const blackNit = Math.max(0.02, ambNit + nit / Math.max(500, weightedNativeCr));
-  const contrastRatio = (nit + ambNit) / blackNit;
+  const veilNit = ((totalLux * ext.veilingScatterFraction) * 0.65) / Math.PI;
+  const blackNit = Math.max(0.02, ambNit + veilNit + nit / Math.max(500, weightedNativeCr));
+  const contrastRatio = (nit + ambNit + veilNit) / blackNit;
 
   const cellAssumptions = [
     `reflectance=${refl}`,
     `screenGain=${gain}`,
     `ambientLux=${project.ambientLux}`,
     `fogDensity=${project.fogDensity ?? 0}`,
+    `relativeHumidityPct=${project.atmosphere?.relativeHumidityPct ?? 50}`,
   ];
 
   return {

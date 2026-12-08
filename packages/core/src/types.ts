@@ -43,6 +43,89 @@ export type AmbientPreset =
   | 'work-lights'
   | 'custom';
 
+export type AtmospherePreset =
+  | 'dry-indoor'
+  | 'humid-waterpark'
+  | 'stage-haze'
+  | 'heavy-fog'
+  | 'outdoor-mist'
+  | 'custom';
+
+export type LightingScenarioPreset =
+  | 'dark-room'
+  | 'indoor-dim'
+  | 'indoor-bright'
+  | 'outdoor-night'
+  | 'dusk-twilight'
+  | 'overcast-daylight'
+  | 'bright-daylight'
+  | 'custom';
+
+export type SurfaceMaterialPresetId =
+  | 'matte-white-screen'
+  | 'white-gypsum-wall'
+  | 'concrete-grey'
+  | 'dark-charcoal'
+  | 'wet-pool-surface'
+  | 'matte-wood'
+  | 'custom';
+
+export interface SurfaceMaterialOverride {
+  presetId: SurfaceMaterialPresetId;
+  label: string;
+  reflectance: number;
+  screenGain: number;
+  provenance: 'estimated:preset' | 'measured:user';
+}
+
+export interface AtmosphereSettings {
+  preset: AtmospherePreset;
+  relativeHumidityPct: number;
+  fogDensity: number;
+  temperatureC?: number;
+  ambientScenario: LightingScenarioPreset;
+  ambientLuxProvenance: 'estimated:preset' | 'measured:user';
+  viewingDistanceM?: number;
+}
+
+export type PartitionOrientation =
+  | 'wall-left'
+  | 'wall-right'
+  | 'wall-front'
+  | 'wall-back'
+  | 'floor'
+  | 'ceiling'
+  | 'pillar'
+  | 'custom';
+
+export interface ProjectionTargetPartition {
+  id: string;
+  name: string;
+  layerId: string;
+  orientation: PartitionOrientation;
+  normal: Vec3;
+  bounds: Box3Bounds;
+  widthM: number;
+  heightM: number;
+  areaM2: number;
+  availableThrowM: number;
+  mountY: number;
+  enabled: boolean;
+  materialPresetId: SurfaceMaterialPresetId;
+  reflectance: number;
+  screenGain: number;
+  targetOverlapPct: number;
+  subZonesX: number;
+  subZonesY: number;
+  note?: string;
+}
+
+export type FeasibilityGrade =
+  | 'immersive-excellent'
+  | 'analytical-good'
+  | 'basic-marginal'
+  | 'unreadable-fail';
+
 export type ProjectorPatternOverlay =
   | 'none'
   | 'border'
@@ -74,6 +157,7 @@ export interface VenueLayer {
   isolated?: boolean;
   bounds: Box3Bounds;
   triangleCount: number;
+  materialOverride?: SurfaceMaterialOverride;
 }
 
 export interface RiggingTruss {
@@ -530,6 +614,8 @@ export interface VeldLuxProject {
   showHeatmapValues?: boolean;
   fogDensity?: number; // 0..1 atmospheric extinction
   ventilationAch?: number;
+  atmosphere?: AtmosphereSettings;
+  targetPartitions?: ProjectionTargetPartition[];
   wireframeOverlay?: boolean;
   faceNormalOverlay?: boolean;
   humanReferenceVisible?: boolean;

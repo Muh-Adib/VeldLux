@@ -3,21 +3,29 @@ import { resolve } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
+  ATMOSPHERE_PRESETS,
   assignShowMedia,
   buildCalibrationSpec,
   createMagicSplashPreset,
   createProjectFromPreset,
   evaluateSurfacePhotometrics,
+  extractVenueTargetPartitions,
   importFlxJson,
+  LIGHTING_SCENARIO_PRESETS,
   loadVenueFrom3DAsset,
+  materializePartitionPlanToHeads,
   measureHead,
   parseDxfToFloorPlan,
+  planVenueProjectorsAndFeasibility,
   PROJECTOR_CATALOG,
   ProjectStore,
+  resolveDefaultAtmosphereSettings,
   sampleLensView13Pt,
   solveFloorGrid,
   solveGroupSeams,
   solveWallSpan,
+  splitTargetPartition,
+  SURFACE_MATERIAL_PRESETS,
   type FloorPlanSpec,
   type PresetId,
 } from '@veldlux/core';
@@ -625,5 +633,292 @@ server.tool(
   }),
 );
 
-const transport = new StdioServerTransport();
-await server.connect(transport);
+server.tool(
+  'venue_partition_targets',
+  'Auto-detect, split, or enable/disable 3D projection target partitions (walls, floor, optional pillars/ceiling) on the active venue and sync via LiveSync.',
+  {
+    includePillars: z.boolean().optional(),
+    includeCeiling: z.boolean().optional(),
+    targetOverlapPct: z.number().min(0).max(45).optional(),
+    splitPartitionId: z.string().optional(),
+    cols: z.number().int().min(1).max(6).optional(),
+    rows: z.number().int().min(1).max(4).optional(),
+    enablePartitionIds: z.array(z.string()).optional(),
+    disablePartitionIds: z.array(z.string()).optional(),
+    reextract: z.boolean().default(false),
+  },
+  async ({
+    includePillars,
+    includeCeiling,
+    targetOverlapPct,
+    splitPartitionId,
+    cols,
+    rows,
+    enablePartitionIds,
+    disablePartitionIds,
+    reextract,
+  }) => {
+    const s = store.getState();
+    let partitions =
+      reextract || !s.targetPartitions || s.targetPartitions.length === 0
+        ? extractVenueTargetPartitions(s.venue, {
+            includePillars,
+            includeCeiling,
+            targetOverlapPct,
+          })
+        : s.targetPartitions.map((p) => ({ ...p }));
+
+    if (splitPartitionId && ((cols ?? 1) > 1 || (rows ?? 1) > 1)) {
+      partitions = partitions.flatMap((p) =>
+        p.id === splitPartitionId ? splitTargetPartition(p, cols ?? 1, rows ?? 1) : [p],
+      );
+    }
+
+    const enableSet = new Set(enablePartitionIds ?? []);
+    const disableSet = new Set(disablePartitionIds ?? []);
+    partitions = partitions.map((p) => ({
+      ...p,
+      targetOverlapPct: targetOverlapPct ?? p.targetOverlapPct,
+      enabled: enableSet.has(p.id) ? true : disableSet.has(p.id) ? false : p.enabled,
+    }));
+
+    store.dispatch({ type: 'SET_TARGET_PARTITIONS', partitions });
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              venueName: s.venue.name,
+              partitionCount: partitions.length,
+              enabledCount: partitions.filter((p) => p.enabled).length,
+              partitions,
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'venue_surface_material_set',
+  'Assign realistic physical reflectance & screen gain (preset or user-measured) to a venue layer & matching projection target partitions.',
+  {
+    layerId: z.string(),
+    presetId: z
+      .enum([
+        'matte-white-screen',
+        'white-gypsum-wall',
+        'concrete-grey',
+        'dark-charcoal',
+        'wet-pool-surface',
+        'matte-wood',
+        'custom',
+      ])
+      .optional(),
+    reflectance: z.number().min(0.05).max(0.98).optional(),
+    screenGain: z.number().min(0.4).max(3.0).optional(),
+    provenance: z.enum(['estimated:preset', 'measured:user']).default('estimated:preset'),
+    reset: z.boolean().default(false),
+  },
+  async ({ layerId, presetId, reflectance, screenGain, provenance, reset }) => {
+    if (reset) {
+      store.dispatch({ type: 'SET_LAYER_MATERIAL', layerId, material: undefined });
+    } else {
+      const pid = presetId ?? 'white-gypsum-wall';
+      const preset = pid !== 'custom' ? SURFACE_MATERIAL_PRESETS[pid] : undefined;
+      store.dispatch({
+        type: 'SET_LAYER_MATERIAL',
+        layerId,
+        material: {
+          presetId: pid,
+          label: preset?.label ?? 'Custom Surface Material',
+          reflectance: reflectance ?? preset?.reflectance ?? 0.65,
+          screenGain: screenGain ?? preset?.screenGain ?? 1.0,
+          provenance,
+        },
+      });
+    }
+    const next = store.getState();
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              layer: next.venue.layers.find((l) => l.id === layerId) ?? null,
+              matchingPartitions: (next.targetPartitions ?? []).filter((p) => p.layerId === layerId),
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'environment_atmosphere_configure',
+  'Configure realistic humidity (% RH), fog density, lighting scenario (dark-room to bright-daylight), and viewing distance for atmospheric extinction & contrast simulation.',
+  {
+    atmospherePreset: z
+      .enum(['dry-indoor', 'humid-waterpark', 'stage-haze', 'heavy-fog', 'outdoor-mist', 'custom'])
+      .optional(),
+    relativeHumidityPct: z.number().min(0).max(100).optional(),
+    fogDensity: z.number().min(0).max(1).optional(),
+    lightingScenario: z
+      .enum([
+        'dark-room',
+        'indoor-dim',
+        'indoor-bright',
+        'outdoor-night',
+        'dusk-twilight',
+        'overcast-daylight',
+        'bright-daylight',
+        'custom',
+      ])
+      .optional(),
+    ambientLux: z.number().min(0).optional(),
+    ambientLuxProvenance: z.enum(['estimated:preset', 'measured:user']).optional(),
+    viewingDistanceM: z.number().min(0.5).max(100).optional(),
+  },
+  async ({
+    atmospherePreset,
+    relativeHumidityPct,
+    fogDensity,
+    lightingScenario,
+    ambientLux,
+    ambientLuxProvenance,
+    viewingDistanceM,
+  }) => {
+    const s = store.getState();
+    const curAtmos = resolveDefaultAtmosphereSettings(s.ambientLux, s.fogDensity ?? 0, s.atmosphere);
+    const atmMeta =
+      atmospherePreset && atmospherePreset !== 'custom'
+        ? ATMOSPHERE_PRESETS[atmospherePreset]
+        : undefined;
+    const lightMeta =
+      lightingScenario && lightingScenario !== 'custom'
+        ? LIGHTING_SCENARIO_PRESETS[lightingScenario]
+        : undefined;
+
+    const nextLux = ambientLux ?? lightMeta?.ambientLux ?? s.ambientLux;
+    const nextFog = fogDensity ?? atmMeta?.fogDensity ?? s.fogDensity ?? 0;
+    const nextRh = relativeHumidityPct ?? atmMeta?.relativeHumidityPct ?? curAtmos.relativeHumidityPct;
+    const nextAtmos = {
+      ...curAtmos,
+      preset: atmospherePreset ?? curAtmos.preset,
+      relativeHumidityPct: nextRh,
+      fogDensity: nextFog,
+      ambientScenario: lightingScenario ?? curAtmos.ambientScenario,
+      ambientLuxProvenance:
+        ambientLuxProvenance ?? (ambientLux !== undefined ? 'measured:user' : 'estimated:preset'),
+      viewingDistanceM: viewingDistanceM ?? curAtmos.viewingDistanceM,
+    };
+
+    store.dispatch({
+      type: 'SET_ENVIRONMENT',
+      patch: {
+        ambientLux: nextLux,
+        fogDensity: nextFog,
+        atmosphere: nextAtmos,
+      },
+    });
+    const next = store.getState();
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              ambientLux: next.ambientLux,
+              fogDensity: next.fogDensity,
+              atmosphere: next.atmosphere,
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'projector_feasibility_plan',
+  'Calculate exact projector counts across all partitioned 3D target surfaces, model comparisons, AVIXA contrast feasibility (ambient light + humidity + surface reflectance), and optionally apply placed projectors to the 3D scene.',
+  {
+    specId: z.string().default('epson-eb-l630su'),
+    compareSpecIds: z.array(z.string()).optional(),
+    stackCount: z.number().int().min(1).max(4).default(1),
+    brightnessFactorPct: z.number().min(10).max(100).default(100),
+    targetOverlapPct: z.number().min(0).max(45).optional(),
+    applyToScene: z.boolean().default(false),
+    createGroupsPerPartition: z.boolean().default(false),
+  },
+  async ({
+    specId,
+    compareSpecIds,
+    stackCount,
+    brightnessFactorPct,
+    targetOverlapPct,
+    applyToScene,
+    createGroupsPerPartition,
+  }) => {
+    const s = store.getState();
+    const plan = planVenueProjectorsAndFeasibility(s, {
+      specId,
+      compareSpecIds,
+      stackCount,
+      brightnessFactorPct,
+      targetOverlapPct,
+    });
+    let appliedHeads = 0;
+    let appliedGroups = 0;
+    if (applyToScene) {
+      const mat = materializePartitionPlanToHeads(s.venue, plan, { createGroupsPerPartition });
+      store.dispatch({
+        type: 'APPLY_PARTITION_PLAN',
+        heads: mat.heads,
+        groups: mat.groups,
+        replaceExistingPlanHeads: true,
+      });
+      appliedHeads = mat.heads.length;
+      appliedGroups = mat.groups.length;
+    }
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              ...plan,
+              appliedToScene: applyToScene,
+              appliedHeads,
+              appliedGroups,
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  },
+);
+
+const bridgeOnly =
+  process.env.VELDLUX_BRIDGE_ONLY === '1' || process.argv.includes('--daemon');
+
+if (bridgeOnly) {
+  console.log(
+    `[veldlux-mcp-daemon] LiveSync bridge ready at http://127.0.0.1:${process.env.VELDLUX_WS_PORT ?? 4310} (tools: 26)`,
+  );
+  setInterval(() => {}, 60_000);
+} else {
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+}

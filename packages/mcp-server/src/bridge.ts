@@ -1,5 +1,9 @@
 import type { ProjectCommand, ProjectStore, SyncMessage } from '@veldlux/core';
-import { evaluateSurfacePhotometrics } from '@veldlux/core';
+import {
+  evaluateSurfacePhotometrics,
+  extractVenueTargetPartitions,
+  planVenueProjectorsAndFeasibility,
+} from '@veldlux/core';
 
 /**
  * LiveSyncBridge:
@@ -45,6 +49,46 @@ export function startLiveSyncBridge(store: ProjectStore, port = 4310) {
         const clientId = url.searchParams.get('clientId') ?? `tab-${Date.now()}`;
         if (srv.upgrade(req, { data: { clientId } })) return;
         return new Response('Upgrade failed', { status: 400 });
+      }
+      if (url.pathname === '/api/health') {
+        const s = store.getState();
+        const boundPort = url.port || String(port);
+        return Response.json(
+          {
+            ok: true,
+            service: 'veldlux-mcp-livesync',
+            wsUrl: `ws://127.0.0.1:${boundPort}/ws`,
+            clients: clients.size,
+            venueName: s.venue.name,
+            projectorCount: s.projectors.length,
+            toolCount: 26,
+          },
+          { headers: { 'access-control-allow-origin': '*' } },
+        );
+      }
+      if (url.pathname === '/api/partitions') {
+        const s = store.getState();
+        const partitions = s.targetPartitions ?? extractVenueTargetPartitions(s.venue);
+        return Response.json(
+          { venueId: s.venue.id, venueName: s.venue.name, partitions },
+          { headers: { 'access-control-allow-origin': '*' } },
+        );
+      }
+      if (url.pathname === '/api/feasibility') {
+        const specId = url.searchParams.get('specId') ?? 'epson-eb-l630su';
+        const stackCount = Number(url.searchParams.get('stackCount') ?? 1);
+        const targetOverlapPct = url.searchParams.get('overlapPct')
+          ? Number(url.searchParams.get('overlapPct'))
+          : undefined;
+        const plan = planVenueProjectorsAndFeasibility(store.getState(), {
+          specId,
+          stackCount: Number.isFinite(stackCount) ? stackCount : 1,
+          targetOverlapPct:
+            targetOverlapPct !== undefined && Number.isFinite(targetOverlapPct)
+              ? targetOverlapPct
+              : undefined,
+        });
+        return Response.json(plan, { headers: { 'access-control-allow-origin': '*' } });
       }
       if (url.pathname === '/api/state') {
         return Response.json(store.getState());

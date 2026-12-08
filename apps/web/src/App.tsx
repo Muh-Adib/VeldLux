@@ -61,6 +61,7 @@ import {
 } from './lib/projectRehydration';
 import { Viewport3D, type Import3DBannerState, type MeasurePoints } from './components/Viewport3D';
 import { AddProjectorPopover } from './components/AddProjectorPopover';
+import { FeasibilityPlannerModal } from './components/FeasibilityPlannerModal';
 import { connectLiveSync, type LiveSyncClient } from './lib/liveSync';
 import {
   downloadBinary,
@@ -112,6 +113,7 @@ export const App: React.FC = () => {
   const [lensViewHeadId, setLensViewHeadId] = useState<string | null>(null);
   const [floorPlanModalOpen, setFloorPlanModalOpen] = useState(false);
   const [placementModalOpen, setPlacementModalOpen] = useState(false);
+  const [feasibilityOpen, setFeasibilityOpen] = useState(false);
   const [qcModalOpen, setQcModalOpen] = useState(false);
   const [mediaManagerOpen, setMediaManagerOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
@@ -764,6 +766,7 @@ export const App: React.FC = () => {
         onToggleHeatmap={() => setHeatmapOpen((h) => !h)}
         onOpenFloorPlanStudio={() => setFloorPlanModalOpen(true)}
         onOpenPlacementTool={() => setPlacementModalOpen(true)}
+        onOpenFeasibilityPlanner={() => setFeasibilityOpen(true)}
         onOpenAddProjector={() => setAddProjectorOpen(true)}
         onOpenQcModal={() => setQcModalOpen(true)}
         onImport3DModel={handleImport3DModel}
@@ -1481,6 +1484,7 @@ export const App: React.FC = () => {
         }
         onOpenAddProjector={() => setAddProjectorOpen(true)}
         onOpenPlacementTool={() => setPlacementModalOpen(true)}
+        onOpenFeasibilityPlanner={() => setFeasibilityOpen(true)}
         onOpenLensView={(head) => setLensViewHeadId(head.id)}
         onImport3DFile={(file) => void handleImport3DModel(file)}
         onFitCamera={() => setFitCameraTick((n) => n + 1)}
@@ -1629,6 +1633,36 @@ export const App: React.FC = () => {
           onClose={() => setQcModalOpen(false)}
         />
       )}
+
+      <FeasibilityPlannerModal
+        open={feasibilityOpen}
+        project={project}
+        onClose={() => setFeasibilityOpen(false)}
+        onSavePartitions={(partitions) =>
+          dispatch({ type: 'SET_TARGET_PARTITIONS', partitions })
+        }
+        onSetLayerMaterial={(layerId, material) =>
+          dispatch({ type: 'SET_LAYER_MATERIAL', layerId, material })
+        }
+        onApplyEnvironment={(patch, switchToSim) => {
+          dispatch({ type: 'SET_ENVIRONMENT', patch });
+          if (switchToSim) handleVisualModeChange('simulation');
+          flashNotice(
+            `Lingkungan & atmosfer diperbarui (${patch.ambientLux ?? project.ambientLux} lx, fog ${Math.round((patch.fogDensity ?? project.fogDensity ?? 0) * 100)}%)`,
+          );
+        }}
+        onSetVisualMode={handleVisualModeChange}
+        onApplyProjectors={(heads, groups, summaryText) => {
+          dispatch({
+            type: 'APPLY_PARTITION_PLAN',
+            heads,
+            groups,
+            replaceExistingPlanHeads: true,
+          });
+          if (heads[0]?.id) setSelectedId(heads[0].id);
+          flashNotice(summaryText);
+        }}
+      />
     </div>
   );
 };

@@ -48,6 +48,7 @@ interface TopBarProps {
   onToggleHeatmap: () => void;
   onOpenFloorPlanStudio: () => void;
   onOpenPlacementTool: () => void;
+  onOpenFeasibilityPlanner?: () => void;
   onOpenAddProjector?: () => void;
   onOpenQcModal: () => void;
   onOpenMediaManager: () => void;
@@ -106,6 +107,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   lastSavedAt,
   saveError,
   onOpenPlacementTool,
+  onOpenFeasibilityPlanner,
   onOpenAddProjector,
   onOpenQcModal,
   onImport3DModel,
@@ -397,6 +399,18 @@ export const TopBar: React.FC<TopBarProps> = ({
           <PlusSquare className="h-3.5 w-3.5 text-emerald-400" />
           Array
         </button>
+
+        {onOpenFeasibilityPlanner && (
+          <button
+            type="button"
+            data-testid="topbar-feasibility-btn"
+            onClick={onOpenFeasibilityPlanner}
+            title="Partisi Target 3D, Hitung Jumlah Proyektor & Simulasi Atmosfer/Kelayakan"
+            className="flex items-center gap-1 whitespace-nowrap rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-1 font-medium text-cyan-200 hover:bg-cyan-500/25"
+          >
+            Plan
+          </button>
+        )}
 
         <button
           type="button"

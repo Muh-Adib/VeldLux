@@ -450,6 +450,8 @@ function VenueMeshRenderer({
           viewportBrightness,
           sourceColorHex: buf?.sourceMaterial?.baseColorHex,
           sourceTexture: buf?.sourceTexture,
+          reflectanceOverride: layer.materialOverride?.reflectance,
+          screenGainOverride: layer.materialOverride?.screenGain,
         }),
       );
     }
@@ -482,13 +484,17 @@ function VenueMeshRenderer({
   }, [layerMaterials]);
 
   useEffect(() => {
+    const layerById = new Map(project.venue.layers.map((l) => [l.id, l]));
     for (const [layerId, mat] of layerMaterials.entries()) {
       const buf = rawBufferMap.get(layerId);
+      const layer = layerById.get(layerId);
       updateVenueReceiverUniforms(mat, packed, project, groupTextures, shadowAtlasRT.texture, {
         visualMode,
         viewportBrightness,
         sourceColorHex: buf?.sourceMaterial?.baseColorHex,
         sourceTexture: buf?.sourceTexture,
+        reflectanceOverride: layer?.materialOverride?.reflectance,
+        screenGainOverride: layer?.materialOverride?.screenGain,
       });
       mat.wireframe = Boolean(project.wireframeOverlay);
     }
