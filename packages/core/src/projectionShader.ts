@@ -21,7 +21,7 @@ export const UNMAPPED_MEDIA_SLOT = -1;
 export const MAX_SHADOW_DIST_M = 90.0;
 const TABLE_WIDTH = 12; // 12 RGBA32F texels per projector row
 const MASK_ATLAS_GRID = 8; // 8x8 tiles = 64 projectors
-const MASK_TILE_PX = 48; // 384x384 RGBA8 mask LUT texture
+export const MASK_TILE_PX = 128; // 1024x1024 RGBA8 mask LUT texture (2.67x sharper mask edges)
 
 export interface MediaSlotSource {
   slot: number;
@@ -649,7 +649,7 @@ void main() {
 
     float mCol = mod(float(i), 8.0);
     float mRow = floor(float(i) / 8.0);
-    vec2 maskUv = (vec2(mCol, mRow) + clamp(rawUv, 0.01, 0.99)) / 8.0;
+    vec2 maskUv = (vec2(mCol, mRow) + clamp(warpedUv, 0.004, 0.996)) / 8.0;
     float wMask = texture2D(uMaskAtlas, maskUv).r;
     if (wMask <= 0.002) continue;
 

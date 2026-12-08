@@ -338,6 +338,12 @@ export function startLiveSyncBridge(
         if (!auth.authorized) {
           return unauthorizedResponse('MCP requires valid ?session=<id> and Authorization: Bearer <token>');
         }
+        if (req.method === 'GET') {
+          return Response.json(
+            { ok: false, code: 'METHOD_NOT_ALLOWED', error: 'Stateless Streamable HTTP MCP endpoint does not open standalone GET SSE streams; use POST /mcp or LiveSync /ws.' },
+            { status: 405, headers: withCors({ allow: 'POST, OPTIONS' }) },
+          );
+        }
         if (!createMcpServer) {
           return Response.json(
             { ok: false, error: 'MCP HTTP transport not configured on this bridge' },
