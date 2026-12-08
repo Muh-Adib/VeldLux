@@ -1095,7 +1095,9 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       const replaceExisting = cmd.replaceExistingPlanHeads ?? true;
       const incomingHeadIds = new Set(cmd.heads.map((h) => h.id));
       const baseProjectors = replaceExisting
-        ? state.projectors.filter((p) => !p.id.startsWith('pj-plan-') && !incomingHeadIds.has(p.id))
+        ? state.projectors.filter(
+            (p) => !p.id.startsWith('pj-plan-') && !p.id.startsWith('ms-') && !incomingHeadIds.has(p.id),
+          )
         : state.projectors.filter((p) => !incomingHeadIds.has(p.id));
       const incomingGroupIds = new Set((cmd.groups ?? []).map((g) => g.id));
       const baseGroups = replaceExisting

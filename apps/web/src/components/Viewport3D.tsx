@@ -419,14 +419,29 @@ function VenueMeshRenderer({
     };
   }, []);
 
-  // Pack active projectors into GPU DataTextures
+  // Pack active projectors into GPU DataTextures (reallocate cleanly on WebGL context restore & dispose on unmount)
   const packedRef = useRef<PackedProjectorGpuData | undefined>(undefined);
+  const packedEpochRef = useRef<number>(gpuEpoch);
   const packed = useMemo(() => {
     void headSlotMap;
+    if (packedEpochRef.current !== gpuEpoch && packedRef.current) {
+      packedRef.current.paramTexture.dispose();
+      packedRef.current.maskAtlasTexture.dispose();
+      packedRef.current = undefined;
+    }
+    packedEpochRef.current = gpuEpoch;
     const next = packProjectorsForGpu(project, packedRef.current);
     packedRef.current = next;
     return next;
   }, [project, headSlotMap, gpuEpoch]);
+
+  useEffect(() => {
+    return () => {
+      packedRef.current?.paramTexture.dispose();
+      packedRef.current?.maskAtlasTexture.dispose();
+      packedRef.current = undefined;
+    };
+  }, []);
 
   // 8x8 24-bit Linear Depth Shadow Atlas (4096 -> 512px/tile on desktop GPU, 2048 -> 256px/tile on SwiftShader)
   const shadowAtlasSize = useMemo(() => {
@@ -501,23 +516,28 @@ function VenueMeshRenderer({
 
     const prevTarget = gl.getRenderTarget();
     const prevScissorTest = gl.getScissorTest();
+    const prevViewport = gl.getViewport(new THREE.Vector4());
+    const prevScissor = gl.getScissor(new THREE.Vector4());
     const prevClearColor = gl.getClearColor(new THREE.Color());
     const prevClearAlpha = gl.getClearAlpha();
 
+    // Drive tile viewport & scissor strictly through shadowAtlasRT (bypasses _pixelRatio scaling on Retina/HiDPI)
     const tileSize = Math.floor(shadowAtlasSize / 8);
+    shadowAtlasRT.viewport.set(0, 0, shadowAtlasSize, shadowAtlasSize);
+    shadowAtlasRT.scissorTest = false;
     gl.setRenderTarget(shadowAtlasRT);
-    gl.setScissorTest(false);
     gl.setClearColor(new THREE.Color(1, 1, 1), 1);
     gl.clear(true, true, false);
-    gl.setScissorTest(true);
+    shadowAtlasRT.scissorTest = true;
 
     for (let i = 0; i < packed.shadowMatrices.length; i++) {
       const col = i % 8;
       const row = Math.floor(i / 8);
       const vx = col * tileSize;
       const vy = row * tileSize;
-      gl.setViewport(vx, vy, tileSize, tileSize);
-      gl.setScissor(vx, vy, tileSize, tileSize);
+      shadowAtlasRT.viewport.set(vx, vy, tileSize, tileSize);
+      shadowAtlasRT.scissor.set(vx, vy, tileSize, tileSize);
+      gl.setRenderTarget(shadowAtlasRT);
       gl.clear(true, true, false);
 
       const pos = packed.shadowPositions[i];
@@ -527,11 +547,13 @@ function VenueMeshRenderer({
       gl.render(shadowScene, cam);
     }
 
-    gl.setScissorTest(prevScissorTest);
+    shadowAtlasRT.viewport.set(0, 0, shadowAtlasSize, shadowAtlasSize);
+    shadowAtlasRT.scissorTest = false;
     gl.setRenderTarget(prevTarget);
+    gl.setScissorTest(prevScissorTest);
+    gl.setViewport(prevViewport);
+    gl.setScissor(prevScissor);
     gl.setClearColor(prevClearColor, prevClearAlpha);
-    const size = gl.getSize(new THREE.Vector2());
-    gl.setViewport(0, 0, size.x, size.y);
 
     depthMat.dispose();
     for (const eg of extraGeos) eg.dispose();

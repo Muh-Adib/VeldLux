@@ -535,8 +535,9 @@ export function materializePartitionPlanToHeads(
           }
           const deltaY = centerSurfaceY - posY;
           const requiredShiftPct = (deltaY / Math.max(0.25, res.footprintH)) * 100;
-          const maxShift = spec.vShiftMaxPct || 50;
-          vShiftPct = round1(clamp(requiredShiftPct, -maxShift, maxShift));
+          const minShift = spec.vShiftMinPct ?? -spec.vShiftMaxPct;
+          const maxShift = spec.vShiftMaxPct;
+          vShiftPct = round1(clamp(requiredShiftPct, minShift, maxShift));
         }
 
         heads.push({

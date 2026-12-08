@@ -263,7 +263,7 @@ describe('P0 Physical Scale/Resize, First-Hit Occlusion, ViewSonic Spec Master &
     expect(detectScaleFactor({ min: { x: 0, y: 0, z: 0 }, max: { x: 65000, y: 6000, z: 45000 } }).scaleFactor).toBe(0.001);
   });
 
-  test('ViewSonic PDF catalog specs, asymmetric shift & screen size bounds, and Koschmieder atmosphere audit', () => {
+  test('ViewSonic PDF catalog specs, asymmetric shift & screen size bounds, and Koschmieder atmosphere audit', async () => {
     const lsd400 = getProjectorSpec('viewsonic-lsd400hd-st');
     expect(lsd400.lumens).toBe(4000);
     expect(lsd400.centerLumens).toBe(4800);
@@ -306,5 +306,18 @@ describe('P0 Physical Scale/Resize, First-Hit Occlusion, ViewSonic Spec Master &
     expect(plan.partitions[0]!.imageDiagInches).toBeGreaterThan(0);
     expect(plan.partitions[0]!.angularPixelArcmin).toBeGreaterThan(0);
     expect(plan.partitions[0]!.readabilityAssessment.length).toBeGreaterThan(10);
+
+    // materializePartitionPlanToHeads must respect vShiftMaxPct === 0 and asymmetric vShiftMinPct
+    const { materializePartitionPlanToHeads } = await import('../src/index');
+    for (const sid of ['viewsonic-lsd400hd-st', 'viewsonic-lsc600wu-st', 'viewsonic-lsc601wu'] as const) {
+      const pSpec = planVenueProjectorsAndFeasibility(blank, { specId: sid });
+      const mat = materializePartitionPlanToHeads(blank.venue, pSpec);
+      const specObj = getProjectorSpec(sid);
+      const minV = specObj.vShiftMinPct ?? -specObj.vShiftMaxPct;
+      for (const h of mat.heads) {
+        expect(h.vShiftPct).toBeGreaterThanOrEqual(minV);
+        expect(h.vShiftPct).toBeLessThanOrEqual(specObj.vShiftMaxPct);
+      }
+    }
   });
 });

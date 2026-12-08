@@ -121,4 +121,18 @@ describe('Magic Splash Areas A–D <=30-Unit ViewSonic Optimization & Surface Po
       }
     }
   });
+
+  test('APPLY_PARTITION_PLAN clears prior ms-* heads cleanly when switching between 30u and 25u packages', () => {
+    const opt = optimizeMagicSplash30UnitPlan();
+    const pkg30 = opt.packages.find((p) => p.id === 'max-density-30u')!;
+    const pkg25 = opt.packages.find((p) => p.id === 'balanced-4k-c')!;
+
+    const store = new ProjectStore(createProjectFromPreset('blank-studio', { startWithoutGroups: true }));
+    store.dispatch({ type: 'APPLY_PARTITION_PLAN', heads: pkg30.heads, groups: [], replaceExistingPlanHeads: true });
+    expect(store.getState().projectors).toHaveLength(30);
+
+    store.dispatch({ type: 'APPLY_PARTITION_PLAN', heads: pkg25.heads, groups: [], replaceExistingPlanHeads: true });
+    expect(store.getState().projectors).toHaveLength(25);
+    expect(store.getState().projectors.map((p) => p.id)).toEqual(pkg25.heads.map((h) => h.id));
+  });
 });

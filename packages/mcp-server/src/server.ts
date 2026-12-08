@@ -684,7 +684,11 @@ server.tool(
       enabled: enableSet.has(p.id) ? true : disableSet.has(p.id) ? false : p.enabled,
     }));
 
-    store.dispatch({ type: 'SET_TARGET_PARTITIONS', partitions });
+    const blockedInSimulate = s.workspaceMode === 'simulate';
+    if (!blockedInSimulate) {
+      store.dispatch({ type: 'SET_TARGET_PARTITIONS', partitions });
+    }
+    const postPartitions = store.getState().targetPartitions ?? [];
     return {
       content: [
         {
@@ -692,9 +696,11 @@ server.tool(
           text: JSON.stringify(
             {
               venueName: s.venue.name,
-              partitionCount: partitions.length,
-              enabledCount: partitions.filter((p) => p.enabled).length,
-              partitions,
+              applied: !blockedInSimulate,
+              blockedByWorkspaceMode: blockedInSimulate ? 'simulate' : undefined,
+              partitionCount: postPartitions.length,
+              enabledCount: postPartitions.filter((p) => p.enabled).length,
+              partitions: postPartitions,
             },
             null,
             2,
@@ -879,9 +885,11 @@ server.tool(
       brightnessFactorPct,
       targetOverlapPct,
     });
+    const blockedInSimulate = s.workspaceMode === 'simulate';
     let appliedHeads = 0;
     let appliedGroups = 0;
-    if (applyToScene) {
+    let appliedToScene = false;
+    if (applyToScene && !blockedInSimulate) {
       const mat = materializePartitionPlanToHeads(s.venue, plan, { createGroupsPerPartition });
       store.dispatch({
         type: 'APPLY_PARTITION_PLAN',
@@ -891,6 +899,7 @@ server.tool(
       });
       appliedHeads = mat.heads.length;
       appliedGroups = mat.groups.length;
+      appliedToScene = true;
     }
     return {
       content: [
@@ -899,7 +908,8 @@ server.tool(
           text: JSON.stringify(
             {
               ...plan,
-              appliedToScene: applyToScene,
+              appliedToScene,
+              blockedByWorkspaceMode: applyToScene && blockedInSimulate ? 'simulate' : undefined,
               appliedHeads,
               appliedGroups,
             },
@@ -943,7 +953,9 @@ server.tool(
     });
     const chosen =
       result.packages.find((p) => p.id === packageId) ?? result.selectedPackage;
-    if (applyToScene) {
+    const blockedInSimulate = s.workspaceMode === 'simulate';
+    let appliedToScene = false;
+    if (applyToScene && !blockedInSimulate) {
       const partitions = MAGIC_SPLASH_AREA_DEFS.flatMap((a) => a.partitions);
       store.dispatch({ type: 'SET_TARGET_PARTITIONS', partitions });
       store.dispatch({
@@ -952,6 +964,7 @@ server.tool(
         groups: [],
         replaceExistingPlanHeads: true,
       });
+      appliedToScene = true;
     }
     return {
       content: [
@@ -970,7 +983,8 @@ server.tool(
               areaCTradeoff: result.areaCTradeoff,
               areaBTradeoff: result.areaBTradeoff,
               scenarioMatrix: chosen.scenarioMatrix,
-              appliedToScene: applyToScene,
+              appliedToScene,
+              blockedByWorkspaceMode: applyToScene && blockedInSimulate ? 'simulate' : undefined,
               provenance: result.provenance,
               disclaimer: result.disclaimer,
             },

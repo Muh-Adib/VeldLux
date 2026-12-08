@@ -181,7 +181,7 @@ function buildOcclusionTestObj(): string {
 
 test('24-bit linear shadow atlas blocks opaque front-wall & column shadows while lighting unobstructed floor in WebGL pixels', async () => {
   const browser = await chromium.launch();
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
   const page = await context.newPage();
   const pageErrors: string[] = [];
   const webglErrors: string[] = [];
