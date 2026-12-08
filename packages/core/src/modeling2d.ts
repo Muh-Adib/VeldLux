@@ -45,26 +45,54 @@ export function mapPlanPointToWorldXZ(pt: Vec2, ruler: FloorPlanRuler): { x: num
   };
 }
 
+const INSUNITS_TO_METERS: Record<number, number> = {
+  1: 0.0254, // inches
+  2: 0.3048, // feet
+  4: 0.001, // mm
+  5: 0.01, // cm
+  6: 1.0, // m
+};
+
 /**
- * Parses ASCII DXF `LINE` and `LWPOLYLINE` entities into `FloorPlanWallChain`s
- * so architectural CAD drawings can be extruded directly into 3D Venues.
+ * Parses ASCII DXF `$INSUNITS`, `LINE`, `LWPOLYLINE`, `POLYLINE/VERTEX`, `ARC`, and `CIRCLE`
+ * entities (with layer names) into `FloorPlanSpec` so architectural CAD drawings can be
+ * reviewed by layer and extruded directly into 3D Venues.
  */
 export function parseDxfToFloorPlan(
   dxfText: string,
-  options?: { wallHeightM?: number; wallThicknessM?: number; unitScaleM?: number },
+  options?: { wallHeightM?: number; wallThicknessM?: number; unitScaleM?: number; fileName?: string },
 ): FloorPlanSpec {
   const lines = dxfText.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim());
   const wallHeightM = options?.wallHeightM ?? 4.0;
   const wallThicknessM = options?.wallThicknessM ?? 0.2;
-  const unitScaleM = options?.unitScaleM ?? 0.001; // DXF typically in mm
+
+  // Detect $INSUNITS in HEADER if present
+  let detectedScale = 0.001;
+  for (let h = 0; h < lines.length - 3; h++) {
+    if (lines[h] === '9' && lines[h + 1] === '$INSUNITS') {
+      for (let k = h + 2; k < Math.min(lines.length - 1, h + 12); k += 2) {
+        if (lines[k] === '70') {
+          const unitCode = Number(lines[k + 1]);
+          if (INSUNITS_TO_METERS[unitCode]) detectedScale = INSUNITS_TO_METERS[unitCode]!;
+          break;
+        }
+        if (lines[k] === '9' || lines[k] === '0') break;
+      }
+      break;
+    }
+  }
+  const unitScaleM = options?.unitScaleM ?? detectedScale;
 
   const chains: FloorPlanWallChain[] = [];
+  const pillars: NonNullable<FloorPlanSpec['pillars']> = [];
+  const layerSet = new Set<string>();
   let minU = Infinity,
     maxU = -Infinity,
     minV = Infinity,
     maxV = -Infinity;
 
   const track = (u: number, v: number) => {
+    if (!Number.isFinite(u) || !Number.isFinite(v)) return;
     minU = Math.min(minU, u);
     maxU = Math.max(maxU, u);
     minV = Math.min(minV, v);
@@ -80,11 +108,13 @@ export function parseDxfToFloorPlan(
         y1 = 0,
         x2 = 0,
         y2 = 0;
+      let layerName = '0';
       i += 2;
       while (i < lines.length - 1 && lines[i] !== '0') {
         const c = lines[i];
         const v = Number(lines[i + 1]);
-        if (c === '10') x1 = v;
+        if (c === '8' && lines[i + 1]) layerName = lines[i + 1]!;
+        else if (c === '10') x1 = v;
         else if (c === '20') y1 = v;
         else if (c === '11') x2 = v;
         else if (c === '21') y2 = v;
@@ -93,9 +123,11 @@ export function parseDxfToFloorPlan(
       if (Math.hypot(x2 - x1, y2 - y1) > 1e-3) {
         track(x1, y1);
         track(x2, y2);
+        layerSet.add(layerName);
         chains.push({
           id: `dxf-line-${chains.length + 1}`,
           name: `DXF Wall ${chains.length + 1}`,
+          layerName,
           points: [
             { u: x1, v: y1 },
             { u: x2, v: y2 },
@@ -112,12 +144,14 @@ export function parseDxfToFloorPlan(
     if (code === '0' && val === 'LWPOLYLINE') {
       const pts: Vec2[] = [];
       let closed = false;
+      let layerName = '0';
       let curX: number | null = null;
       i += 2;
       while (i < lines.length - 1 && lines[i] !== '0') {
         const c = lines[i];
         const raw = lines[i + 1];
-        if (c === '70') closed = (Number(raw) & 1) === 1;
+        if (c === '8' && raw) layerName = raw;
+        else if (c === '70') closed = (Number(raw) & 1) === 1;
         else if (c === '10') curX = Number(raw);
         else if (c === '20' && curX !== null) {
           const v = Number(raw);
@@ -128,9 +162,11 @@ export function parseDxfToFloorPlan(
         i += 2;
       }
       if (pts.length >= 2) {
+        layerSet.add(layerName);
         chains.push({
           id: `dxf-poly-${chains.length + 1}`,
           name: `DXF Polyline ${chains.length + 1}`,
+          layerName,
           points: pts,
           closed,
           heightM: wallHeightM,
@@ -140,6 +176,149 @@ export function parseDxfToFloorPlan(
       }
       continue;
     }
+
+    if (code === '0' && val === 'POLYLINE') {
+      let closed = false;
+      let layerName = '0';
+      const pts: Vec2[] = [];
+      i += 2;
+      while (i < lines.length - 1 && lines[i] !== '0') {
+        if (lines[i] === '8' && lines[i + 1]) layerName = lines[i + 1]!;
+        if (lines[i] === '70') closed = (Number(lines[i + 1]) & 1) === 1;
+        i += 2;
+      }
+      while (i < lines.length - 1) {
+        if (lines[i] === '0' && lines[i + 1] === 'SEQEND') {
+          i += 2;
+          break;
+        }
+        if (lines[i] === '0' && lines[i + 1] === 'VERTEX') {
+          let vx = 0,
+            vy = 0;
+          i += 2;
+          while (i < lines.length - 1 && lines[i] !== '0') {
+            if (lines[i] === '10') vx = Number(lines[i + 1]);
+            else if (lines[i] === '20') vy = Number(lines[i + 1]);
+            i += 2;
+          }
+          track(vx, vy);
+          pts.push({ u: vx, v: vy });
+          continue;
+        }
+        i += 2;
+      }
+      if (pts.length >= 2) {
+        layerSet.add(layerName);
+        chains.push({
+          id: `dxf-poly3d-${chains.length + 1}`,
+          name: `DXF Polyline ${chains.length + 1}`,
+          layerName,
+          points: pts,
+          closed,
+          heightM: wallHeightM,
+          baseElevationM: 0,
+          thicknessM: wallThicknessM,
+        });
+      }
+      continue;
+    }
+
+    if (code === '0' && val === 'ARC') {
+      let cx = 0,
+        cy = 0,
+        r = 0,
+        a0 = 0,
+        a1 = 90;
+      let layerName = '0';
+      i += 2;
+      while (i < lines.length - 1 && lines[i] !== '0') {
+        const c = lines[i];
+        const v = Number(lines[i + 1]);
+        if (c === '8' && lines[i + 1]) layerName = lines[i + 1]!;
+        else if (c === '10') cx = v;
+        else if (c === '20') cy = v;
+        else if (c === '40') r = v;
+        else if (c === '50') a0 = v;
+        else if (c === '51') a1 = v;
+        i += 2;
+      }
+      if (r > 1e-3) {
+        const span = a1 >= a0 ? a1 - a0 : 360 - a0 + a1;
+        const segs = 12;
+        const pts: Vec2[] = [];
+        for (let s = 0; s <= segs; s++) {
+          const rad = (a0 + (span * s) / segs) * DEG2RAD;
+          const u = cx + r * Math.cos(rad);
+          const v = cy + r * Math.sin(rad);
+          track(u, v);
+          pts.push({ u, v });
+        }
+        layerSet.add(layerName);
+        chains.push({
+          id: `dxf-arc-${chains.length + 1}`,
+          name: `DXF Arc ${chains.length + 1}`,
+          layerName,
+          points: pts,
+          closed: false,
+          heightM: wallHeightM,
+          baseElevationM: 0,
+          thicknessM: wallThicknessM,
+        });
+      }
+      continue;
+    }
+
+    if (code === '0' && val === 'CIRCLE') {
+      let cx = 0,
+        cy = 0,
+        r = 0;
+      let layerName = '0';
+      i += 2;
+      while (i < lines.length - 1 && lines[i] !== '0') {
+        const c = lines[i];
+        const v = Number(lines[i + 1]);
+        if (c === '8' && lines[i + 1]) layerName = lines[i + 1]!;
+        else if (c === '10') cx = v;
+        else if (c === '20') cy = v;
+        else if (c === '40') r = v;
+        i += 2;
+      }
+      if (r > 1e-3) {
+        track(cx - r, cy - r);
+        track(cx + r, cy + r);
+        layerSet.add(layerName);
+        const diamM = 2 * r * unitScaleM;
+        if (diamM >= 0.15 && diamM <= 2.4) {
+          pillars.push({
+            id: `dxf-col-${pillars.length + 1}`,
+            name: `DXF Column ${pillars.length + 1}`,
+            layerName,
+            center: { u: cx, v: cy },
+            widthM: Math.round(diamM * 100) / 100,
+            depthM: Math.round(diamM * 100) / 100,
+            heightM: wallHeightM,
+          });
+        } else {
+          const pts: Vec2[] = [];
+          for (let s = 0; s < 16; s++) {
+            const rad = (s / 16) * Math.PI * 2;
+            pts.push({ u: cx + r * Math.cos(rad), v: cy + r * Math.sin(rad) });
+          }
+          chains.push({
+            id: `dxf-circle-${chains.length + 1}`,
+            name: `DXF Ring ${chains.length + 1}`,
+            layerName,
+            points: pts,
+            closed: true,
+            heightM: wallHeightM,
+            baseElevationM: 0,
+            thicknessM: wallThicknessM,
+          });
+        }
+      }
+      continue;
+    }
+
     i += 2;
   }
 
@@ -174,9 +353,11 @@ export function parseDxfToFloorPlan(
         ];
 
   return {
-    fileName: 'imported.dxf',
+    fileName: options?.fileName ?? 'imported.dxf',
     widthUnits: Math.max(1, maxU - minU),
     heightUnits: Math.max(1, maxV - minV),
+    layers: Array.from(layerSet).sort(),
+    detectedUnitScaleM: unitScaleM,
     ruler: {
       p1: { u: minU, v: minV },
       p2: { u: minU + 1000, v: minV },
@@ -186,6 +367,7 @@ export function parseDxfToFloorPlan(
     },
     walls: chains,
     rooms,
+    pillars,
   };
 }
 

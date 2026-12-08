@@ -1,4 +1,4 @@
-# Multi-stage build for VeldLux Studio 2.0 (static Vite SPA + Magic Splash assets)
+# Multi-stage build for VeldLux Studio 2.0 (Unified Web SPA + LiveSync + Streamable HTTP MCP + LibreDWG)
 FROM oven/bun:1 AS builder
 WORKDIR /app
 
@@ -18,8 +18,9 @@ COPY apps/web apps/web
 
 ARG SOURCE_COMMIT=unknown
 ENV SOURCE_COMMIT=${SOURCE_COMMIT}
+ENV VITE_BUILD_SHA=${SOURCE_COMMIT}
 
-RUN bun run --filter @veldlux/core build && bun run --filter @veldlux/web build
+RUN bun run --filter @veldlux/core build && bun run --filter @veldlux/mcp-server build && bun run --filter @veldlux/web build
 
 # Stage optional internal sample fixtures ONLY when explicitly enabled
 FROM oven/bun:1 AS sample-assets
@@ -32,11 +33,39 @@ RUN mkdir -p /samples/magic-splash && \
       cp -r /tmp/magic-splash/assets /samples/magic-splash/assets; \
     fi
 
-# Final nginx runtime stage on port 8080 (unauthenticated staging preview)
-FROM nginx:alpine AS runtime
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=builder /app/apps/web/dist /usr/share/nginx/html
-COPY --from=sample-assets /samples/magic-splash /usr/share/nginx/html/magic-splash
+# Compile GNU LibreDWG 0.13.3 (`dwg2dxf`) in oven/bun:1-slim so glibc ABI matches runtime 100%
+FROM oven/bun:1-slim AS libredwg-builder
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential curl ca-certificates xz-utils && \
+    rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+RUN curl -fsSL https://ftp.gnu.org/gnu/libredwg/libredwg-0.13.3.tar.xz -o libredwg.tar.xz && \
+    tar -xf libredwg.tar.xz && \
+    cd libredwg-0.13.3 && \
+    ./configure --disable-bindings --disable-shared --enable-static && \
+    make -j"$(nproc)" && \
+    make install && \
+    strip /usr/local/bin/dwg2dxf || true && \
+    /usr/local/bin/dwg2dxf --version
+
+# Final unified Bun runtime on port 8080 (SPA + /mcp Streamable HTTP + /ws LiveSync + /api/cad/dwg-to-dxf)
+FROM oven/bun:1-slim AS runtime
+WORKDIR /app
+ARG INCLUDE_INTERNAL_SAMPLES=false
+
+COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/tsconfig.base.json ./tsconfig.base.json
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/packages ./packages
+COPY --from=builder /app/apps/web/dist ./dist
+COPY --from=sample-assets /samples/magic-splash /app/dist/magic-splash
+COPY --from=libredwg-builder /usr/local/bin/dwg2dxf /usr/local/bin/dwg2dxf
+
+ENV VELDLUX_BRIDGE_ONLY=1
+ENV VELDLUX_HOST=0.0.0.0
+ENV VELDLUX_PORT=8080
+ENV VELDLUX_STATIC_DIR=/app/dist
+ENV INCLUDE_INTERNAL_SAMPLES=${INCLUDE_INTERNAL_SAMPLES}
 
 EXPOSE 8080
-CMD ["nginx", "-g", "daemon off;"]
+CMD ["bun", "run", "packages/mcp-server/src/server.ts"]

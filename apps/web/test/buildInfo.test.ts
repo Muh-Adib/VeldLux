@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { getBuildInfo, serializeVersionJson } from '../src/lib/buildInfo';
-import { shouldAutoConnectLiveSync } from '../src/lib/liveSync';
+import {
+  resolveLiveSyncWsUrl,
+  resolveMcpApiBaseUrl,
+  shouldAutoConnectLiveSync,
+} from '../src/lib/liveSync';
 
 describe('Tahap 0 — build revision verification & LiveSync host gating', () => {
   test('getBuildInfo returns structured app/sha/builtAt with fallback', () => {
@@ -27,5 +31,41 @@ describe('Tahap 0 — build revision verification & LiveSync host gating', () =>
     expect(shouldAutoConnectLiveSync('[::1]', '')).toBe(true);
     expect(shouldAutoConnectLiveSync('staging-veldlux.udp.co.id', '')).toBe(false);
     expect(shouldAutoConnectLiveSync('staging-veldlux.udp.co.id', '?mcp=1')).toBe(true);
+  });
+
+  test('resolveLiveSyncWsUrl & resolveMcpApiBaseUrl route Vite dev vs unified staging', () => {
+    expect(
+      resolveLiveSyncWsUrl({
+        protocol: 'http:',
+        hostname: '127.0.0.1',
+        host: '127.0.0.1:5175',
+        port: '5175',
+      }),
+    ).toBe('ws://127.0.0.1:4310/ws');
+    expect(
+      resolveMcpApiBaseUrl({
+        protocol: 'http:',
+        hostname: '127.0.0.1',
+        host: '127.0.0.1:5175',
+        port: '5175',
+      }),
+    ).toBe('http://127.0.0.1:4310');
+
+    expect(
+      resolveLiveSyncWsUrl({
+        protocol: 'https:',
+        hostname: 'staging-veldlux.udp.co.id',
+        host: 'staging-veldlux.udp.co.id',
+        port: '',
+      }),
+    ).toBe('wss://staging-veldlux.udp.co.id/ws');
+    expect(
+      resolveMcpApiBaseUrl({
+        protocol: 'https:',
+        hostname: 'staging-veldlux.udp.co.id',
+        host: 'staging-veldlux.udp.co.id',
+        port: '',
+      }),
+    ).toBe('');
   });
 });

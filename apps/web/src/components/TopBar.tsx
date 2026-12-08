@@ -51,6 +51,7 @@ interface TopBarProps {
   onOpenFeasibilityPlanner?: () => void;
   onOpenAddProjector?: () => void;
   onOpenQcModal: () => void;
+  onOpenMcpModal?: () => void;
   onOpenMediaManager: () => void;
   onOpenProjects: () => void;
   onSaveToProjects: () => void;
@@ -110,6 +111,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenFeasibilityPlanner,
   onOpenAddProjector,
   onOpenQcModal,
+  onOpenMcpModal,
   onImport3DModel,
   onImportFlx,
   onSaveLocal,
@@ -486,21 +488,24 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span>QC {qc.floorCoveragePct}%</span>
         </button>
 
-        <div
-          className={`flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium ${
+        <button
+          type="button"
+          data-testid="topbar-mcp-btn"
+          onClick={onOpenMcpModal}
+          className={`flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
             mcpConnected
-              ? 'bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-500/30'
-              : 'bg-slate-800 text-slate-400'
+              ? 'bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-500/30 hover:bg-cyan-500/25'
+              : 'bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-slate-200'
           }`}
           title={
             mcpConnected
-              ? 'Connected live to veldlux-mcp (ws://127.0.0.1:4310)'
-              : 'MCP bridge offline (run `bun run mcp` to connect agents live)'
+              ? 'MCP Live connected — click for HTTP/WS endpoints & DWG converter status'
+              : 'MCP offline or static preview — click for connection details'
           }
         >
           <Radio className="h-3 w-3" />
-          <span>MCP</span>
-        </div>
+          <span>{mcpConnected ? 'MCP Live' : 'MCP'}</span>
+        </button>
 
         <input
           ref={jsonFileRef}

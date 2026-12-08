@@ -13,7 +13,9 @@ import {
   Lightbulb,
   Plus,
   Projector,
+  RotateCcw,
   Search,
+  Trash2,
   Unlink,
   Upload,
   Volume2,
@@ -29,6 +31,9 @@ interface LayersPanelProps {
   onToggleLayer: (layerId: string, visible: boolean) => void;
   onIsolateLayer: (layerId: string | null) => void;
   onSetLayerRole: (layerId: string, role: LayerRole) => void;
+  onDeleteLayer?: (layerId: string) => void;
+  onRestoreLayer?: (layerId: string) => void;
+  onRestoreAllLayers?: () => void;
   onUpdateGroup: (grp: ScreenGroup) => void;
   onCreateEmptyGroup: (name: string) => void;
   onDeleteGroup: (groupId: string) => void;
@@ -59,6 +64,9 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
   onToggleLayer,
   onIsolateLayer,
   onSetLayerRole,
+  onDeleteLayer,
+  onRestoreLayer,
+  onRestoreAllLayers,
   onUpdateGroup,
   onCreateEmptyGroup,
   onDeleteGroup,
@@ -717,21 +725,30 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
           </div>
           <div className="border-t border-slate-800/60 py-1 space-y-0.5">
             {project.venue.layers
-              .filter((l) => !q || l.name.toLowerCase().includes(q))
+              .filter((l) => !l.deleted && (!q || l.name.toLowerCase().includes(q)))
               .map((l) => (
                 <div
                   key={l.id}
-                  className="flex items-center justify-between gap-1 px-2 py-1 text-slate-300"
+                  data-testid={`layer-row-${l.id}`}
+                  className={`flex items-center justify-between gap-1 px-2 py-1 text-slate-300 ${
+                    selectedId === l.id ? 'bg-cyan-500/15 text-cyan-200' : ''
+                  }`}
                 >
-                  <span className="min-w-0 flex-1 truncate text-[11px]" title={`${l.name} (${l.triangleCount} tris)`}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect(l.id)}
+                    className="min-w-0 flex-1 truncate text-left text-[11px] hover:text-cyan-200"
+                    title={`${l.name} (${l.triangleCount} tris)`}
+                  >
                     {l.name}
-                  </span>
+                  </button>
 
                   <select
                     aria-label={`${l.name} layer role`}
+                    disabled={isSimulate}
                     value={l.role}
                     onChange={(e) => onSetLayerRole(l.id, e.target.value as LayerRole)}
-                    className="rounded border border-slate-700 bg-[#090d14] px-1 py-0.5 text-[9px] uppercase text-slate-300"
+                    className="rounded border border-slate-700 bg-[#090d14] px-1 py-0.5 text-[9px] uppercase text-slate-300 disabled:opacity-40"
                   >
                     <option value="receiver">receiver</option>
                     <option value="truss">truss</option>
@@ -763,9 +780,81 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                       <EyeOff className="h-3.5 w-3.5 text-slate-600" />
                     )}
                   </button>
+
+                  {onDeleteLayer && (
+                    <button
+                      type="button"
+                      disabled={isSimulate}
+                      data-testid={`delete-layer-${l.id}`}
+                      onClick={() => onDeleteLayer(l.id)}
+                      aria-label={`Delete ${l.name} 3D object`}
+                      title="Delete 3D object from scene (Undoable)"
+                      className="rounded p-0.5 text-slate-400 hover:bg-rose-950/60 hover:text-rose-300 disabled:opacity-40"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  )}
                 </div>
               ))}
           </div>
+
+          {(() => {
+            const deletedLayers = project.venue.layers.filter((l) => l.deleted);
+            if (deletedLayers.length === 0) return null;
+            return (
+              <div data-testid="layers-deleted-section" className="border-t border-slate-800/60 px-2 py-1.5">
+                <div className="flex items-center justify-between text-[10px] text-slate-400">
+                  <button
+                    type="button"
+                    onClick={() => toggle('deletedLayers')}
+                    className="flex items-center gap-1 hover:text-slate-200"
+                  >
+                    {collapsed.deletedLayers ? (
+                      <ChevronRight className="h-3 w-3" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3" />
+                    )}
+                    <span>Deleted 3D Objects ({deletedLayers.length})</span>
+                  </button>
+                  {onRestoreAllLayers && (
+                    <button
+                      type="button"
+                      disabled={isSimulate}
+                      data-testid="restore-all-layers-btn"
+                      onClick={onRestoreAllLayers}
+                      className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-cyan-300 hover:bg-slate-700 disabled:opacity-40"
+                    >
+                      Restore All
+                    </button>
+                  )}
+                </div>
+                {!collapsed.deletedLayers && (
+                  <div className="mt-1 space-y-1">
+                    {deletedLayers.map((dl) => (
+                      <div
+                        key={dl.id}
+                        className="flex items-center justify-between rounded bg-rose-950/20 px-2 py-1 text-[11px] text-slate-400"
+                      >
+                        <span className="truncate line-through">{dl.name}</span>
+                        {onRestoreLayer && (
+                          <button
+                            type="button"
+                            disabled={isSimulate}
+                            data-testid={`restore-layer-${dl.id}`}
+                            onClick={() => onRestoreLayer(dl.id)}
+                            className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-cyan-300 hover:bg-slate-700 disabled:opacity-40"
+                          >
+                            <RotateCcw className="h-2.5 w-2.5" />
+                            Restore
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
 

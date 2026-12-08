@@ -519,21 +519,47 @@ export function materializePartitionPlanToHeads(
           posZ = clampInside(b.min.z + (b.max.z - b.min.z) * vFrac, vBounds.min.z, vBounds.max.z);
           posY = clampInside(b.min.y - p.availableThrowM, vBounds.min.y + 1.0, vBounds.max.y - 0.5);
         } else {
-          // Wall or Pillar: forward vector looks toward -normal (horizontal Pitch=0 + optical V-shift)
-          const lookX = -p.normal.x;
-          const lookZ = -p.normal.z;
-          yawDeg = round1((Math.atan2(-lookX, -lookZ) * 180) / Math.PI);
-          const centerSurfaceY = b.min.y + (b.max.y - b.min.y) * vFrac;
-          if (Math.abs(p.normal.x) >= Math.abs(p.normal.z)) {
-            const wallX = p.normal.x >= 0 ? b.max.x : b.min.x;
-            posX = clampInside(wallX + p.normal.x * p.availableThrowM, vBounds.min.x, vBounds.max.x);
-            posZ = clampInside(b.min.z + (b.max.z - b.min.z) * uFrac, vBounds.min.z, vBounds.max.z);
-          } else {
-            const wallZ = p.normal.z >= 0 ? b.max.z : b.min.z;
-            posZ = clampInside(wallZ + p.normal.z * p.availableThrowM, vBounds.min.z, vBounds.max.z);
-            posX = clampInside(b.min.x + (b.max.x - b.min.x) * uFrac, vBounds.min.x, vBounds.max.x);
+          // Wall or Pillar: ensure anchor & throw stay strictly on the interior side toward venueCenter
+          const targetCenterX = b.min.x + (b.max.x - b.min.x) * uFrac;
+          const targetCenterY = b.min.y + (b.max.y - b.min.y) * vFrac;
+          const targetCenterZ = b.min.z + (b.max.z - b.min.z) * uFrac;
+          const vCenterX = (vBounds.min.x + vBounds.max.x) / 2;
+          const vCenterZ = (vBounds.min.z + vBounds.max.z) / 2;
+
+          let inX = p.normal.x;
+          let inZ = p.normal.z;
+          if (inX * (vCenterX - targetCenterX) + inZ * (vCenterZ - targetCenterZ) < 0) {
+            inX = -inX;
+            inZ = -inZ;
           }
-          const deltaY = centerSurfaceY - posY;
+          const margin = 0.35;
+          const innerMinX = vBounds.min.x + margin;
+          const innerMaxX = Math.max(innerMinX + 0.2, vBounds.max.x - margin);
+          const innerMinZ = vBounds.min.z + margin;
+          const innerMaxZ = Math.max(innerMinZ + 0.2, vBounds.max.z - margin);
+
+          let tx = (b.min.x + b.max.x) / 2;
+          let tz = (b.min.z + b.max.z) / 2;
+          if (Math.abs(inX) >= Math.abs(inZ)) {
+            const wallX = inX >= 0 ? b.max.x : b.min.x;
+            tx = wallX;
+            tz = targetCenterZ;
+            posX = clampInside(wallX + inX * p.availableThrowM, innerMinX, innerMaxX);
+            posZ = clampInside(tz, innerMinZ, innerMaxZ);
+          } else {
+            const wallZ = inZ >= 0 ? b.max.z : b.min.z;
+            tz = wallZ;
+            tx = targetCenterX;
+            posZ = clampInside(wallZ + inZ * p.availableThrowM, innerMinZ, innerMaxZ);
+            posX = clampInside(tx, innerMinX, innerMaxX);
+          }
+          const lookX = tx - posX;
+          const lookZ = tz - posZ;
+          yawDeg =
+            Math.hypot(lookX, lookZ) > 0.05
+              ? round1((Math.atan2(-lookX, -lookZ) * 180) / Math.PI)
+              : round1((Math.atan2(inX, inZ) * 180) / Math.PI);
+          const deltaY = targetCenterY - posY;
           const requiredShiftPct = (deltaY / Math.max(0.25, res.footprintH)) * 100;
           const minShift = spec.vShiftMinPct ?? -spec.vShiftMaxPct;
           const maxShift = spec.vShiftMaxPct;

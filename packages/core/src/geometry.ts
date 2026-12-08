@@ -187,7 +187,7 @@ function getOrBuildBvh(
 
   const hasIsolated = venue.layers.some((l) => l.isolated);
   const activeLayers = venue.layers.filter((l) => {
-    if (l.role === 'excluded') return false;
+    if (l.deleted || !l.visible || l.role === 'excluded') return false;
     if (!roles.includes(l.role)) return false;
     if (hasIsolated && !l.isolated && l.id !== 'layer-interior-floor') return false;
     return true;
@@ -247,7 +247,7 @@ function getOrBuildBvh(
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(mergedPos, 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(mergedNorm, 3));
-  (geometry as unknown as { boundsTree: MeshBVH }).boundsTree = new MeshBVH(geometry);
+  (geometry as unknown as { boundsTree: MeshBVH }).boundsTree = new MeshBVH(geometry, { indirect: true });
 
   const mesh = new THREE.Mesh(
     geometry,
