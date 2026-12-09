@@ -560,10 +560,11 @@ function VenueMeshRenderer({
         shadowScene.add(caster);
       }
     }
-    // Add explicit soffit AABB shadow boxes ONLY for synthetic fallback venues without real 3D mesh buffers;
-    // real .glb/.fbx/.obj venues already cast exact triangle shadows above without coarse AABB blocks!
+    // Add explicit soffit AABB shadow boxes ONLY for synthetic fallback venues (rawBuffers.length === 0)
+    // AND only when Soffits are actually toggled visible; real .glb/.fbx/.obj venues (even 2-layer GLBs!)
+    // already cast exact triangle shadows from layerGeometries above without phantom hall-wide AABB blocks!
     const extraGeos: THREE.BufferGeometry[] = [];
-    if (rawBuffers.length <= 2) {
+    if (rawBuffers.length === 0 && showSoffits) {
       for (const s of project.venue.soffits) {
         const b = s.bounds;
         const bg = new THREE.BoxGeometry(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
@@ -1044,26 +1045,13 @@ function ProjectorBodyVisual({
           : color;
 
   const [sw, se, ne, nw] = frustum.rawCorners3D;
-  const ceilingY = Math.max(head.position.y + 0.18, Math.min(head.position.y + 0.72, venue.bounds.max.y));
-  const stemLen = head.position.y > venue.bounds.min.y + 1.5 ? Math.max(0.16, ceilingY - head.position.y) : 0;
+  const activeCorners =
+    head.cornerPin?.enabled && frustum.activeQuad3D ? frustum.activeQuad3D : frustum.rawCorners3D;
+  const [asw, ase, ane, anw] = activeCorners;
 
   return (
     <group>
-      {/* Vertical Ceiling Rigging Drop Pole & Truss Clamp (strictly vertical in world Y) */}
-      {stemLen > 0.05 && (
-        <group position={[head.position.x, head.position.y + stemLen * 0.5, head.position.z]}>
-          <mesh raycast={() => null}>
-            <cylinderGeometry args={[0.022, 0.022, stemLen, 8]} />
-            <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.35} />
-          </mesh>
-          <mesh raycast={() => null} position={[0, stemLen * 0.5, 0]}>
-            <cylinderGeometry args={[0.075, 0.075, 0.025, 10]} />
-            <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.4} />
-          </mesh>
-        </group>
-      )}
-
-      {/* Orthonormal YXZ Projector Chassis + Front Optical Lens Assembly */}
+      {/* Orthonormal YXZ Projector Chassis + Front Optical Lens Assembly (no hanging pole; XYZ pivot directly on projector) */}
       <group
         position={[head.position.x, head.position.y, head.position.z]}
         quaternion={quat}
@@ -1092,6 +1080,13 @@ function ProjectorBodyVisual({
           <circleGeometry args={[0.044, 14]} />
           <meshBasicMaterial color={head.power ? statusColor : '#334155'} side={THREE.DoubleSide} />
         </mesh>
+        {/* Exact XYZ Reference Pivot Marker on Projector Center */}
+        {selected && (
+          <mesh raycast={() => null} position={[0, 0, 0]}>
+            <sphereGeometry args={[0.036, 12, 12]} />
+            <meshBasicMaterial color="#facc15" depthTest={false} />
+          </mesh>
+        )}
         {/* Top Status Beacon */}
         <mesh position={[0.14, 0.072, 0.1]}>
           <sphereGeometry args={[0.018, 8, 8]} />
@@ -1099,10 +1094,10 @@ function ProjectorBodyVisual({
         </mesh>
       </group>
 
-      {/* Real 4-Corner Optical Frustum Rays & 3D Surface Hit Footprint */}
+      {/* Real 4-Corner Optical Frustum Rays & 3D Surface Hit Footprint (originating at projector XYZ) */}
       {head.power && (selected || showBeam) && (
         <>
-          {([sw, se, ne, nw] as const).map((corner, idx) => (
+          {([asw, ase, ane, anw] as const).map((corner, idx) => (
             <Line
               key={idx}
               points={[
@@ -1116,14 +1111,14 @@ function ProjectorBodyVisual({
             />
           ))}
 
-          {/* Surface Hit Footprint Quad (shows real physical width x height & keystone on wall/floor) */}
+          {/* Active Projected Image Footprint Quad on Surface */}
           <Line
             points={[
-              [sw.x, sw.y, sw.z],
-              [se.x, se.y, se.z],
-              [ne.x, ne.y, ne.z],
-              [nw.x, nw.y, nw.z],
-              [sw.x, sw.y, sw.z],
+              [asw.x, asw.y, asw.z],
+              [ase.x, ase.y, ase.z],
+              [ane.x, ane.y, ane.z],
+              [anw.x, anw.y, anw.z],
+              [asw.x, asw.y, asw.z],
             ]}
             color={statusColor}
             lineWidth={selected ? 2.4 : 1.1}
@@ -1131,7 +1126,7 @@ function ProjectorBodyVisual({
             opacity={selected ? 0.92 : 0.34}
           />
 
-          {/* Shifted Center Hit Ray & Optical Axis Reference when Selected */}
+          {/* Shifted Center Hit Ray & Full Unwarped Lens Limit when Selected */}
           {selected && (
             <>
               <Line
@@ -1156,17 +1151,20 @@ function ProjectorBodyVisual({
                 <sphereGeometry args={[0.09, 12, 12]} />
                 <meshBasicMaterial color="#facc15" />
               </mesh>
-              {frustum.activeQuad3D && (
+              {head.cornerPin?.enabled && frustum.activeQuad3D && (
                 <Line
                   points={[
-                    [frustum.activeQuad3D[0].x, frustum.activeQuad3D[0].y, frustum.activeQuad3D[0].z],
-                    [frustum.activeQuad3D[1].x, frustum.activeQuad3D[1].y, frustum.activeQuad3D[1].z],
-                    [frustum.activeQuad3D[2].x, frustum.activeQuad3D[2].y, frustum.activeQuad3D[2].z],
-                    [frustum.activeQuad3D[3].x, frustum.activeQuad3D[3].y, frustum.activeQuad3D[3].z],
-                    [frustum.activeQuad3D[0].x, frustum.activeQuad3D[0].y, frustum.activeQuad3D[0].z],
+                    [sw.x, sw.y, sw.z],
+                    [se.x, se.y, se.z],
+                    [ne.x, ne.y, ne.z],
+                    [nw.x, nw.y, nw.z],
+                    [sw.x, sw.y, sw.z],
                   ]}
-                  color="#22d3ee"
-                  lineWidth={2.6}
+                  color="#64748b"
+                  lineWidth={1.3}
+                  dashed
+                  dashSize={0.24}
+                  gapSize={0.16}
                 />
               )}
             </>
@@ -1445,12 +1443,8 @@ function CameraRig({
 
     if (selPj) {
       const tel = measureHead(selPj, project.venue, project.ambientLux);
-      focusCenter.set(
-        (selPj.position.x + tel.hitPoint.x) * 0.5,
-        (selPj.position.y + tel.hitPoint.y) * 0.5,
-        (selPj.position.z + tel.hitPoint.z) * 0.5,
-      );
-      focusDist = Math.max(4.5, tel.axialThrowM * 1.65);
+      focusCenter.set(selPj.position.x, selPj.position.y, selPj.position.z);
+      focusDist = Math.max(3.8, tel.axialThrowM * 1.45);
     } else if (selFig) {
       focusCenter.set(selFig.position.x, selFig.position.y + selFig.heightM * 0.55, selFig.position.z);
       focusDist = 4.2;
@@ -2153,44 +2147,46 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           onDraggingChange={setGizmoDragging}
         />
 
-        {/* F-09 3D Stage Datum Crosshair Gizmo */}
-        {(() => {
-          const datum = resolveStageDatum(project);
-          const { x, y, z } = datum.originM;
-          const axisY = Math.max(y, b.min.y + 0.04);
-          return (
-            <group name="stage-datum-crosshair">
-              <mesh position={[x, axisY, z]}>
-                <octahedronGeometry args={[0.2, 0]} />
-                <meshBasicMaterial color="#facc15" />
-              </mesh>
-              <Line
-                points={[
-                  [x - 1.2, axisY, z],
-                  [x + 1.2, axisY, z],
-                ]}
-                color="#ef4444"
-                lineWidth={2}
-              />
-              <Line
-                points={[
-                  [x, axisY, z],
-                  [x, axisY + 1.2, z],
-                ]}
-                color="#22c55e"
-                lineWidth={2}
-              />
-              <Line
-                points={[
-                  [x, axisY, z - 1.2],
-                  [x, axisY, z + 1.2],
-                ]}
-                color="#3b82f6"
-                lineWidth={2}
-              />
-            </group>
-          );
-        })()}
+        {/* F-09 3D Stage Datum Crosshair Gizmo (shown only during Step 1 Venue calibration when no object is selected) */}
+        {!selectedId &&
+          project.activeStep === 'venue' &&
+          (() => {
+            const datum = resolveStageDatum(project);
+            const { x, y, z } = datum.originM;
+            const axisY = Math.max(y, b.min.y + 0.04);
+            return (
+              <group name="stage-datum-crosshair">
+                <mesh position={[x, axisY, z]}>
+                  <octahedronGeometry args={[0.2, 0]} />
+                  <meshBasicMaterial color="#facc15" />
+                </mesh>
+                <Line
+                  points={[
+                    [x - 1.2, axisY, z],
+                    [x + 1.2, axisY, z],
+                  ]}
+                  color="#ef4444"
+                  lineWidth={2}
+                />
+                <Line
+                  points={[
+                    [x, axisY, z],
+                    [x, axisY + 1.2, z],
+                  ]}
+                  color="#22c55e"
+                  lineWidth={2}
+                />
+                <Line
+                  points={[
+                    [x, axisY, z - 1.2],
+                    [x, axisY, z + 1.2],
+                  ]}
+                  color="#3b82f6"
+                  lineWidth={2}
+                />
+              </group>
+            );
+          })()}
 
         {project.fixtures.map((fx) => (
           <StageFixtureVisual
@@ -2271,6 +2267,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             <span className="text-amber-300">
               {selectedProjectorHud.effLm} lm → <strong>{selectedProjectorHud.frustum.centerLux} lx</strong> · {selectedProjectorHud.frustum.pixelDensityMmPerPx} mm/px
             </span>
+            {selectedProjectorHud.pj.cornerPin?.enabled && (
+              <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-bold text-cyan-200 ring-1 ring-cyan-400/40">
+                WARP CROP
+              </span>
+            )}
             <span
               className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
                 selectedProjectorHud.frustum.clearance === 'ok'

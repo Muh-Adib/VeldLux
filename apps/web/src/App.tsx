@@ -131,6 +131,11 @@ export const App: React.FC = () => {
   const [fitCameraTick, setFitCameraTick] = useState(0);
   const [focusSelectedTick, setFocusSelectedTick] = useState(0);
   const [gizmoMode, setGizmoMode] = useState<GizmoTransformMode>('translate');
+
+  // Keep XYZ gizmo anchored directly on the projector body whenever switching selection
+  useEffect(() => {
+    setGizmoMode((prev) => (prev === 'aim' ? 'translate' : prev));
+  }, [selectedId]);
   const [addProjectorOpen, setAddProjectorOpen] = useState(false);
   const [importBanner, setImportBanner] = useState<Import3DBannerState | null>(null);
   const lastImportRef = useRef<{ bytes: ArrayBuffer; fileName: string; modelUrl?: string } | null>(null);

@@ -252,14 +252,21 @@ function extractTrussesAndSoffits(
     }
 
     // Low concrete bridge / soffit drops inside receiver architecture
+    // Exclude zero-thickness planes (sy < 0.05), building-wide perimeter cornice rings (sx > 12 || sz > 12),
+    // and Blender empty_* helper meshes so their AABB never acts as a solid hall-wide ceiling blocker.
+    const meshNameLower = (mesh.name || '').toLowerCase();
     if (
       !pathLower.startsWith('group1') &&
       !pathLower.startsWith('group3') &&
+      !meshNameLower.startsWith('empty_') &&
       box.min.y >= 2.2 &&
       box.min.y <= 3.35 &&
+      sy >= 0.05 &&
       sy <= 1.2 &&
       sx >= 2.5 &&
-      sz >= 1.5
+      sx <= 12.0 &&
+      sz >= 1.5 &&
+      sz <= 12.0
     ) {
       soffits.push({
         id: `soffit-${soffits.length + 1}`,

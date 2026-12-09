@@ -310,4 +310,37 @@ describe('Overnight Realistic 3D Studio Physics, Optics, Frustum & ScaleFigures'
     expect(hitRemote.distanceM).toBeCloseTo(hitLocal.distanceM, 4);
     expect(hitRemote.hitPoint.z).toBeCloseTo(hitLocal.hitPoint.z, 4);
   });
+
+  test('3D loader ignores empty_* and flat hall-wide perimeter cornice rings (>12m / sy<0.05m) so phantom soffit boxes never clip wall projections', () => {
+    const objWithPerimeterCornice = [
+      'o WallNorth',
+      'v -10 0 -10',
+      'v 10 0 -10',
+      'v 10 4 -10',
+      'v -10 4 -10',
+      'f 1 2 3',
+      'f 1 3 4',
+      // Flat sy=0 hall-wide perimeter ring at Y=3.28 (20m x 30m) + empty_17038 helper node
+      'o empty_7262',
+      'v -10 3.28 -15',
+      'v 10 3.28 -15',
+      'v 10 3.28 15',
+      'v -10 3.28 15',
+      'f 5 6 7',
+      'f 5 7 8',
+      'o empty_17038',
+      'v -4 3.28 -3',
+      'v -1 3.28 -3',
+      'v -1 3.78 2',
+      'v -4 3.78 2',
+      'f 9 10 11',
+      'f 9 11 12',
+    ].join('\n');
+
+    const venue = parseVenueFrom3DBufferSync(
+      new TextEncoder().encode(objWithPerimeterCornice),
+      'cornice-no-phantom-soffit.obj',
+    );
+    expect(venue.soffits).toHaveLength(0);
+  });
 });
