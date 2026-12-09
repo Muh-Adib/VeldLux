@@ -65,7 +65,19 @@ When testing `.fbx`, `.obj`, and `.dxf`/`.dwg` assets:
 3. **Proactive Additional Object Response**: Identify extra interior elements (`KOLOM`, `PINTU`, `KOMPONEN_ISI`, `ASEMU`, rotunda, soffit bridges) and either target them for creative projection mapping or protect/mask them with optimal projector placement.
 4. **1:1 CAD Alignment**: Cross-check 3D `Venue` bounding boxes in meters against `.dwg`/`.dxf` dimensions.
 
-## 5. Self-Updating Protocol (`/learn`) & References
+## 5. 3D Spatial Reasoning & Visual Critique Loop (Adapted from `3dviz-pro-max`, `blender-skills`, `dream-loop`)
+
+Before placing a single projector on ANY real 3D venue (never assume a mockup or rectangular box):
+1. **Spatial World-Frame Audit (`venue_smart_analyze`)**:
+   - Verify 1:1 meter scale (`m`/`cm`/`mm`), `Y-up` orientation (`size.y` vs horizontal footprint), and `spatialAreas` (connected floor clusters with exact `minX..maxX`, `minZ..maxZ`, `floorY`).
+   - Distinguish **primary projection surfaces** (`areaM2 >= 8 m²`, `heightM >= 2.0 m`) from decorative trim/ornament fragments, and read each wall's true 3D `normal`, `center`, `bounds`, `shape` (`planar` vs `cylinder`), `mountY` (clamped to local wall top, not a distant roof spire), and `availableThrowM`.
+2. **Coordinate-Accurate Placement & Physics Check**:
+   - Place projectors strictly inside the local room's `spatialAreas` bounds with optical axis opposing `partition.normal` (`-dot(forward, normal) > 0.7`), clear of detected pillars (`occluder`) and overhead `soffit` drops.
+   - Verify every head against `validateHeadAgainstSpec` (`vShiftMinPct..vShiftMaxPct`, `screenSizeDiagInchRange`, `throwRatioMin..Max`) and `qc_audit` (`0` off-face spills, honest BVH ray hits).
+3. **Iterative Multi-View Visual Critique (`dream-loop` / `3dviz-pro-max` capture pattern)**:
+   - Never judge a 3D scene from JSON numbers alone: inspect rendered frames from at least 3 cameras (**Orbit 3D**, **Top Plan**, and **Walk / Eye-level**) via `agent-browser` to verify that beams land cleanly on real walls/floors without clipping, floating outside the shell, or leaving dark gaps behind pillars.
+
+## 6. Self-Updating Protocol (`/learn`) & References
 
 - Canonical domain terms: [GLOSSARY.md](./GLOSSARY.md)
 - Feature map & UI parity: [feature-map.md](./references/feature-map.md)

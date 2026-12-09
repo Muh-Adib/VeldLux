@@ -114,16 +114,36 @@ export function evaluatePointPhotometrics(
     const cosInc = -(normal.x * rx + normal.y * ry + normal.z * rz) / r;
     if (cosInc <= 0.01) continue;
 
-    // >81° Fold Mask suppression (floor projections never bleed onto vertical walls & vice versa)
+    // >81° Fold Mask suppression:
+    // - Nadir / floor-group projectors suppress vertical walls relative to floor normal
+    // - Grouped wall/surface projectors suppress surfaces >81° from their group surface normal
+    // - Independent wall-mounted projectors (no ScreenGroup) are NOT restricted to vertical walls,
+    //   so sloped roofs, domes, ceilings, and arbitrary receivers get accurate non-zero lux!
     let wFold = 1.0;
     if (head.mountMode === 'nadir' || group?.orientation === 'floor') {
       const dotSurf = normal.x * surfNormal.x + normal.y * surfNormal.y + normal.z * surfNormal.z;
       wFold = smoothstep(COS_82_DEG, COS_80_DEG, dotSurf);
       if (wFold <= 0.001) continue;
+    } else if (group) {
+      const isCurved = group.canvasShape === 'cylinder' || group.canvasShape === 'curved';
+      const headAimedAtSurface =
+        Boolean(group.surface?.normal) &&
+        -(
+          matrices.basis.forward.x * surfNormal.x +
+          matrices.basis.forward.y * surfNormal.y +
+          matrices.basis.forward.z * surfNormal.z
+        ) > 0.35;
+      if (!isCurved && headAimedAtSurface) {
+        const dotSurf = normal.x * surfNormal.x + normal.y * surfNormal.y + normal.z * surfNormal.z;
+        wFold = smoothstep(COS_82_DEG, COS_80_DEG, dotSurf);
+      } else {
+        const wallHorizAlign = Math.hypot(normal.x, normal.z);
+        wFold = smoothstep(COS_82_DEG, COS_80_DEG, wallHorizAlign);
+      }
+      if (wFold <= 0.001) continue;
     } else {
-      // Wall projectors suppress horizontal floor bleed (>81° away from horizontal)
-      const wallHorizAlign = Math.hypot(normal.x, normal.z);
-      wFold = smoothstep(COS_82_DEG, COS_80_DEG, wallHorizAlign);
+      // Independent projector: evaluate fold mask only against ray incidence (allows ceiling, dome, sloped targets)
+      wFold = smoothstep(COS_82_DEG, COS_80_DEG, cosInc);
       if (wFold <= 0.001) continue;
     }
 
@@ -216,7 +236,7 @@ export function evaluateSurfacePhotometrics(
   const cells: PhotometricCell[] = [];
 
   for (const zBox of zones) {
-    const fy = zBox.floorY ?? 0.075;
+    const fy = zBox.floorY ?? (Number.isFinite(project.venue.bounds.min.y) ? project.venue.bounds.min.y : 0);
     for (let x = zBox.minX + stepM / 2; x < zBox.maxX; x += stepM) {
       for (let z = zBox.minZ + stepM / 2; z < zBox.maxZ; z += stepM) {
         cells.push(

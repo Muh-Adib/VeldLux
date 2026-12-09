@@ -38,7 +38,7 @@ export interface MediaSlotSource {
   mediaUrl?: string;
   mediaName?: string;
   mediaKind?: 'image' | 'video';
-  fitMode?: 'fill' | 'fit' | 'stretch';
+  fitMode?: 'fill' | 'fit' | 'stretch' | 'native';
 }
 
 const SLOT_COLORS = [

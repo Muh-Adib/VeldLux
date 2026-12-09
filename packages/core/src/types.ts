@@ -110,12 +110,26 @@ export type PartitionOrientation =
   | 'pillar'
   | 'custom';
 
+export type SurfaceShape = 'planar' | 'cylinder' | 'curved';
+
 export interface ProjectionTargetPartition {
   id: string;
   name: string;
   layerId: string;
   orientation: PartitionOrientation;
   normal: Vec3;
+  /** True OBB center/origin in 1:1 world meters (Y-up). */
+  origin?: Vec3;
+  /** Unit primary horizontal/span tangent vector in world space. */
+  tangentU?: Vec3;
+  /** Unit secondary vertical/span tangent vector in world space. */
+  tangentV?: Vec3;
+  /** Surface geometry shape ('planar' default, 'cylinder'/'curved' for rotundas & arcs). */
+  shape?: SurfaceShape;
+  /** Estimated cylinder/arc radius in meters when shape is 'cylinder' or 'curved'. */
+  radiusM?: number;
+  /** Angular sweep in degrees for curved/cylindrical surfaces. */
+  arcAngleDeg?: number;
   bounds: Box3Bounds;
   widthM: number;
   heightM: number;
@@ -343,12 +357,51 @@ export interface PolygonMask {
   featherPct: number;
 }
 
+export interface WarpMeshPoint {
+  /** Target output U coordinate (0..1) */
+  u: number;
+  /** Target output V coordinate (0..1) */
+  v: number;
+  /** Per-point interpolation mode: straight line vs smooth cubic Bezier curve */
+  curveMode?: 'linear' | 'bezier';
+  /** Incoming Bezier control handle offset (du, dv) */
+  cpIn?: Vec2;
+  /** Outgoing Bezier control handle offset (du, dv) */
+  cpOut?: Vec2;
+}
+
 export interface CornerPinWarp {
   enabled: boolean;
   nw: Vec2;
   ne: Vec2;
   se: Vec2;
   sw: Vec2;
+  /** Resolume Arena / MadMapper multi-point mesh & per-point Bezier warp */
+  mode?: '4-corner' | 'mesh-grid' | 'bezier-mesh';
+  /** Subdivision columns (>=2; 3 = 2-wall corner fold, 4..6 = curved surfaces) */
+  gridCols?: number;
+  /** Subdivision rows (>=2) */
+  gridRows?: number;
+  /** Row-major gridCols * gridRows control points (top-to-bottom, left-to-right) */
+  meshPoints?: WarpMeshPoint[];
+  /** Default Bezier curve tension (0.1..0.6, default 0.33) */
+  curveTension?: number;
+}
+
+export interface OutputColorSettings {
+  /** Output opacity 0..100% (default 100) */
+  opacityPct?: number;
+  /** Brightness 0..200% (default 100) */
+  brightnessPct?: number;
+  /** Contrast 0..200% (default 100) */
+  contrastPct?: number;
+  /** Output gamma 0.5..3.0 (default 1.0) */
+  gamma?: number;
+  /** Black level floor lift 0..30% (default 0) */
+  blackLevelPct?: number;
+  flipH?: boolean;
+  flipV?: boolean;
+  rotationDeg?: number;
 }
 
 export interface SharedCanvasSlice {
@@ -416,13 +469,14 @@ export interface ProjectorHead {
   resY: number;
   patternOverlay?: ProjectorPatternOverlay;
   cornerPin?: CornerPinWarp;
+  outputAdjust?: OutputColorSettings;
   slice?: SharedCanvasSlice;
   customMediaUrl?: string;
   /** Independent projector media & target surface (default when groupId === ''). */
   mediaMode?: 'calibration-1to1' | 'custom-media' | 'test-pattern';
   mediaName?: string;
   mediaKind?: 'image' | 'video';
-  fitMode?: 'fill' | 'fit' | 'stretch';
+  fitMode?: 'fill' | 'fit' | 'stretch' | 'native';
   targetSurface?: string;
   /** Preserves independent media/fit settings when temporarily joining a ScreenGroup. */
   independentBackup?: {
@@ -430,7 +484,7 @@ export interface ProjectorHead {
     customMediaUrl?: string;
     mediaName?: string;
     mediaKind?: 'image' | 'video';
-    fitMode?: 'fill' | 'fit' | 'stretch';
+    fitMode?: 'fill' | 'fit' | 'stretch' | 'native';
   };
   masks: PolygonMask[];
 }
@@ -505,9 +559,14 @@ export interface SeamMeasurement {
 
 export interface ProjectionSurface {
   groupId: string;
-  orientation: 'floor' | 'wall-left' | 'wall-right' | 'custom';
-  shape?: 'planar' | 'cylinder';
+  orientation: PartitionOrientation;
+  shape?: SurfaceShape;
   normal: Vec3;
+  origin?: Vec3;
+  tangentU?: Vec3;
+  tangentV?: Vec3;
+  radiusM?: number;
+  arcAngleDeg?: number;
   widthM: number;
   heightM: number;
   bounds: Box3Bounds;
@@ -526,22 +585,53 @@ export interface CalibrationGridSpec {
   prefix: string;
 }
 
+export type CanvasAspectPreset =
+  | 'auto'
+  | '16:9'
+  | '16:10'
+  | '21:9'
+  | '32:9'
+  | '4:3'
+  | '1:1'
+  | '9:16'
+  | 'custom';
+
+export interface MediaTransform2D {
+  scaleX?: number;
+  scaleY?: number;
+  offsetX?: number;
+  offsetY?: number;
+  rotationDeg?: number;
+  flipH?: boolean;
+  flipV?: boolean;
+}
+
 export interface ScreenGroup {
   id: string;
   name: string;
-  orientation: 'floor' | 'wall-left' | 'wall-right' | 'custom';
-  canvasShape?: 'planar' | 'cylinder';
+  orientation: PartitionOrientation;
+  canvasShape?: SurfaceShape;
   color: string;
   solo?: boolean;
   muted?: boolean;
   blendEnabled: boolean;
   blendCurve: SoftEdgeCurve;
+  /** Resolume Arena / MadMapper soft-edge blending curve controls */
+  blendGamma?: number;
+  blendPower?: number;
+  blendLuminance?: number;
+  blackLevelPct?: number;
+  /** Free-aspect composition canvas for visual Input Selection */
+  canvasAspectMode?: CanvasAspectPreset;
+  canvasWidthPx?: number;
+  canvasHeightPx?: number;
+  mediaTransform?: MediaTransform2D;
   mediaMode: 'calibration-1to1' | 'custom-media' | 'test-pattern';
   mediaUrl?: string;
   mediaName?: string;
   /** Explicit media kind so video (VideoTexture) and image paths never guess. */
   mediaKind?: 'image' | 'video';
-  fitMode: 'fill' | 'fit' | 'stretch';
+  fitMode: 'fill' | 'fit' | 'stretch' | 'native';
   surface?: ProjectionSurface;
 }
 

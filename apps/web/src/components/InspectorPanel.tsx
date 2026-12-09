@@ -1466,21 +1466,119 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-1 rounded bg-[#0d131f] px-2 py-1 text-[10px] text-slate-400">
-            <span>
-              Lens:{' '}
-              <strong className="font-mono text-cyan-200">
-                {isFixedThrow
-                  ? `Fixed ${spec?.throwRatioMin.toFixed(2)}:1`
-                  : `Zoom ${spec?.throwRatioMin.toFixed(2)}–${spec?.throwRatioMax.toFixed(2)}:1`}
-              </strong>
-            </span>
-            <span>
-              Rated:{' '}
-              <strong className="font-mono text-slate-200">
-                {spec?.screenSizeDiagInchRange?.[0] ?? 30}&quot;–{spec?.screenSizeDiagInchRange?.[1] ?? 300}&quot;
-              </strong>
-            </span>
+          <div
+            data-testid="inspector-datasheet-bounds"
+            className="space-y-1 rounded bg-[#0d131f] px-2 py-1.5 text-[10px] text-slate-300"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <span>
+                Lens:{' '}
+                <strong className="font-mono text-cyan-200">
+                  {isFixedThrow
+                    ? `Fixed ${spec?.throwRatioMin.toFixed(2)}:1`
+                    : `Zoom ${spec?.throwRatioMin.toFixed(2)}–${spec?.throwRatioMax.toFixed(2)}:1`}
+                </strong>
+              </span>
+              {(() => {
+                const minDiag = spec?.screenSizeDiagInchRange?.[0] ?? 30;
+                const maxDiag = spec?.screenSizeDiagInchRange?.[1] ?? 300;
+                const diagOk = frustum.diagInches >= minDiag && frustum.diagInches <= maxDiag;
+                return (
+                  <span className={diagOk ? 'text-emerald-300' : 'text-amber-300'}>
+                    Diag:{' '}
+                    <strong className="font-mono">
+                      {frustum.diagInches}&quot; / {minDiag}–{maxDiag}&quot; {diagOk ? '✓' : '⚠'}
+                    </strong>
+                  </span>
+                );
+              })()}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-1 text-[9px] text-slate-400">
+              <span>
+                Shift Bounds:{' '}
+                <strong className="font-mono text-slate-200">
+                  {hasVShift || hasHShift
+                    ? `V ${specVShiftMin}..+${spec?.vShiftMaxPct ?? 0}% · H ±${spec?.hShiftMaxPct ?? 0}%`
+                    : `Fixed ${spec?.projectionOffsetPct ?? 0}%`}
+                </strong>
+              </span>
+              {spec?.throwDistance100InchM && (
+                <span className="text-slate-300">
+                  100&quot; @ {spec.throwDistance100InchM[0]}–{spec.throwDistance100InchM[1]}m
+                </span>
+              )}
+            </div>
+            {/* Quick-Fit Ergonomic Actions */}
+            <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-800/80">
+              {pj.mountMode === 'wall' && (Math.abs(pj.pitchDeg) > 0.1 || Math.abs(pj.rollDeg) > 0.1) && (
+                <button
+                  type="button"
+                  data-testid="inspector-quick-level-btn"
+                  disabled={
+                    isSimulate ||
+                    pj.locked ||
+                    Boolean(pj.lockedAxes?.rx) ||
+                    Boolean(pj.lockedAxes?.rz)
+                  }
+                  onClick={() => onUpdateProjector({ ...pj, pitchDeg: 0, rollDeg: 0 })}
+                  title="Level projector to 0° Pitch & 0° Roll for zero-keystone vertical edges"
+                  className="inline-flex min-h-[24px] items-center rounded border border-cyan-500/40 bg-cyan-500/15 px-1.5 text-[9px] font-semibold text-cyan-200 hover:bg-cyan-500/30 disabled:opacity-40"
+                >
+                  Level 0°
+                </button>
+              )}
+              {pj.mountMode === 'wall' && hasVShift && spec && (
+                <button
+                  type="button"
+                  data-testid="inspector-quick-downshift-btn"
+                  disabled={isSimulate}
+                  onClick={() => {
+                    if (specVShiftMin < 0) {
+                      onUpdateProjector({
+                        ...pj,
+                        vShiftPct: Math.max(specVShiftMin, -Math.min(50, spec.vShiftMaxPct)),
+                        hShiftPct: 0,
+                      });
+                    } else {
+                      onUpdateProjector({
+                        ...pj,
+                        mountOrientation: 'ceiling-inverted',
+                        vShiftPct: Math.min(35, spec.vShiftMaxPct),
+                        hShiftPct: 0,
+                      });
+                    }
+                  }}
+                  title="Apply datasheet-safe downward vertical shift for ceiling-hung wall projection"
+                  className="inline-flex min-h-[24px] items-center rounded border border-slate-700 bg-slate-800 px-1.5 text-[9px] font-medium text-slate-200 hover:border-cyan-500/40 hover:text-cyan-200 disabled:opacity-40"
+                >
+                  Quick Down-Shift
+                </button>
+              )}
+              {!isFixedThrow && spec && (
+                <>
+                  <button
+                    type="button"
+                    data-testid="inspector-quick-wide-btn"
+                    disabled={isSimulate}
+                    onClick={() => onUpdateProjector({ ...pj, throwRatio: spec.throwRatioMin })}
+                    title={`Set widest optical zoom (${spec.throwRatioMin.toFixed(2)}:1)`}
+                    className="inline-flex min-h-[24px] items-center rounded border border-slate-700 bg-slate-800 px-1.5 text-[9px] font-medium text-slate-200 hover:border-cyan-500/40 hover:text-cyan-200 disabled:opacity-40"
+                  >
+                    Wide ({spec.throwRatioMin.toFixed(2)})
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="inspector-quick-tele-btn"
+                    disabled={isSimulate}
+                    onClick={() => onUpdateProjector({ ...pj, throwRatio: spec.throwRatioMax })}
+                    title={`Set tightest optical zoom (${spec.throwRatioMax.toFixed(2)}:1)`}
+                    className="inline-flex min-h-[24px] items-center rounded border border-slate-700 bg-slate-800 px-1.5 text-[9px] font-medium text-slate-200 hover:border-cyan-500/40 hover:text-cyan-200 disabled:opacity-40"
+                  >
+                    Tele ({spec.throwRatioMax.toFixed(2)})
+                  </button>
+                </>
+              )}
+            </div>
           </div>
 
           {!hasVShift && !hasHShift ? (

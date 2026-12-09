@@ -24,6 +24,8 @@ const DB_NAME = 'veldlux-media';
 const DB_VERSION = 1;
 const STORE = 'assets';
 
+import { computeAspectRatioLabel } from '@veldlux/core';
+
 export interface MediaAssetMeta {
   id: string;
   name: string;
@@ -32,6 +34,95 @@ export interface MediaAssetMeta {
   sizeBytes: number;
   addedAt: number;
   deletedAt?: number;
+  width?: number;
+  height?: number;
+  aspectRatioLabel?: string;
+  thumbnailDataUrl?: string;
+}
+
+/**
+ * Extracts natural dimensions, aspect ratio label, and a 240px thumbnail dataURL
+ * for any image or video file (all aspect ratios supported; safe no-op in headless tests).
+ */
+async function extractMediaThumbnailAndDims(
+  file: Blob,
+  kind: 'video' | 'image' | 'model',
+): Promise<{ width?: number; height?: number; aspectRatioLabel?: string; thumbnailDataUrl?: string }> {
+  if (typeof document === 'undefined' || typeof URL === 'undefined' || kind === 'model') {
+    return {};
+  }
+  const objUrl = URL.createObjectURL(file);
+  try {
+    if (kind === 'image') {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('image decode failed'));
+        el.src = objUrl;
+      });
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      const thumbW = 240;
+      const thumbH = Math.max(60, Math.min(320, Math.round(thumbW / Math.max(0.25, w / Math.max(1, h)))));
+      const canvas = document.createElement('canvas');
+      canvas.width = thumbW;
+      canvas.height = thumbH;
+      const ctx = canvas.getContext('2d');
+      let thumbnailDataUrl: string | undefined;
+      if (ctx) {
+        ctx.drawImage(img, 0, 0, thumbW, thumbH);
+        thumbnailDataUrl = canvas.toDataURL('image/jpeg', 0.78);
+      }
+      return { width: w, height: h, aspectRatioLabel: computeAspectRatioLabel(w, h), thumbnailDataUrl };
+    }
+    if (kind === 'video') {
+      const vid = await new Promise<HTMLVideoElement>((resolve, reject) => {
+        const el = document.createElement('video');
+        el.muted = true;
+        el.playsInline = true;
+        el.preload = 'metadata';
+        const timer = window.setTimeout(() => reject(new Error('video thumb timeout')), 4000);
+        el.onloadeddata = () => {
+          try {
+            el.currentTime = Math.min(0.2, Math.max(0, (el.duration || 0) * 0.1));
+          } catch {
+            window.clearTimeout(timer);
+            resolve(el);
+          }
+        };
+        el.onseeked = () => {
+          window.clearTimeout(timer);
+          resolve(el);
+        };
+        el.onerror = () => {
+          window.clearTimeout(timer);
+          reject(new Error('video decode failed'));
+        };
+        el.src = objUrl;
+      });
+      const w = vid.videoWidth;
+      const h = vid.videoHeight;
+      if (w > 0 && h > 0) {
+        const thumbW = 240;
+        const thumbH = Math.max(60, Math.min(320, Math.round(thumbW / Math.max(0.25, w / h))));
+        const canvas = document.createElement('canvas');
+        canvas.width = thumbW;
+        canvas.height = thumbH;
+        const ctx = canvas.getContext('2d');
+        let thumbnailDataUrl: string | undefined;
+        if (ctx) {
+          ctx.drawImage(vid, 0, 0, thumbW, thumbH);
+          thumbnailDataUrl = canvas.toDataURL('image/jpeg', 0.78);
+        }
+        return { width: w, height: h, aspectRatioLabel: computeAspectRatioLabel(w, h), thumbnailDataUrl };
+      }
+    }
+  } catch {
+    return {};
+  } finally {
+    URL.revokeObjectURL(objUrl);
+  }
+  return {};
 }
 
 interface MediaAssetRecord extends MediaAssetMeta {
@@ -135,13 +226,16 @@ export async function saveMediaAsset(file: File, ctx?: LockContext): Promise<Med
     'saveMediaAsset',
     async () => {
       await requestPersistentStorage();
+      const kind = detectKind(file.type, file.name);
+      const probed = await extractMediaThumbnailAndDims(file, kind);
       const rec: MediaAssetRecord = {
         id: `asset-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         name: file.name,
-        kind: detectKind(file.type, file.name),
+        kind,
         mimeType: file.type || 'application/octet-stream',
         sizeBytes: file.size,
         addedAt: Date.now(),
+        ...probed,
         blob: file,
       };
       const db = await openDb().catch((err) => {

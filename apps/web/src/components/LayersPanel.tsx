@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -83,7 +83,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
   widthPx,
 }) => {
   const [query, setQuery] = useState('');
-  const [areaFilter, setAreaFilter] = useState<'ALL' | 'AREA-A' | 'AREA-B' | 'AREA-C' | 'AREA-D'>('ALL');
+  const [sectorFilter, setSectorFilter] = useState<string>('ALL');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [ctxMenu, setCtxMenu] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -97,20 +97,67 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
 
   const isSimulate = project.workspaceMode === 'simulate';
   const q = query.trim().toLowerCase();
-  const matchesArea = (p: ProjectorHead): boolean => {
-    if (areaFilter === 'ALL') return true;
-    const haystack = `${p.name} ${p.sectorId ?? ''} ${p.targetSurface ?? ''}`.toUpperCase();
-    return haystack.includes(areaFilter);
-  };
-  const hasAreaTags = project.projectors.some((p) =>
-    /AREA-[ABCD]/i.test(`${p.name} ${p.sectorId ?? ''} ${p.targetSurface ?? ''}`),
+
+  const groupNameMap = useMemo(
+    () => new Map(project.groups.map((g) => [g.id, g.name])),
+    [project.groups],
   );
+
+  // Dynamically derive sector/zone chips from active projectors (sectorId or groupId)
+  const sectorChips = useMemo(() => {
+    const counts = new Map<string, { key: string; label: string; count: number }>();
+    for (const p of project.projectors) {
+      const rawSector = p.sectorId?.trim();
+      let key: string | null = null;
+      let label: string | null = null;
+      if (rawSector) {
+        key = `sector:${rawSector}`;
+        label = rawSector;
+      } else if (p.groupId && groupNameMap.has(p.groupId)) {
+        key = `group:${p.groupId}`;
+        label = groupNameMap.get(p.groupId)!;
+      }
+      if (!key || !label) continue;
+      const existing = counts.get(key);
+      if (existing) existing.count += 1;
+      else counts.set(key, { key, label, count: 1 });
+    }
+    return Array.from(counts.values());
+  }, [project.projectors, groupNameMap]);
+
+  useEffect(() => {
+    if (sectorFilter !== 'ALL' && !sectorChips.some((c) => c.key === sectorFilter)) {
+      setSectorFilter('ALL');
+    }
+  }, [sectorFilter, sectorChips]);
+
+  const matchesSector = (p: ProjectorHead): boolean => {
+    if (sectorFilter === 'ALL') return true;
+    if (sectorFilter.startsWith('sector:')) {
+      return (p.sectorId?.trim() ?? '') === sectorFilter.slice('sector:'.length);
+    }
+    if (sectorFilter.startsWith('group:')) {
+      return p.groupId === sectorFilter.slice('group:'.length);
+    }
+    return true;
+  };
+
+  const venueSemanticCounts = useMemo(() => {
+    const active = project.venue.layers.filter((l) => !l.deleted);
+    const receivers = active.filter((l) => l.role === 'receiver').length;
+    const occluders = active.filter((l) => l.role === 'occluder').length;
+    const trussLayers = active.filter((l) => l.role === 'truss').length;
+    const trusses = Math.max(trussLayers, project.venue.trusses.length);
+    const soffits = project.venue.soffits.length;
+    return { receivers, occluders, trusses, soffits };
+  }, [project.venue.layers, project.venue.trusses.length, project.venue.soffits.length]);
+
   const toggle = (key: string) => setCollapsed((c) => ({ ...c, [key]: !c[key] }));
   const groupIdsSet = new Set(project.groups.map((g) => g.id));
   const independentProjectors = project.projectors.filter(
     (p) =>
       (!p.groupId || !groupIdsSet.has(p.groupId)) &&
-      matchesArea(p) &&
+      matchesSector(p) &&
       (!q || p.name.toLowerCase().includes(q)),
   );
 
@@ -201,21 +248,41 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
           />
         </div>
 
-        {hasAreaTags && (
-          <div data-testid="layers-area-filter" className="flex flex-wrap gap-1 pt-0.5">
-            {(['ALL', 'AREA-A', 'AREA-B', 'AREA-C', 'AREA-D'] as const).map((tag) => (
+        {sectorChips.length > 1 && (
+          <div
+            data-testid="layers-sector-filter"
+            role="group"
+            aria-label="Filter projectors by sector or zone"
+            className="flex flex-wrap gap-1 pt-0.5"
+          >
+            <button
+              type="button"
+              data-testid="sector-filter-all"
+              aria-pressed={sectorFilter === 'ALL'}
+              onClick={() => setSectorFilter('ALL')}
+              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                sectorFilter === 'ALL'
+                  ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/50'
+                  : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              All ({project.projectors.length})
+            </button>
+            {sectorChips.map((chip) => (
               <button
-                key={tag}
+                key={chip.key}
                 type="button"
-                data-testid={`area-filter-${tag.toLowerCase()}`}
-                onClick={() => setAreaFilter(tag)}
-                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
-                  areaFilter === tag
+                data-testid={`sector-filter-${chip.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                aria-pressed={sectorFilter === chip.key}
+                onClick={() => setSectorFilter(chip.key)}
+                className={`max-w-[120px] truncate rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                  sectorFilter === chip.key
                     ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/50'
                     : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
                 }`}
+                title={`${chip.label} (${chip.count})`}
               >
-                {tag === 'ALL' ? 'All Areas' : tag}
+                {chip.label} ({chip.count})
               </button>
             ))}
           </div>
@@ -464,7 +531,10 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
 
           {project.groups.map((grp) => {
             const members = project.projectors.filter(
-              (p) => p.groupId === grp.id && (!q || p.name.toLowerCase().includes(q)),
+              (p) =>
+                p.groupId === grp.id &&
+                matchesSector(p) &&
+                (!q || p.name.toLowerCase().includes(q)),
             );
             const allGroupMembers = project.projectors.filter((p) => p.groupId === grp.id);
             const isCol = !!collapsed[grp.id];
@@ -727,6 +797,36 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
               <span className="truncate">{project.venue.fileName}</span>
             </span>
             <span className="font-mono text-[10px] text-emerald-400">1:1 m</span>
+          </div>
+          <div
+            data-testid="venue-semantic-badges"
+            aria-label="Venue structural layer counts"
+            className="flex flex-wrap gap-1 border-t border-slate-800/60 px-2 py-1.5 font-mono text-[9px]"
+          >
+            <span
+              className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300"
+              title="Projection receiver surfaces (walls, floors, props)"
+            >
+              Receivers {venueSemanticCounts.receivers}
+            </span>
+            <span
+              className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-300"
+              title="Structural pillars and shadow-casting occluders"
+            >
+              Pillars {venueSemanticCounts.occluders}
+            </span>
+            <span
+              className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-300"
+              title="Overhead rigging trusses"
+            >
+              Trusses {venueSemanticCounts.trusses}
+            </span>
+            <span
+              className="rounded bg-rose-500/15 px-1.5 py-0.5 text-rose-300"
+              title="Ceiling drops and soffit obstacles"
+            >
+              Soffits {venueSemanticCounts.soffits}
+            </span>
           </div>
           <div className="border-t border-slate-800/60 py-1 space-y-0.5">
             {project.venue.layers

@@ -7,6 +7,7 @@ import {
   extractVenueTargetPartitions,
   extrudeVenueFromFloorPlan,
   getVenueMeshBuffers,
+  hasVenueMeshBuffers,
   importFlxJson,
   loadVenueFrom3DAsset,
   parseDxfToFloorPlan,
@@ -257,7 +258,7 @@ export const App: React.FC = () => {
     syncRef.current?.sendRedo();
   }, [store]);
 
-  // Subscribe to ProjectStore + LiveSync Bridge + Auto-Load Real WAHANA_1.fbx!
+  // Subscribe to ProjectStore + LiveSync Bridge (never eagerly fetch sample FBX on boot)
   useEffect(() => {
     const unsub = store.subscribe((next) => setProject(next));
     const client = connectLiveSync(
@@ -270,13 +271,80 @@ export const App: React.FC = () => {
     );
     syncRef.current = client;
 
+    return () => {
+      unsub();
+      client.close();
+    };
+  }, [store]);
+
+  // Auto-hydrate 3D mesh buffers in the browser when MCP server loads a 3D venue via venue_load_3d_file
+  const hydratedMcpVenuesRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const venue = project.venue;
+    if (!mcpConnected) return;
+    if (venue.sourceKind !== 'fbx' && venue.sourceKind !== 'glb' && venue.sourceKind !== 'obj') return;
+    if (hasVenueMeshBuffers(venue.id)) return;
+    if (hydratedMcpVenuesRef.current.has(venue.id)) return;
+
     let cancelled = false;
+    hydratedMcpVenuesRef.current.add(venue.id);
+
     (async () => {
       try {
-        const res = await fetch('/magic-splash/WAHANA_1.fbx');
-        if (!res.ok || cancelled) return;
+        const headers: Record<string, string> = {};
+        if (mcpSession?.token) {
+          headers.Authorization = `Bearer ${mcpSession.token}`;
+        }
+        const url = `${resolveMcpApiBaseUrl()}/api/venue-asset?venueId=${encodeURIComponent(venue.id)}`;
+        const res = await fetch(url, { headers });
+        if (!res.ok || cancelled) {
+          hydratedMcpVenuesRef.current.delete(venue.id);
+          return;
+        }
         const buf = await res.arrayBuffer();
-        if (cancelled) return;
+        if (cancelled || buf.byteLength === 0) return;
+        const headerName = res.headers.get('x-veldlux-filename');
+        const fileName = headerName ? decodeURIComponent(headerName) : venue.fileName || 'venue.fbx';
+        await loadVenueFrom3DAsset(buf, fileName, {
+          venueId: venue.id,
+          venueName: venue.name,
+          forceScale: venue.scaleFactor > 0 ? venue.scaleFactor : undefined,
+        });
+        if (!cancelled && store.getState().venue.id === venue.id) {
+          // Trigger Viewport3D re-mount/refresh of registered mesh buffers without altering projectors/groups
+          store.applyRemoteState({
+            ...store.getState(),
+            venue: { ...store.getState().venue },
+          });
+        }
+      } catch {
+        hydratedMcpVenuesRef.current.delete(venue.id);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mcpConnected, mcpSession?.token, project.venue.id, project.venue.sourceKind, project.venue.fileName, project.venue.name, project.venue.scaleFactor, store]);
+
+  const loadMagicSplashSampleFbx = useCallback(
+    async (expectedProjectId: string) => {
+      try {
+        if (realWahanaRef.current) {
+          if (store.getState().id !== expectedProjectId) return;
+          registerVenueMeshBuffers('venue-wahana', realWahanaRef.current.buffers);
+          store.applyRemoteState({
+            ...store.getState(),
+            venue: realWahanaRef.current.venue,
+          });
+          store.dispatch({ type: 'DETECT_ALL_SURFACES' });
+          syncRef.current?.syncSnapshot(store.getState());
+          void syncRef.current?.uploadVenueMesh('venue-wahana', realWahanaRef.current.buffers);
+          return;
+        }
+        const res = await fetch('/magic-splash/WAHANA_1.fbx');
+        if (!res.ok) return;
+        const buf = await res.arrayBuffer();
         const realVenue = await loadVenueFrom3DAsset(buf, 'WAHANA (1).fbx', {
           venueId: 'venue-wahana',
           venueName: 'WAHANA Magic Splash — The Jungle',
@@ -286,25 +354,21 @@ export const App: React.FC = () => {
         if (wahanaBuffers) {
           realWahanaRef.current = { venue: realVenue, buffers: wahanaBuffers };
         }
-        if (!cancelled && store.getState().venue.id === 'venue-wahana') {
+        if (store.getState().id === expectedProjectId && store.getState().venue.id === 'venue-wahana') {
           store.applyRemoteState({
             ...store.getState(),
             venue: realVenue,
           });
           store.dispatch({ type: 'DETECT_ALL_SURFACES' });
+          syncRef.current?.syncSnapshot(store.getState());
           void syncRef.current?.uploadVenueMesh('venue-wahana', wahanaBuffers);
         }
       } catch {
         // Fallback analytic/BVH mesh remains active offline
       }
-    })();
-
-    return () => {
-      cancelled = true;
-      unsub();
-      client.close();
-    };
-  }, [store]);
+    },
+    [store],
+  );
 
   // Cross-tab presence registry: publish active project snapshot so other tabs
   // never delete media still open or unsaved here; clean up on unload.
@@ -326,24 +390,6 @@ export const App: React.FC = () => {
       clearTabPresence();
     };
   }, [store]);
-
-  // Re-apply cached real WAHANA_1.fbx geometry whenever user switches back to Magic Splash presets
-  useEffect(() => {
-    if (
-      project.venue.id === 'venue-wahana' &&
-      project.venue.layers.length < 5 &&
-      realWahanaRef.current
-    ) {
-      registerVenueMeshBuffers('venue-wahana', realWahanaRef.current.buffers);
-      store.applyRemoteState({
-        ...store.getState(),
-        venue: realWahanaRef.current.venue,
-      });
-      store.dispatch({ type: 'DETECT_ALL_SURFACES' });
-      syncRef.current?.syncSnapshot(store.getState());
-      void syncRef.current?.uploadVenueMesh('venue-wahana', realWahanaRef.current.buffers);
-    }
-  }, [project.venue.id, project.venue.layers.length, store]);
 
   // Track unsaved changes whenever project.revision diverges from savedRevisionRef
   useEffect(() => {
@@ -826,7 +872,10 @@ export const App: React.FC = () => {
         // Fallback to RAM-only if media DB is unavailable
       }
 
-      const buildParsedVenue = async (forceScale?: number): Promise<Venue> => {
+      const buildParsedVenue = async (
+        forceScale?: number,
+        upAxis?: 'Y' | 'Z',
+      ): Promise<Venue> => {
         if (ext === 'dxf') {
           const text = new TextDecoder().decode(buf);
           const spec = parseDxfToFloorPlan(
@@ -838,14 +887,19 @@ export const App: React.FC = () => {
             venueName: file.name.replace(/\.[^.]+$/, ''),
           });
         }
-        return loadVenueFrom3DAsset(buf, file.name, {
+        const loadOpts: Parameters<typeof loadVenueFrom3DAsset>[2] & { upAxis?: 'Y' | 'Z' } = {
           modelUrl,
           ...(forceScale !== undefined ? { forceScale } : {}),
-        });
+          ...(upAxis !== undefined ? { upAxis } : {}),
+        };
+        return loadVenueFrom3DAsset(buf, file.name, loadOpts);
       };
 
       const parsed = await buildParsedVenue();
       lastImportRef.current = { bytes: buf, fileName: file.name, modelUrl };
+      let currentScaleFactor: number | undefined = parsed.scaleFactor;
+      let currentSourceUnit: Venue['sourceUnit'] = parsed.sourceUnit;
+      let currentUpAxis: 'Y' | 'Z' = 'Y';
 
       if (relinkVenueId) {
         const cur = store.getState().venue;
@@ -889,13 +943,16 @@ export const App: React.FC = () => {
         message: bannerMsg,
         scaleFactor: parsed.scaleFactor,
         sourceUnit: parsed.sourceUnit,
+        upAxis: currentUpAxis,
         onAdjustScale: async (scaleFactor, sourceUnit) => {
           if (store.getState().workspaceMode === 'simulate') {
             flashNotice('Simulate mode — switch to Design to adjust venue scale');
             return;
           }
           try {
-            const reParsed = await buildParsedVenue(scaleFactor);
+            currentScaleFactor = scaleFactor;
+            currentSourceUnit = sourceUnit;
+            const reParsed = await buildParsedVenue(scaleFactor, currentUpAxis);
             dispatch({
               type: 'SET_VENUE',
               venue: { ...reParsed, sourceUnit, scaleFactor },
@@ -911,7 +968,8 @@ export const App: React.FC = () => {
                     ...prev,
                     scaleFactor,
                     sourceUnit,
-                    message: `Re-scaled to ${sourceUnit} (${scaleFactor}×): ${rx}×${rz}×${ry} m.`,
+                    upAxis: currentUpAxis,
+                    message: `Re-scaled to ${sourceUnit} (${scaleFactor}×, ${currentUpAxis}-up): ${rx}×${rz}×${ry} m.`,
                   }
                 : null,
             );
@@ -919,6 +977,43 @@ export const App: React.FC = () => {
             flashNotice(`Re-scale failed: ${String(err)}`);
           }
         },
+        onAdjustUpAxis:
+          ext === 'dxf'
+            ? undefined
+            : async (nextUpAxis) => {
+                if (store.getState().workspaceMode === 'simulate') {
+                  flashNotice('Simulate mode — switch to Design to adjust venue orientation');
+                  return;
+                }
+                try {
+                  currentUpAxis = nextUpAxis;
+                  const reParsed = await buildParsedVenue(currentScaleFactor, nextUpAxis);
+                  dispatch({
+                    type: 'SET_VENUE',
+                    venue: {
+                      ...reParsed,
+                      sourceUnit: currentSourceUnit,
+                      scaleFactor: currentScaleFactor ?? reParsed.scaleFactor,
+                    },
+                  });
+                  void syncRef.current?.uploadVenueMesh(reParsed.id);
+                  setFitCameraTick((n) => n + 1);
+                  const rx = (reParsed.bounds.max.x - reParsed.bounds.min.x).toFixed(1);
+                  const ry = (reParsed.bounds.max.y - reParsed.bounds.min.y).toFixed(1);
+                  const rz = (reParsed.bounds.max.z - reParsed.bounds.min.z).toFixed(1);
+                  setImportBanner((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          upAxis: nextUpAxis,
+                          message: `Oriented as ${nextUpAxis}-up (${currentSourceUnit}, ${currentScaleFactor ?? reParsed.scaleFactor}×): ${rx}×${rz}×${ry} m.`,
+                        }
+                      : null,
+                  );
+                } catch (err) {
+                  flashNotice(`Up-axis update failed: ${String(err)}`);
+                }
+              },
         onDismiss: () => setImportBanner(null),
       });
       flashNotice(`Loaded 3D Venue "${file.name}" (scale ${parsed.scaleFactor}×)`);
@@ -1820,6 +1915,7 @@ export const App: React.FC = () => {
             setMissingAssets([]);
             setSelectedId(next.projectors[0]?.id ?? null);
             flashNotice('Magic Splash sample opened (editable, not a preset)');
+            void loadMagicSplashSampleFbx(next.id);
           }}
         />
 
@@ -2201,6 +2297,7 @@ export const App: React.FC = () => {
         open={addProjectorOpen}
         onClose={() => setAddProjectorOpen(false)}
         venue={project.venue}
+        targetPartitions={project.targetPartitions}
         recentSpecs={settings.recentProjectorSpecs}
         gridSnapM={settings.gridSnapM}
         disabled={project.workspaceMode === 'simulate'}

@@ -74,7 +74,9 @@ export interface Import3DBannerState {
   fileName?: string;
   scaleFactor?: number;
   sourceUnit?: string;
+  upAxis?: 'Y' | 'Z';
   onAdjustScale?: (scaleFactor: number, sourceUnit: 'm' | 'cm' | 'mm') => void;
+  onAdjustUpAxis?: (upAxis: 'Y' | 'Z') => void;
   onDismiss: () => void;
 }
 
@@ -130,6 +132,22 @@ interface Viewport3DProps {
 
 const SHADOW_ATLAS_FALLBACK = 2048;
 const EMPTY_LAYER_BUFFERS: LayerMeshBuffer[] = [];
+
+/**
+ * Derives floor vs. wall receiver shading & upward-normal handling per-fragment from
+ * `abs(vWorldNormal.y) > 0.75` so combined floor+wall GLB/OBJ meshes render accurately
+ * without relying solely on layer name or bounding-box height heuristics.
+ */
+function applyPerFragmentFloorShader(mat: THREE.ShaderMaterial): THREE.ShaderMaterial {
+  if (mat.fragmentShader.includes('uIsFloor > 0.5')) {
+    mat.fragmentShader = mat.fragmentShader.replaceAll(
+      'uIsFloor > 0.5',
+      '(uIsFloor > 0.5 || abs(vWorldNormal.y) > 0.75)',
+    );
+    mat.needsUpdate = true;
+  }
+  return mat;
+}
 
 const DEPTH_PACK_VERT = /* glsl */ `
 varying vec3 vWorldPos;
@@ -671,44 +689,51 @@ function VenueMeshRenderer({
     const map = new Map<string, THREE.ShaderMaterial>();
     for (const layer of project.venue.layers) {
       if (layer.role === 'truss' || layer.role === 'excluded') continue;
-      const isFloor =
-        layer.id.includes('floor') ||
-        layer.bounds.max.y - layer.bounds.min.y < 0.25;
+      // Polygon offset is enabled only for dedicated flat floor layers; per-fragment floor vs wall
+      // shading/normal orientation is derived dynamically from abs(vWorldNormal.y) in the shader.
+      const isDedicatedFlatFloor =
+        layer.id === 'layer-interior-floor' ||
+        (layer.bounds.max.y - layer.bounds.min.y < 0.12 &&
+          (layer.bounds.max.x - layer.bounds.min.x) * (layer.bounds.max.z - layer.bounds.min.z) > 1.0);
       const buf = rawBufferMap.get(layer.id);
       map.set(
         layer.id,
-        createVenueReceiverMaterial({
-          packed,
-          groupTextures,
-          shadowAtlas: shadowAtlasRT.texture,
-          project,
-          isFloorLayer: isFloor,
-          visualMode,
-          viewportBrightness,
-          sourceColorHex: buf?.sourceMaterial?.baseColorHex,
-          sourceTexture: buf?.sourceTexture,
-          staticAtlasGrid,
-          reflectanceOverride: layer.materialOverride?.reflectance,
-          screenGainOverride: layer.materialOverride?.screenGain,
-        }),
+        applyPerFragmentFloorShader(
+          createVenueReceiverMaterial({
+            packed,
+            groupTextures,
+            shadowAtlas: shadowAtlasRT.texture,
+            project,
+            isFloorLayer: isDedicatedFlatFloor,
+            visualMode,
+            viewportBrightness,
+            sourceColorHex: buf?.sourceMaterial?.baseColorHex,
+            sourceTexture: buf?.sourceTexture,
+            staticAtlasGrid,
+            reflectanceOverride: layer.materialOverride?.reflectance,
+            screenGainOverride: layer.materialOverride?.screenGain,
+          }),
+        ),
       );
     }
     for (const buf of rawBuffers) {
       if (buf.layerId === 'layer-interior-floor' && !map.has(buf.layerId)) {
         map.set(
           buf.layerId,
-          createVenueReceiverMaterial({
-            packed,
-            groupTextures,
-            shadowAtlas: shadowAtlasRT.texture,
-            project,
-            isFloorLayer: true,
-            visualMode,
-            viewportBrightness,
-            sourceColorHex: buf.sourceMaterial?.baseColorHex,
-            sourceTexture: buf.sourceTexture,
-            staticAtlasGrid,
-          }),
+          applyPerFragmentFloorShader(
+            createVenueReceiverMaterial({
+              packed,
+              groupTextures,
+              shadowAtlas: shadowAtlasRT.texture,
+              project,
+              isFloorLayer: true,
+              visualMode,
+              viewportBrightness,
+              sourceColorHex: buf.sourceMaterial?.baseColorHex,
+              sourceTexture: buf.sourceTexture,
+              staticAtlasGrid,
+            }),
+          ),
         );
       }
     }
@@ -1408,7 +1433,6 @@ function CameraRig({
   const spanY = Math.max(2, venueBounds.max.y - venueBounds.min.y);
   const spanZ = Math.max(4, venueBounds.max.z - venueBounds.min.z);
   const radius = Math.max(4, Math.hypot(spanX, spanY, spanZ) * 0.5);
-  const isWahana = venueBounds.min.z < -40;
 
   const activeLensHead = useMemo(
     () =>
@@ -1437,14 +1461,9 @@ function CameraRig({
       }
       return;
     }
-    if (isWahana && fitCameraTick === 0) {
-      camera.position.set(68, 34, -36);
-      controlsRef.current?.target.set(cx, 1.5, cz);
-    } else {
-      const dist = Math.max(10, radius * 1.45);
-      camera.position.set(cx + dist * 0.72, venueBounds.min.y + Math.max(6, dist * 0.58), cz + dist * 0.78);
-      controlsRef.current?.target.set(cx, Math.max(venueBounds.min.y + 1.2, cy * 0.6), cz);
-    }
+    const dist = Math.max(10, radius * 1.45);
+    camera.position.set(cx + dist * 0.72, venueBounds.min.y + Math.max(6, dist * 0.58), cz + dist * 0.78);
+    controlsRef.current?.target.set(cx, Math.max(venueBounds.min.y + 1.2, cy * 0.6), cz);
     controlsRef.current?.update?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [venueId, fitCameraTick, mode]);
@@ -1658,40 +1677,47 @@ function CameraRig({
       ];
     }
     const t = Math.max(0, Math.min(1, walkthroughProgress));
-    if (!isWahana) {
-      if (floorZones.length >= 2) {
-        const scaled = t * (floorZones.length - 1);
-        const idx = Math.min(floorZones.length - 2, Math.floor(scaled));
-        const frac = scaled - idx;
-        const z0 = floorZones[idx]!;
-        const z1 = floorZones[idx + 1]!;
-        const x0 = (z0.minX + z0.maxX) * 0.5;
-        const x1 = (z1.minX + z1.maxX) * 0.5;
-        const y0 = (z0.floorY ?? venueBounds.min.y) + 1.65;
-        const y1 = (z1.floorY ?? venueBounds.min.y) + 1.65;
-        const cz0 = (z0.minZ + z0.maxZ) * 0.5;
-        const cz1 = (z1.minZ + z1.maxZ) * 0.5;
-        return [
-          x0 + (x1 - x0) * frac,
-          y0 + (y1 - y0) * frac,
-          cz0 + (cz1 - cz0) * frac,
-        ];
-      }
-      const fz0 = floorZones[0];
+    if (floorZones.length >= 2) {
+      const scaled = t * (floorZones.length - 1);
+      const idx = Math.min(floorZones.length - 2, Math.floor(scaled));
+      const frac = scaled - idx;
+      const z0 = floorZones[idx]!;
+      const z1 = floorZones[idx + 1]!;
+      const x0 = (z0.minX + z0.maxX) * 0.5;
+      const x1 = (z1.minX + z1.maxX) * 0.5;
+      const y0 = (z0.floorY ?? venueBounds.min.y) + 1.65;
+      const y1 = (z1.floorY ?? venueBounds.min.y) + 1.65;
+      const cz0 = (z0.minZ + z0.maxZ) * 0.5;
+      const cz1 = (z1.minZ + z1.maxZ) * 0.5;
       return [
-        (fz0 ? fz0.minX + 1.0 : venueBounds.min.x + 1.5) +
-          t * Math.max(2, (fz0 ? fz0.maxX - fz0.minX - 2.0 : venueBounds.max.x - venueBounds.min.x - 3)),
-        (fz0?.floorY ?? venueBounds.min.y) + 1.65,
-        fz0 ? (fz0.minZ + fz0.maxZ) * 0.5 : cz,
+        x0 + (x1 - x0) * frac,
+        y0 + (y1 - y0) * frac,
+        cz0 + (cz1 - cz0) * frac,
       ];
     }
-    if (t < 0.65) {
-      const k = t / 0.65;
-      return [53.3 - k * 8.8, 1.65, -53.5 - k * 47.9];
+    const fz0 = floorZones[0];
+    const minX = fz0 ? fz0.minX : venueBounds.min.x;
+    const maxX = fz0 ? fz0.maxX : venueBounds.max.x;
+    const minZ = fz0 ? fz0.minZ : venueBounds.min.z;
+    const maxZ = fz0 ? fz0.maxZ : venueBounds.max.z;
+    const floorY = (fz0?.floorY ?? venueBounds.min.y) + 1.65;
+    const zoneSpanX = maxX - minX;
+    const zoneSpanZ = maxZ - minZ;
+    if (zoneSpanZ > zoneSpanX) {
+      const padZ = Math.min(1.2, zoneSpanZ * 0.15);
+      return [
+        (minX + maxX) * 0.5,
+        floorY,
+        minZ + padZ + t * Math.max(1, zoneSpanZ - 2 * padZ),
+      ];
     }
-    const k = (t - 0.65) / 0.35;
-    return [44.5 - k * 23.5, 1.65, -101.45];
-  }, [selectedScaleFigure, walkthroughProgress, isWahana, floorZones, venueBounds, cz]);
+    const padX = Math.min(1.2, zoneSpanX * 0.15);
+    return [
+      minX + padX + t * Math.max(1, zoneSpanX - 2 * padX),
+      floorY,
+      (minZ + maxZ) * 0.5,
+    ];
+  }, [selectedScaleFigure, walkthroughProgress, floorZones, venueBounds]);
 
   const walkTarget = useMemo((): [number, number, number] => {
     if (selectedScaleFigure) {
@@ -1703,7 +1729,7 @@ function CameraRig({
         selectedScaleFigure.position.z - Math.cos(rad) * 2.4,
       ];
     }
-    if (!isWahana && floorZones.length >= 2) {
+    if (floorZones.length >= 2) {
       const scaled = Math.max(0, Math.min(1, walkthroughProgress)) * (floorZones.length - 1);
       const idx = Math.min(floorZones.length - 2, Math.floor(scaled));
       const z0 = floorZones[idx]!;
@@ -1715,10 +1741,13 @@ function CameraRig({
       dz /= len;
       return [walkPos[0] + dx * 2.4, walkPos[1] - 0.12, walkPos[2] + dz * 2.4];
     }
-    const dx = isWahana ? (walkthroughProgress < 0.65 ? -0.16 : -1.0) : 1.0;
-    const dz = isWahana ? (walkthroughProgress < 0.65 ? -0.98 : 0.0) : 0.0;
+    const fz0 = floorZones[0];
+    const zoneSpanX = fz0 ? fz0.maxX - fz0.minX : spanX;
+    const zoneSpanZ = fz0 ? fz0.maxZ - fz0.minZ : spanZ;
+    const dx = zoneSpanZ > zoneSpanX ? 0.0 : 1.0;
+    const dz = zoneSpanZ > zoneSpanX ? 1.0 : 0.0;
     return [walkPos[0] + dx * 2.4, walkPos[1] - 0.12, walkPos[2] + dz * 2.4];
-  }, [selectedScaleFigure, walkthroughProgress, isWahana, floorZones, walkPos]);
+  }, [selectedScaleFigure, walkthroughProgress, floorZones, walkPos, spanX, spanZ]);
 
   const orthoZoom = Math.max(4, Math.min(36, 480 / Math.max(spanX, spanZ)));
   const elevZoom = Math.max(6, Math.min(42, 460 / Math.max(spanX, spanY * 2.2, spanZ)));
@@ -1727,7 +1756,7 @@ function CameraRig({
   if (mode === 'top-ortho') {
     return (
       <>
-        <OrthographicCamera makeDefault position={[cx, orthoDist, cz]} zoom={isWahana ? 11 : orthoZoom} near={0.1} far={500} />
+        <OrthographicCamera makeDefault position={[cx, orthoDist, cz]} zoom={orthoZoom} near={0.1} far={500} />
         <OrbitControls ref={controlsRef} makeDefault enabled={!gizmoDragging} enableRotate={false} target={[cx, venueBounds.min.y, cz]} />
       </>
     );
@@ -1800,7 +1829,7 @@ function CameraRig({
     <>
       <PerspectiveCamera
         makeDefault
-        position={isWahana ? [68, 34, -36] : [cx + radius * 1.05, venueBounds.min.y + Math.max(6, radius * 0.85), cz + radius * 1.12]}
+        position={[cx + radius * 1.05, venueBounds.min.y + Math.max(6, radius * 0.85), cz + radius * 1.12]}
         fov={46}
         near={0.1}
         far={600}
@@ -1934,6 +1963,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const b = effectiveProject.venue.bounds;
   const cx = (b.min.x + b.max.x) / 2;
   const cz = (b.min.z + b.max.z) / 2;
+  const defaultHumanRefPos = useMemo(() => {
+    const zones = resolveVenueFloorZones(effectiveProject.venue);
+    const fz = zones[0];
+    return {
+      cx: fz ? (fz.minX + fz.maxX) * 0.5 : cx,
+      cz: fz ? (fz.minZ + fz.maxZ) * 0.5 : cz,
+      floorY: fz?.floorY ?? b.min.y + 0.05,
+    };
+  }, [effectiveProject.venue, cx, cz, b.min.y]);
 
   const measureDistM = useMemo(() => {
     if (!measurePts.p1 || !measurePts.p2) return null;
@@ -2059,9 +2097,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         {effectiveProject.humanReferenceVisible === true &&
           (effectiveProject.scaleFigures?.length ?? 0) === 0 && (
             <HumanScaleReference
-              cx={b.min.z < -40 ? 48.8 : cx}
-              cz={b.min.z < -40 ? -70.0 : cz}
-              floorY={b.min.y + 0.05}
+              cx={defaultHumanRefPos.cx}
+              cz={defaultHumanRefPos.cz}
+              floorY={defaultHumanRefPos.floorY}
             />
           )}
 
@@ -2658,36 +2696,75 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               ✕
             </button>
           </div>
-          {importBanner.status === 'success' && importBanner.onAdjustScale && (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-1.5">
-              <span className="text-[10px] text-slate-400">Unit confirm:</span>
-              {([
-                [1, 'm'],
-                [0.01, 'cm'],
-                [0.001, 'mm'],
-              ] as const).map(([scaleVal, unitLabel]) => (
-                <button
-                  key={unitLabel}
-                  type="button"
-                  onClick={() => importBanner.onAdjustScale?.(scaleVal, unitLabel)}
-                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
-                    Math.abs((importBanner.scaleFactor ?? 1) - scaleVal) < 0.0005
-                      ? 'bg-cyan-500/30 text-cyan-200 ring-1 ring-cyan-400/50'
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                  }`}
-                >
-                  {unitLabel} ({scaleVal}×)
-                </button>
-              ))}
-              {onFitCamera && (
-                <button
-                  type="button"
-                  onClick={onFitCamera}
-                  className="ml-auto rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-cyan-200 hover:bg-slate-700"
-                >
-                  Fit View
-                </button>
+          {importBanner.status === 'success' && (importBanner.onAdjustScale || importBanner.onAdjustUpAxis) && (
+            <div className="mt-2 space-y-1.5 border-t border-white/10 pt-1.5">
+              {importBanner.onAdjustScale && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] text-slate-400">Unit:</span>
+                  {([
+                    [1, 'm'],
+                    [0.01, 'cm'],
+                    [0.001, 'mm'],
+                  ] as const).map(([scaleVal, unitLabel]) => {
+                    const active = Math.abs((importBanner.scaleFactor ?? 1) - scaleVal) < 0.0005;
+                    return (
+                      <button
+                        key={unitLabel}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => importBanner.onAdjustScale?.(scaleVal, unitLabel)}
+                        className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                          active
+                            ? 'bg-cyan-500/30 text-cyan-200 ring-1 ring-cyan-400/50'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        }`}
+                      >
+                        {unitLabel} ({scaleVal}×)
+                      </button>
+                    );
+                  })}
+                </div>
               )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {importBanner.onAdjustUpAxis && (
+                  <>
+                    <span className="text-[10px] text-slate-400">Up Axis:</span>
+                    {(['Y', 'Z'] as const).map((axis) => {
+                      const active = (importBanner.upAxis ?? 'Y') === axis;
+                      return (
+                        <button
+                          key={axis}
+                          type="button"
+                          data-testid={`import-up-axis-${axis.toLowerCase()}`}
+                          aria-pressed={active}
+                          title={
+                            axis === 'Z'
+                              ? 'Rotate sideways Z-up CAD/Blender/3dsMax model to Y-up'
+                              : 'Keep standard Y-up orientation'
+                          }
+                          onClick={() => importBanner.onAdjustUpAxis?.(axis)}
+                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                            active
+                              ? 'bg-emerald-500/30 text-emerald-200 ring-1 ring-emerald-400/50'
+                              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          }`}
+                        >
+                          {axis}-up
+                        </button>
+                      );
+                    })}
+                  </>
+                )}
+                {onFitCamera && (
+                  <button
+                    type="button"
+                    onClick={onFitCamera}
+                    className="ml-auto rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-cyan-200 hover:bg-slate-700"
+                  >
+                    Fit View
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>

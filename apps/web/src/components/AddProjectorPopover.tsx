@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Search, X } from 'lucide-react';
 import {
+  extractVenueTargetPartitions,
   PROJECTOR_CATALOG,
+  type ProjectionTargetPartition,
   type ProjectorHead,
   type Venue,
 } from '@veldlux/core';
@@ -19,6 +21,7 @@ interface AddProjectorPopoverProps {
   open: boolean;
   onClose: () => void;
   venue: Venue;
+  targetPartitions?: ProjectionTargetPartition[];
   recentSpecs: string[];
   gridSnapM: number;
   disabled?: boolean;
@@ -28,12 +31,89 @@ interface AddProjectorPopoverProps {
   ) => void;
 }
 
-function computeTargetPlacement(
+interface ComputedPlacement {
+  x: number;
+  y: number;
+  z: number;
+  yawDeg: number;
+  pitchDeg: number;
+  tangentX: number;
+  tangentZ: number;
+  targetLabel: string;
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function computePartitionPlacement(
+  venue: Venue,
+  part: ProjectionTargetPartition,
+  mountMode: 'wall' | 'nadir',
+  throwRatio: number,
+  snapStep: number,
+): ComputedPlacement {
+  const b = venue.bounds;
+  const maybeSnap = (v: number) =>
+    snapStep > 0 ? Number(snapToGrid(v, snapStep).toFixed(3)) : Number(v.toFixed(2));
+  const cx = (part.bounds.min.x + part.bounds.max.x) / 2;
+  const cy = (part.bounds.min.y + part.bounds.max.y) / 2;
+  const cz = (part.bounds.min.z + part.bounds.max.z) / 2;
+  const isFloorPart = part.orientation === 'floor' || Math.abs(part.normal.y) > 0.7;
+
+  if (mountMode === 'nadir' || isFloorPart) {
+    const floorY = part.bounds.max.y;
+    const ceilingAvail = Math.max(1.8, (part.availableThrowM || b.max.y - floorY) - 0.25);
+    const idealThrow = Math.max(2.0, Math.min(ceilingAvail, Math.max(part.widthM, part.heightM) * throwRatio * 0.75));
+    const rigY = clamp(floorY + idealThrow, floorY + 1.5, b.max.y - 0.25);
+    return {
+      x: maybeSnap(cx),
+      y: maybeSnap(rigY),
+      z: maybeSnap(cz),
+      yawDeg: 0,
+      pitchDeg: -90,
+      tangentX: 1,
+      tangentZ: 0,
+      targetLabel: part.name,
+    };
+  }
+
+  // Wall partition: place projector along the partition's true 3D interior normal
+  const horizLen = Math.hypot(part.normal.x, part.normal.z);
+  const nx = horizLen > 1e-4 ? part.normal.x / horizLen : 0;
+  const nz = horizLen > 1e-4 ? part.normal.z / horizLen : 1;
+  // In VeldLux YXZ basis, forward = (-sin(yaw), 0, -cos(yaw)) = (-nx, 0, -nz) => yaw = atan2(nx, nz)
+  const yawDeg = Math.round(((Math.atan2(nx, nz) * 180) / Math.PI) * 10) / 10;
+  const maxSafeThrow = Math.max(1.4, (part.availableThrowM || 4.0) - 0.25);
+  const desiredThrow = clamp(part.widthM * throwRatio * 0.85, 1.5, Math.min(5.5, maxSafeThrow));
+  const rawX = clamp(cx + nx * desiredThrow, b.min.x + 0.25, b.max.x - 0.25);
+  const rawZ = clamp(cz + nz * desiredThrow, b.min.z + 0.25, b.max.z - 0.25);
+  const height = Math.max(2.4, b.max.y - b.min.y);
+  const defaultRigY =
+    venue.trusses.length > 0
+      ? venue.trusses.reduce((s, t) => s + t.yRig, 0) / venue.trusses.length
+      : Math.min(b.max.y - 0.35, Math.max(cy + 0.6, b.min.y + Math.min(height * 0.78, 3.6)));
+  const rigY = clamp(defaultRigY, b.min.y + 1.4, b.max.y - 0.25);
+
+  return {
+    x: maybeSnap(rawX),
+    y: maybeSnap(rigY),
+    z: maybeSnap(rawZ),
+    yawDeg,
+    pitchDeg: 0,
+    // Projector right vector in XZ plane: perpendicular to normal
+    tangentX: nz,
+    tangentZ: -nx,
+    targetLabel: part.name,
+  };
+}
+
+function computeFallbackPlacement(
   venue: Venue,
   targetSurface: TargetSurfacePreset,
   mountMode: 'wall' | 'nadir',
   snapStep: number,
-): { x: number; y: number; z: number; yawDeg: number; pitchDeg: number } {
+): ComputedPlacement {
   const b = venue.bounds;
   const cx = (b.min.x + b.max.x) / 2;
   const cz = (b.min.z + b.max.z) / 2;
@@ -49,6 +129,9 @@ function computeTargetPlacement(
       z: maybeSnap(cz),
       yawDeg: 0,
       pitchDeg: -90,
+      tangentX: 1,
+      tangentZ: 0,
+      targetLabel: 'Interior Floor',
     };
   }
 
@@ -65,6 +148,9 @@ function computeTargetPlacement(
         z: maybeSnap(b.min.z + standOffZ),
         yawDeg: 0,
         pitchDeg: 0,
+        tangentX: 1,
+        tangentZ: 0,
+        targetLabel: 'North Wall',
       };
     case 'south-wall':
       return {
@@ -73,6 +159,9 @@ function computeTargetPlacement(
         z: maybeSnap(b.max.z - standOffZ),
         yawDeg: 180,
         pitchDeg: 0,
+        tangentX: -1,
+        tangentZ: 0,
+        targetLabel: 'South Wall',
       };
     case 'west-wall':
       return {
@@ -81,6 +170,9 @@ function computeTargetPlacement(
         z: maybeSnap(cz),
         yawDeg: 90,
         pitchDeg: 0,
+        tangentX: 0,
+        tangentZ: -1,
+        targetLabel: 'West Wall',
       };
     case 'east-wall':
       return {
@@ -89,6 +181,9 @@ function computeTargetPlacement(
         z: maybeSnap(cz),
         yawDeg: -90,
         pitchDeg: 0,
+        tangentX: 0,
+        tangentZ: 1,
+        targetLabel: 'East Wall',
       };
     default:
       return {
@@ -97,6 +192,9 @@ function computeTargetPlacement(
         z: maybeSnap(cz),
         yawDeg: 0,
         pitchDeg: 0,
+        tangentX: 1,
+        tangentZ: 0,
+        targetLabel: 'Venue Center',
       };
   }
 }
@@ -105,6 +203,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
   open,
   onClose,
   venue,
+  targetPartitions,
   recentSpecs,
   gridSnapM,
   disabled = false,
@@ -117,14 +216,64 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
   const [customThrowInput, setCustomThrowInput] = useState('0.80');
   const [customLumensInput, setCustomLumensInput] = useState('6000');
   const [mountMode, setMountMode] = useState<'wall' | 'nadir'>('wall');
-  const [targetSurface, setTargetSurface] = useState<TargetSurfacePreset>('north-wall');
   const [quantity, setQuantity] = useState(1);
   const [nameInput, setNameInput] = useState('');
 
-  const defaultPos = useMemo(
-    () => computeTargetPlacement(venue, targetSurface, mountMode, gridSnapM),
-    [venue, targetSurface, mountMode, gridSnapM],
-  );
+  // Dynamic wall & floor partitions extracted from the active venue
+  const detectedPartitions = useMemo(() => {
+    const source =
+      targetPartitions && targetPartitions.length > 0
+        ? targetPartitions
+        : extractVenueTargetPartitions(venue);
+    return source.filter((p) => p.areaM2 >= 0.25);
+  }, [targetPartitions, venue]);
+
+  const defaultTargetKey = useMemo(() => {
+    const firstWall = detectedPartitions.find(
+      (p) => p.orientation !== 'floor' && Math.abs(p.normal.y) <= 0.7,
+    );
+    if (firstWall) return `part:${firstWall.id}`;
+    if (detectedPartitions[0]) return `part:${detectedPartitions[0].id}`;
+    return 'preset:north-wall';
+  }, [detectedPartitions]);
+
+  const [targetKey, setTargetKey] = useState<string>(defaultTargetKey);
+
+  useEffect(() => {
+    if (targetKey.startsWith('part:')) {
+      const partId = targetKey.slice('part:'.length);
+      if (!detectedPartitions.some((p) => p.id === partId)) {
+        setTargetKey(defaultTargetKey);
+      }
+    } else if (detectedPartitions.length > 0 && targetKey === 'preset:north-wall') {
+      setTargetKey(defaultTargetKey);
+    }
+  }, [detectedPartitions, defaultTargetKey, targetKey]);
+
+  const selectedPartition = useMemo(() => {
+    if (!targetKey.startsWith('part:')) return null;
+    const partId = targetKey.slice('part:'.length);
+    return detectedPartitions.find((p) => p.id === partId) ?? null;
+  }, [targetKey, detectedPartitions]);
+
+  const selectedSpec = PROJECTOR_CATALOG[specId] ?? catalogList[0]!;
+  const resolvedThrow = useCustomSpec
+    ? (() => {
+        const n = Number(customThrowInput);
+        return Number.isFinite(n) && n >= 0.15 ? n : selectedSpec.throwRatioMin;
+      })()
+    : selectedSpec.throwRatioMin;
+
+  const defaultPos = useMemo(() => {
+    if (selectedPartition) {
+      return computePartitionPlacement(venue, selectedPartition, mountMode, resolvedThrow, gridSnapM);
+    }
+    const preset = (targetKey.startsWith('preset:')
+      ? targetKey.slice('preset:'.length)
+      : 'custom') as TargetSurfacePreset;
+    return computeFallbackPlacement(venue, preset, mountMode, gridSnapM);
+  }, [venue, selectedPartition, targetKey, mountMode, resolvedThrow, gridSnapM]);
+
   const [posX, setPosX] = useState(defaultPos.x);
   const [posY, setPosY] = useState(defaultPos.y);
   const [posZ, setPosZ] = useState(defaultPos.z);
@@ -161,13 +310,6 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
 
   if (!open) return null;
 
-  const selectedSpec = PROJECTOR_CATALOG[specId] ?? catalogList[0]!;
-  const resolvedThrow = useCustomSpec
-    ? (() => {
-        const n = Number(customThrowInput);
-        return Number.isFinite(n) && n >= 0.15 ? n : selectedSpec.throwRatioMin;
-      })()
-    : selectedSpec.throwRatioMin;
   const resolvedLumens = useCustomSpec
     ? (() => {
         const n = Number(customLumensInput);
@@ -189,8 +331,8 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
 
     for (let i = 0; i < count; i++) {
       const offset = count > 1 ? (i - (count - 1) / 2) * 1.8 : 0;
-      const x = snap(posX + (targetSurface === 'east-wall' || targetSurface === 'west-wall' ? 0 : offset));
-      const z = snap(posZ + (targetSurface === 'east-wall' || targetSurface === 'west-wall' ? offset : 0));
+      const x = snap(posX + defaultPos.tangentX * offset);
+      const z = snap(posZ + defaultPos.tangentZ * offset);
       const specMinV = selectedSpec.vShiftMinPct ?? -selectedSpec.vShiftMaxPct;
       const defaultVShift =
         mountMode === 'nadir' || selectedSpec.vShiftMaxPct === 0
@@ -219,7 +361,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
         hShiftPct: 0,
         resX: selectedSpec.resX,
         resY: selectedSpec.resY,
-        targetSurface,
+        targetSurface: defaultPos.targetLabel,
         mediaMode: 'calibration-1to1',
         fitMode: 'stretch',
         power: true,
@@ -397,7 +539,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
           )}
         </div>
 
-        {/* Orientation, Target Surface, Label & Quantity */}
+        {/* Orientation, Dynamic Target Partition, Label & Quantity */}
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
             <span className="text-[10px] text-slate-400">Mount Orientation</span>
@@ -407,8 +549,24 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
               onChange={(e) => {
                 const next = e.target.value as 'wall' | 'nadir';
                 setMountMode(next);
-                if (next === 'nadir') setTargetSurface('floor');
-                else if (targetSurface === 'floor') setTargetSurface('north-wall');
+                if (next === 'nadir') {
+                  const floorPart = detectedPartitions.find(
+                    (p) => p.orientation === 'floor' || Math.abs(p.normal.y) > 0.7,
+                  );
+                  setTargetKey(floorPart ? `part:${floorPart.id}` : 'preset:floor');
+                } else {
+                  const wallPart = detectedPartitions.find(
+                    (p) => p.orientation !== 'floor' && Math.abs(p.normal.y) <= 0.7,
+                  );
+                  if (
+                    targetKey === 'preset:floor' ||
+                    (selectedPartition &&
+                      (selectedPartition.orientation === 'floor' ||
+                        Math.abs(selectedPartition.normal.y) > 0.7))
+                  ) {
+                    setTargetKey(wallPart ? `part:${wallPart.id}` : 'preset:north-wall');
+                  }
+                }
               }}
               className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
             >
@@ -417,27 +575,79 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
             </select>
           </label>
           <label className="block">
-            <span className="text-[10px] text-slate-400">Target Surface</span>
+            <span className="text-[10px] text-slate-400">
+              Target Surface ({detectedPartitions.length > 0 ? `${detectedPartitions.length} detected` : 'fallback'})
+            </span>
             <select
               data-testid="add-projector-surface-select"
-              value={targetSurface}
+              value={targetKey}
               onChange={(e) => {
-                const next = e.target.value as TargetSurfacePreset;
-                setTargetSurface(next);
-                if (next === 'floor') setMountMode('nadir');
-                else if (mountMode === 'nadir') setMountMode('wall');
+                const next = e.target.value;
+                setTargetKey(next);
+                if (next.startsWith('part:')) {
+                  const part = detectedPartitions.find((p) => p.id === next.slice('part:'.length));
+                  if (part) {
+                    const isFloor = part.orientation === 'floor' || Math.abs(part.normal.y) > 0.7;
+                    setMountMode(isFloor ? 'nadir' : 'wall');
+                  }
+                } else if (next === 'preset:floor') {
+                  setMountMode('nadir');
+                } else if (mountMode === 'nadir') {
+                  setMountMode('wall');
+                }
               }}
               className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
             >
-              <option value="north-wall">North Wall (-Z)</option>
-              <option value="south-wall">South Wall (+Z)</option>
-              <option value="west-wall">West Wall (-X)</option>
-              <option value="east-wall">East Wall (+X)</option>
-              <option value="floor">Interior Floor (-Y)</option>
-              <option value="custom">Venue Center</option>
+              {detectedPartitions.length > 0 ? (
+                <>
+                  <optgroup label="Detected Venue Surfaces">
+                    {detectedPartitions.map((part) => {
+                      const isFloor = part.orientation === 'floor' || Math.abs(part.normal.y) > 0.7;
+                      return (
+                        <option key={part.id} value={`part:${part.id}`}>
+                          {part.name} ({isFloor ? 'Floor' : 'Wall'} · {part.widthM.toFixed(1)}×
+                          {part.heightM.toFixed(1)}m)
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                  <optgroup label="Generic Fallbacks">
+                    <option value="preset:floor">Interior Floor (-Y)</option>
+                    <option value="preset:custom">Venue Center</option>
+                  </optgroup>
+                </>
+              ) : (
+                <>
+                  <option value="preset:north-wall">North Wall (-Z)</option>
+                  <option value="preset:south-wall">South Wall (+Z)</option>
+                  <option value="preset:west-wall">West Wall (-X)</option>
+                  <option value="preset:east-wall">East Wall (+X)</option>
+                  <option value="preset:floor">Interior Floor (-Y)</option>
+                  <option value="preset:custom">Venue Center</option>
+                </>
+              )}
             </select>
           </label>
         </div>
+
+        {selectedPartition && (
+          <div
+            data-testid="add-projector-partition-info"
+            className="flex flex-wrap items-center justify-between gap-1 rounded border border-slate-800 bg-[#090d14] px-2 py-1 font-mono text-[10px] text-slate-300"
+          >
+            <span>
+              {selectedPartition.widthM.toFixed(2)}×{selectedPartition.heightM.toFixed(2)} m (
+              {selectedPartition.areaM2.toFixed(1)} m²)
+            </span>
+            <span className="text-cyan-300">
+              Normal ({selectedPartition.normal.x.toFixed(2)}, {selectedPartition.normal.y.toFixed(2)},{' '}
+              {selectedPartition.normal.z.toFixed(2)}) · Yaw {defaultPos.yawDeg}°
+            </span>
+            <span className="text-emerald-300">
+              Clear Throw {selectedPartition.availableThrowM.toFixed(1)} m
+            </span>
+          </div>
+        )}
 
         <div className="grid grid-cols-6 gap-2">
           <label className="col-span-2 block">

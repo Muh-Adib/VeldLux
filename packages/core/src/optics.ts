@@ -13,6 +13,7 @@ import type {
   LensDistribution13Pt,
   LensSamplePoint,
   ProjectorHead,
+  ProjectorSpec,
   ThrowTelemetry,
   Vec3,
   Venue,
@@ -628,15 +629,53 @@ export function computeProjectorFrustumGeometry(
 }
 
 /**
+ * Dynamically resolves the physical floor elevation (Y in meters) directly underneath
+ * a nadir projector head by raycasting downward onto the Venue BVH, falling back to
+ * explicit `fallbackY`, `venue.floorZones`, `venue.bounds.min.y`, or `0`.
+ */
+export function resolveHeadFloorY(
+  head: Pick<ProjectorHead, 'position'>,
+  venue?: Venue,
+  fallbackY?: number,
+): number {
+  if (venue) {
+    const downHit = raycastVenue(head.position, { x: 0, y: -1, z: 0 }, venue, ['receiver']);
+    if (downHit.hit && Number.isFinite(downHit.hitPoint.y) && downHit.hitPoint.y < head.position.y - 0.1) {
+      return Math.round(downHit.hitPoint.y * 1000) / 1000;
+    }
+    if (venue.floorZones && venue.floorZones.length > 0) {
+      const containing = venue.floorZones.find(
+        (z) =>
+          head.position.x >= z.minX - 0.5 &&
+          head.position.x <= z.maxX + 0.5 &&
+          head.position.z >= z.minZ - 0.5 &&
+          head.position.z <= z.maxZ + 0.5,
+      );
+      const zoneY = containing?.floorY ?? venue.floorZones[0]?.floorY;
+      if (typeof zoneY === 'number' && Number.isFinite(zoneY)) return zoneY;
+    }
+    if (typeof fallbackY === 'number' && Number.isFinite(fallbackY)) return fallbackY;
+    if (Number.isFinite(venue.bounds.min.y)) return venue.bounds.min.y;
+  }
+  return typeof fallbackY === 'number' && Number.isFinite(fallbackY) ? fallbackY : 0;
+}
+
+/**
  * Computes floor footprint (XZ rectangle) for a nadir floor projector,
  * respecting `hShiftPct`, `vShiftPct`, and `nativeVOffsetPct` offsets!
+ * Accepts actual floor elevation (or dynamically resolves it from `venue` when omitted; defaults to 0).
  */
 export function floorFootprintXZ(
   head: ProjectorHead,
-  floorY = 0.075,
+  floorY?: number,
+  venue?: Venue,
 ): { minX: number; maxX: number; minZ: number; maxZ: number; widthM: number; heightM: number } {
   const basis = computeProjectorBasis(head);
-  const d = Math.max(0.1, head.position.y - floorY);
+  const resolvedFloorY =
+    typeof floorY === 'number' && Number.isFinite(floorY)
+      ? floorY
+      : resolveHeadFloorY(head, venue, 0);
+  const d = Math.max(0.1, head.position.y - resolvedFloorY);
   const tr = Math.max(0.15, head.throwRatio);
   const aspect = Math.max(0.25, head.resX / Math.max(1, head.resY));
   const w = d / tr;
@@ -683,6 +722,7 @@ export function solveFloorGrid(params: {
   zMax: number;
   yRig: number;
   floorY?: number;
+  venue?: Venue;
   throwRatio?: number;
   targetOverlapPct?: number;
   headingDeg?: 0 | 90;
@@ -691,7 +731,22 @@ export function solveFloorGrid(params: {
   namePrefix: string;
 }): ProjectorHead[] {
   const spec = getProjectorSpec(params.specId ?? 'epson-eb-pu1007b-elplu03s');
-  const floorY = params.floorY ?? 0.075;
+  const floorY =
+    typeof params.floorY === 'number' && Number.isFinite(params.floorY)
+      ? params.floorY
+      : params.venue
+        ? resolveHeadFloorY(
+            {
+              position: {
+                x: (params.xMin + params.xMax) / 2,
+                y: params.yRig,
+                z: (params.zMin + params.zMax) / 2,
+              },
+            },
+            params.venue,
+            params.venue.bounds.min.y,
+          )
+        : 0;
   const tr = params.throwRatio ?? spec.throwRatioMin;
   const overlap = (params.targetOverlapPct ?? 20) / 100;
   const heading = params.headingDeg ?? 0;
@@ -747,14 +802,95 @@ export function solveFloorGrid(params: {
 }
 
 /**
- * Auto-solves a cross-room zero-keystone (`Pitch = 0°, V-Shift = -50%`) wall projector array
- * along any arbitrary 2D wall segment `(startX, startZ) -> (endX, endZ)` with 15–22% green seams!
+ * Computes datasheet-compliant vertical shift, chassis mountOrientation ('ceiling-inverted' vs 'tabletop'),
+ * and minimal pitchDeg for a wall-aimed projector so `vShiftPct` NEVER exceeds `[vShiftMinPct..vShiftMaxPct]`.
+ */
+export function resolveWallHeadVerticalOptics(
+  spec: ProjectorSpec,
+  throwDistanceM: number,
+  beamHeightM: number,
+  desiredEffShiftPct: number,
+  explicitVShiftPct?: number,
+): {
+  vShiftPct: number;
+  mountOrientation?: 'ceiling-inverted' | 'tabletop';
+  pitchDeg: number;
+} {
+  const minV = spec.vShiftMinPct ?? -spec.vShiftMaxPct;
+  const maxV = spec.vShiftMaxPct;
+  const nativeOff = spec.nativeVOffsetPct ?? 0;
+  const isAsymmetricPositive = minV >= 0 && maxV > 0;
+  const isFixedOffset = minV === 0 && maxV === 0;
+  const clampV = (v: number) => Math.round(Math.max(minV, Math.min(maxV, v)) * 10) / 10;
+
+  let mountOrientation: 'ceiling-inverted' | 'tabletop' | undefined;
+  let vShiftPct: number;
+
+  if (typeof explicitVShiftPct === 'number' && Number.isFinite(explicitVShiftPct)) {
+    if (explicitVShiftPct < 0 && (isFixedOffset || isAsymmetricPositive)) {
+      mountOrientation = 'ceiling-inverted';
+      vShiftPct = isFixedOffset ? 0 : clampV(-explicitVShiftPct - nativeOff);
+    } else {
+      vShiftPct = clampV(explicitVShiftPct);
+    }
+  } else if (desiredEffShiftPct < -1) {
+    // Ceiling-mounted downward drop
+    if (isFixedOffset || isAsymmetricPositive || nativeOff > 0) {
+      mountOrientation = 'ceiling-inverted';
+      if (isFixedOffset) {
+        vShiftPct = 0;
+      } else if (isAsymmetricPositive) {
+        // effectiveHeadVShiftPct = -vShiftPct - nativeOff => solve for vShiftPct
+        vShiftPct = clampV(-desiredEffShiftPct - nativeOff);
+      } else {
+        // Symmetric shift + fixed native offset
+        vShiftPct = clampV(desiredEffShiftPct + nativeOff);
+      }
+    } else {
+      vShiftPct = clampV(desiredEffShiftPct);
+    }
+  } else if (desiredEffShiftPct > 1) {
+    // Tabletop upward projection
+    if (nativeOff > 0) {
+      mountOrientation = 'tabletop';
+      vShiftPct = isFixedOffset ? 0 : clampV(desiredEffShiftPct - nativeOff);
+    } else {
+      vShiftPct = clampV(desiredEffShiftPct);
+    }
+  } else {
+    vShiftPct = clampV(0);
+  }
+
+  // Evaluate achieved effective vertical shift from catalog rules and add minimal pitch only if mechanical shift falls short
+  const achievedEffShiftPct = effectiveHeadVShiftPct({
+    specId: spec.id,
+    vShiftPct,
+    mountOrientation,
+  });
+  const residualShiftPct = desiredEffShiftPct - achievedEffShiftPct;
+  let pitchDeg = 0;
+  if (Math.abs(residualShiftPct) > 8 && throwDistanceM > 0.25 && beamHeightM > 0.2) {
+    const deltaY = (residualShiftPct / 100) * beamHeightM;
+    const rawPitch = Math.atan2(deltaY, throwDistanceM) * RAD2DEG;
+    const maxTilt = Math.min(30, spec.keystoneVMaxDeg ?? 25);
+    pitchDeg = Math.round(Math.max(-maxTilt, Math.min(maxTilt, rawPitch)) * 10) / 10;
+  }
+
+  return { vShiftPct, mountOrientation, pitchDeg };
+}
+
+/**
+ * Auto-solves a cross-room wall projector array along any arbitrary 2D wall segment
+ * `(startX, startZ) -> (endX, endZ)` with 15–22% green seams and strict datasheet
+ * compliance (`vShiftMinPct..vShiftMaxPct`, `nativeVOffsetPct`, `mountOrientation`).
  */
 export function solveWallSpan(params: {
   wallStart: { x: number; z: number };
   wallEnd: { x: number; z: number };
   throwDistanceM: number;
   yRig: number;
+  wallBottomY?: number;
+  wallTopY?: number;
   normalSide?: 1 | -1; // +1 left-hand inward normal, -1 right-hand inward normal
   specId?: string;
   throwRatio?: number;
@@ -764,8 +900,11 @@ export function solveWallSpan(params: {
   namePrefix: string;
 }): ProjectorHead[] {
   const spec = getProjectorSpec(params.specId ?? 'epson-eb-l630su');
-  const tr = params.throwRatio ?? spec.throwRatioMin;
-  const vShiftPct = params.vShiftPct ?? -50;
+  const rawTr = params.throwRatio ?? spec.throwRatioMin;
+  const tr =
+    spec.id === 'custom-free-lens'
+      ? rawTr
+      : Math.max(spec.throwRatioMin, Math.min(spec.throwRatioMax, rawTr));
   const overlap = (params.targetOverlapPct ?? 18) / 100;
   const side = params.normalSide ?? 1;
 
@@ -785,8 +924,22 @@ export function solveWallSpan(params: {
 
   const d = Math.max(1.5, params.throwDistanceM);
   const wBeam = d / tr;
+  const aspect = Math.max(0.25, spec.resX / Math.max(1, spec.resY));
+  const hBeam = wBeam / aspect;
   const step = wBeam * (1 - overlap);
   const count = wallLen <= wBeam ? 1 : Math.max(1, Math.ceil((wallLen - wBeam) / step) + 1);
+
+  const desiredEffShiftPct =
+    typeof params.wallBottomY === 'number' && typeof params.wallTopY === 'number'
+      ? (((params.wallBottomY + params.wallTopY) * 0.5 - params.yRig) / Math.max(0.25, hBeam)) * 100
+      : -50;
+  const vertOptics = resolveWallHeadVerticalOptics(
+    spec,
+    d,
+    hBeam,
+    desiredEffShiftPct,
+    params.vShiftPct,
+  );
 
   const heads: ProjectorHead[] = [];
   for (let i = 0; i < count; i++) {
@@ -811,10 +964,11 @@ export function solveWallSpan(params: {
           z: Math.round(pz * 100) / 100,
         },
         mountMode: 'wall',
-        pitchDeg: 0,
+        mountOrientation: vertOptics.mountOrientation,
+        pitchDeg: vertOptics.pitchDeg,
         yawDeg,
         throwRatio: tr,
-        vShiftPct,
+        vShiftPct: vertOptics.vShiftPct,
         hShiftPct: 0,
       }),
     );

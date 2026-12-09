@@ -1,12 +1,19 @@
 import { effectiveHeadVShiftPct } from './catalog';
-import { ensureDefaultMagicSplashMesh, resolveVenueFloorZones } from './geometry';
-import { floorFootprintXZ, measureHead, projectorRasterRay , computeProjectorBasis } from './optics';
+import { ensureDefaultMagicSplashMesh, raycastVenue, resolveVenueFloorZones } from './geometry';
+import {
+  computeProjectorBasis,
+  floorFootprintXZ,
+  measureHead,
+  projectorRasterRay,
+  resolveHeadFloorY,
+} from './optics';
 import type {
   CalibrationGridSpec,
   CornerPinWarp,
   CoverageGap,
   PolygonMask,
   ProjectionSurface,
+  ProjectionTargetPartition,
   ProjectorHead,
   ScreenGroup,
   SeamMeasurement,
@@ -305,11 +312,16 @@ export function detectSurfacesAndSlices(
     if (members.length === 0) return group;
 
     if (group.orientation === 'floor') {
-      const fps = members.map((head) => ({ head, fp: floorFootprintXZ(head) }));
+      const fps = members.map((head) => {
+        const floorY = resolveHeadFloorY(head, venue);
+        return { head, floorY, fp: floorFootprintXZ(head, floorY) };
+      });
       const minX = Math.min(...fps.map((f) => f.fp.minX));
       const maxX = Math.max(...fps.map((f) => f.fp.maxX));
       const minZ = Math.min(...fps.map((f) => f.fp.minZ));
       const maxZ = Math.max(...fps.map((f) => f.fp.maxZ));
+      const minFloorY = Math.min(...fps.map((f) => f.floorY));
+      const maxFloorY = Math.max(...fps.map((f) => f.floorY));
       const spanX = Math.max(1, maxX - minX);
       const spanZ = Math.max(1, maxZ - minZ);
 
@@ -360,8 +372,8 @@ export function detectSurfacesAndSlices(
         widthM: Math.round(spanX * 10) / 10,
         heightM: Math.round(spanZ * 10) / 10,
         bounds: {
-          min: { x: minX, y: 0, z: minZ },
-          max: { x: maxX, y: 0.1, z: maxZ },
+          min: { x: minX, y: Math.round(minFloorY * 1000) / 1000, z: minZ },
+          max: { x: maxX, y: Math.round(Math.max(maxFloorY, minFloorY + 0.05) * 1000) / 1000, z: maxZ },
         },
         foldMaskAngleDeg: 81,
       };
@@ -507,7 +519,10 @@ export function solveGroupSeams(
   const { sumMin, sumMax } = computeCurveLuminanceBounds(group.blendEnabled, group.blendCurve);
 
   if (group.orientation === 'floor') {
-    const fps = members.map((m) => ({ head: m, fp: floorFootprintXZ(m) }));
+    const fps = members.map((m) => ({
+      head: m,
+      fp: floorFootprintXZ(m, resolveHeadFloorY(m, venue)),
+    }));
     for (let i = 0; i < fps.length; i++) {
       for (let j = i + 1; j < fps.length; j++) {
         const a = fps[i];
@@ -660,24 +675,49 @@ export function buildHeadCalibrationSpec(
 }
 
 /**
- * Samples a grid across active floor zones (derived dynamically from Venue when omitted)
- * to detect ANY uncovered floor hole.
+ * Samples a grid across active floor zones (respecting enabled floor `targetPartitions`
+ * when supplied, or derived dynamically from `Venue` when omitted) to detect ANY uncovered floor hole.
  */
 export function auditFloorCoverage(
   floorHeads: ProjectorHead[],
   sampleBoxes?: WalkableFloorZone[],
   stepM = 1.0,
   venue?: Venue,
+  targetPartitions?: ProjectionTargetPartition[],
 ): { coveragePct: number; gaps: CoverageGap[] } {
-  const boxes = sampleBoxes ?? (venue ? resolveVenueFloorZones(venue) : []);
-  const fps = floorHeads
-    .filter((h) => h.power)
-    .map((h) => ({ head: h, fp: floorFootprintXZ(h, boxes[0]?.floorY ?? 0.075) }));
+  let boxes: WalkableFloorZone[];
+  if (sampleBoxes !== undefined) {
+    boxes = sampleBoxes;
+  } else if (targetPartitions && targetPartitions.length > 0) {
+    boxes = targetPartitions
+      .filter((p) => p.enabled && p.orientation === 'floor')
+      .map((p) => ({
+        minX: p.bounds.min.x,
+        maxX: p.bounds.max.x,
+        minZ: p.bounds.min.z,
+        maxZ: p.bounds.max.z,
+        floorY: (p.bounds.min.y + p.bounds.max.y) / 2,
+        sector: p.name,
+      }));
+  } else {
+    boxes = venue ? resolveVenueFloorZones(venue) : [];
+  }
+
+  const poweredHeads = floorHeads.filter((h) => h.power);
+  const venueDefaultFloorY = venue && Number.isFinite(venue.bounds.min.y) ? venue.bounds.min.y : 0;
   let total = 0;
   let covered = 0;
   const gaps: CoverageGap[] = [];
 
   for (const box of boxes) {
+    const boxFloorY =
+      typeof box.floorY === 'number' && Number.isFinite(box.floorY)
+        ? box.floorY
+        : venueDefaultFloorY;
+    const fps = poweredHeads.map((h) => ({
+      head: h,
+      fp: floorFootprintXZ(h, boxFloorY),
+    }));
     for (let x = box.minX + stepM / 2; x < box.maxX; x += stepM) {
       for (let z = box.minZ + stepM / 2; z < box.maxZ; z += stepM) {
         total++;
@@ -690,6 +730,7 @@ export function auditFloorCoverage(
           gaps.push({
             x: Math.round(x * 10) / 10,
             z: Math.round(z * 10) / 10,
+            y: Math.round(boxFloorY * 100) / 100,
             sectorHint: box.sector,
           });
         }
@@ -704,8 +745,8 @@ export function auditFloorCoverage(
 }
 
 /**
- * Audits wall coverage by verifying what percentage of powered wall ProjectorHeads
- * strike valid interior Venue receiver walls without corner off-face misses.
+ * Audits wall coverage by raycasting sample rays across powered wall ProjectorHeads
+ * against actual Venue receiver/occluder geometry, honestly flagging missed rays (`hit: false`).
  */
 export function auditWallCoverage(
   wallHeads: ProjectorHead[],
@@ -719,8 +760,8 @@ export function auditWallCoverage(
     for (const u of [0.15, 0.5, 0.85]) {
       totalRays++;
       const dir = projectorRasterRay(head, u, 0.5);
-      const tel = measureHead(head, venue);
-      if (tel.axialThrowM > 0.5 && tel.axialThrowM < 40 && dir) {
+      const hit = raycastVenue(head.position, dir, venue, ['receiver', 'occluder']);
+      if (hit.hit && hit.distanceM > 0.5 && hit.distanceM < 50) {
         validRays++;
       }
     }

@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { OutputMappingPreview } from './OutputMappingPreview';
+import { RefineWarpEditor } from './RefineWarpEditor';
+import { GroupInputCanvasEditor } from './GroupInputCanvasEditor';
 import {
   AlertTriangle,
   Anchor,
@@ -37,6 +39,7 @@ import {
   computeProjectorFrustumGeometry,
   effectiveHeadLumens,
   effectiveHeadVShiftPct,
+  exportResolumeArenaXml,
   findMissingMediaGroups,
   isIndependentProjector,
   measureHead,
@@ -314,31 +317,26 @@ export const PlayDock: React.FC<PlayDockProps> = ({
     (p) => Boolean(p.cornerPin?.enabled) || p.masks.length > 0,
   ).length;
 
-  // Dynamic walkthrough waypoints derived from actual venue instead of hardcoded Magic Splash labels
+  // Dynamic walkthrough waypoints derived from active venue floor zones, groups, or bounds
   const dynamicWaypoints = useMemo(() => {
-    if (project.venue.id === 'venue-wahana') {
-      return [
-        { label: 'Entrance', pos: 0.02 },
-        { label: 'Hologram Pool', pos: 0.14 },
-        { label: 'Main Hall', pos: 0.34 },
-        { label: 'Trapezoid', pos: 0.52 },
-        { label: 'L-Bend', pos: 0.65 },
-        { label: 'Exit Corridor', pos: 0.88 },
-      ];
-    }
     const zones = resolveVenueFloorZones(project.venue);
     if (zones.length > 1) {
-      return zones.slice(0, 6).map((z, idx) => ({
-        label: z.sector || `Zone ${idx + 1}`,
-        pos: Math.round((idx / Math.max(1, zones.length - 1)) * 96) / 100,
+      const capped = zones.slice(0, 6);
+      return capped.map((z, idx) => ({
+        label: z.sector?.trim() || `Zone ${idx + 1}`,
+        pos:
+          capped.length === 1
+            ? 0.5
+            : Math.round((0.02 + (idx / (capped.length - 1)) * 0.96) * 100) / 100,
       }));
     }
     if (project.groups.length > 0) {
+      const cappedGroups = project.groups.slice(0, 4);
       return [
         { label: 'Entry (0%)', pos: 0.02 },
-        ...project.groups.slice(0, 4).map((g, idx) => ({
+        ...cappedGroups.map((g, idx) => ({
           label: g.name,
-          pos: Math.round(((idx + 1) / (Math.min(4, project.groups.length) + 1)) * 100) / 100,
+          pos: Math.round(((idx + 1) / (cappedGroups.length + 1)) * 100) / 100,
         })),
         { label: 'Exit (98%)', pos: 0.98 },
       ];
@@ -1797,492 +1795,25 @@ export const PlayDock: React.FC<PlayDockProps> = ({
           {normalizedStep === 'refine' &&
             (!activeHead ? (
               <div className="flex w-full items-center justify-center rounded-md border border-slate-800 bg-[#090d14] p-4 text-xs text-slate-400">
-                Select or add a projector to adjust Corner-Pin homography warp, custom polygon cutout masks, and lens alignment.
+                Select or add a projector to adjust Multi-Point Poly / Bezier Mesh Warp, custom polygon cutout masks, and Resolume/MadMapper output controls.
               </div>
             ) : (
-              <div className="flex w-full items-stretch gap-3 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
-                {/* Interactive Raster SVG */}
-                <svg
-                  viewBox="0 0 320 200"
-                  data-testid="refine-raster-svg"
-                  onClick={handleRasterSvgClick}
-                  onPointerMove={handleCornerPointerMove}
-                  onPointerUp={() => {
-                    setDragCorner(null);
-                    setDragMaskVertex(null);
-                  }}
-                  onPointerLeave={() => {
-                    setDragCorner(null);
-                    setDragMaskVertex(null);
-                  }}
-                  className={`h-full w-64 shrink-0 rounded border bg-[#05080e] select-none ${
-                    drawingMaskMode
-                      ? 'cursor-crosshair border-amber-400/70'
-                      : 'border-slate-700'
-                  }`}
-                  aria-label={`Corner Pin and Polygon Mask canvas for ${activeHead.name}`}
-                >
-                  {[1, 2, 3].map((i) => (
-                    <g key={i}>
-                      <line x1={i * 80} y1={0} x2={i * 80} y2={200} stroke="#1e293b" />
-                      <line x1={0} y1={i * 50} x2={320} y2={i * 50} stroke="#1e293b" />
-                    </g>
-                  ))}
-
-                  {/* Saved Polygon Masks */}
-                  {activeHead.masks.map((m) => (
-                    <g key={m.id}>
-                      <polygon
-                        points={m.points.map((p) => `${p.u * 320},${(1 - p.v) * 200}`).join(' ')}
-                        fill={m.invert ? 'rgba(34, 211, 238, 0.22)' : 'rgba(244, 63, 94, 0.48)'}
-                        stroke={m.invert ? '#22d3ee' : '#fb7185'}
-                        strokeWidth="2"
-                      />
-                      {!isSimulate &&
-                        !drawingMaskMode &&
-                        m.points.map((p, idx) => (
-                          <circle
-                            key={`${m.id}-pt-${idx}`}
-                            cx={p.u * 320}
-                            cy={(1 - p.v) * 200}
-                            r="5"
-                            fill={m.invert ? '#22d3ee' : '#fb7185'}
-                            stroke="#0f172a"
-                            strokeWidth="1.5"
-                            className="cursor-grab"
-                            onPointerDown={(e) => {
-                              e.stopPropagation();
-                              setDragMaskVertex({ maskId: m.id, idx });
-                            }}
-                          />
-                        ))}
-                    </g>
-                  ))}
-
-                  {/* Draft Freehand Polygon Mask */}
-                  {draftMaskPts.length > 0 && (
-                    <g>
-                      <polyline
-                        points={draftMaskPts
-                          .map((p) => `${p.u * 320},${(1 - p.v) * 200}`)
-                          .join(' ')}
-                        fill={draftMaskPts.length >= 3 ? 'rgba(251, 191, 36, 0.22)' : 'none'}
-                        stroke="#fbbf24"
-                        strokeWidth="2"
-                        strokeDasharray="3 2"
-                      />
-                      {draftMaskPts.map((p, i) => (
-                        <circle
-                          key={`draft-${i}`}
-                          cx={p.u * 320}
-                          cy={(1 - p.v) * 200}
-                          r="4.5"
-                          fill="#fbbf24"
-                          stroke="#0f172a"
-                          strokeWidth="1.5"
-                        />
-                      ))}
-                    </g>
-                  )}
-
-                  {/* Corner-Pin Homography Quad */}
-                  {(() => {
-                    const cp = activeHead.cornerPin ?? {
-                      enabled: false,
-                      nw: { u: 0, v: 1 },
-                      ne: { u: 1, v: 1 },
-                      se: { u: 1, v: 0 },
-                      sw: { u: 0, v: 0 },
-                    };
-                    const pts = [cp.nw, cp.ne, cp.se, cp.sw]
-                      .map((p) => `${p.u * 320},${(1 - p.v) * 200}`)
-                      .join(' ');
-                    return (
-                      <g>
-                        <polygon
-                          points={pts}
-                          fill="rgba(56, 189, 248, 0.08)"
-                          stroke="#38bdf8"
-                          strokeWidth="2"
-                          strokeDasharray="4 3"
-                        />
-                        {!drawingMaskMode &&
-                          (['nw', 'ne', 'se', 'sw'] as const).map((k) => {
-                            const pt = cp[k];
-                            return (
-                              <circle
-                                key={k}
-                                cx={pt.u * 320}
-                                cy={(1 - pt.v) * 200}
-                                r="7"
-                                fill="#22d3ee"
-                                stroke="#0f172a"
-                                strokeWidth="2"
-                                className="cursor-grab"
-                                onPointerDown={(e) => {
-                                  e.stopPropagation();
-                                  if (!isSimulate) setDragCorner(k);
-                                }}
-                              />
-                            );
-                          })}
-                      </g>
-                    );
-                  })()}
-                </svg>
-
-                {/* Right Controls: Head Switcher, Auto-Keystone, Custom Mask Drawer & Per-Mask List */}
-                <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
-                  {/* Row 1: Projector Selector & Lens Views */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        aria-label="Previous projector"
-                        onClick={() => {
-                          const idx = project.projectors.findIndex((p) => p.id === activeHead.id);
-                          const prev =
-                            project.projectors[
-                              idx <= 0 ? project.projectors.length - 1 : idx - 1
-                            ];
-                          if (prev) onSelectHead(prev.id);
-                        }}
-                        className="rounded border border-slate-700 bg-slate-800 p-1 text-slate-200 hover:border-cyan-500/40"
-                      >
-                        <ChevronLeft className="h-3.5 w-3.5" />
-                      </button>
-                      <select
-                        aria-label="Active projector for warp and masking"
-                        value={activeHead.id}
-                        onChange={(e) => onSelectHead(e.target.value)}
-                        className="rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-semibold text-white"
-                      >
-                        {project.projectors.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name} ({p.resX}×{p.resY})
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        aria-label="Next projector"
-                        onClick={() => {
-                          const idx = project.projectors.findIndex((p) => p.id === activeHead.id);
-                          const next =
-                            project.projectors[
-                              idx < 0 || idx >= project.projectors.length - 1 ? 0 : idx + 1
-                            ];
-                          if (next) onSelectHead(next.id);
-                        }}
-                        className="rounded border border-slate-700 bg-slate-800 p-1 text-slate-200 hover:border-cyan-500/40"
-                      >
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      </button>
-
-                      <label className="ml-2 flex items-center gap-1 text-[11px] text-slate-300">
-                        <input
-                          type="checkbox"
-                          disabled={isSimulate}
-                          checked={Boolean(activeHead.cornerPin?.enabled)}
-                          onChange={(e) => {
-                            const base = activeHead.cornerPin ?? {
-                              enabled: false,
-                              nw: { u: 0, v: 1 },
-                              ne: { u: 1, v: 1 },
-                              se: { u: 1, v: 0 },
-                              sw: { u: 0, v: 0 },
-                            };
-                            onUpdateWarpAndMasks(
-                              activeHead.id,
-                              { ...base, enabled: e.target.checked },
-                              activeHead.masks,
-                            );
-                          }}
-                          className="accent-cyan-400"
-                        />
-                        Warp Enabled
-                      </label>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        data-testid="refine-auto-keystone-btn"
-                        disabled={isSimulate}
-                        onClick={handleAutoKeystoneActiveHead}
-                        className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-40"
-                      >
-                        <Wand2 className="h-3 w-3" />
-                        Auto-Rectify 3D Keystone
-                      </button>
-                      {onCameraMode && (
-                        <button
-                          type="button"
-                          onClick={() => onCameraMode('lens-pov')}
-                          className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:border-cyan-500/40"
-                        >
-                          Lens POV
-                        </button>
-                      )}
-                      {onOpenLensView && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenLensView(activeHead)}
-                          className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/25"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          Lens 13-Pt
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Row 2: Custom Polygon Mask Drawing + Presets + Corner UV Readout */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {!drawingMaskMode ? (
-                      <button
-                        type="button"
-                        data-testid="refine-draw-mask-btn"
-                        disabled={isSimulate}
-                        onClick={() => {
-                          setDrawingMaskMode(true);
-                          setDraftMaskPts([]);
-                        }}
-                        className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-2.5 py-1 font-semibold text-amber-200 ring-1 ring-amber-500/40 hover:bg-amber-500/30 disabled:opacity-40"
-                      >
-                        <PenTool className="h-3 w-3" />
-                        Draw Custom Polygon Mask
-                      </button>
-                    ) : (
-                      <div className="flex items-center gap-1 rounded border border-amber-500/40 bg-amber-950/30 px-2 py-0.5">
-                        <input
-                          type="text"
-                          value={draftMaskName}
-                          onChange={(e) => setDraftMaskName(e.target.value)}
-                          className="w-32 rounded border border-slate-700 bg-[#0f141e] px-1.5 py-0.5 text-[10px] text-white"
-                        />
-                        <button
-                          type="button"
-                          data-testid="refine-finish-mask-btn"
-                          disabled={draftMaskPts.length < 3}
-                          onClick={() => {
-                            if (draftMaskPts.length < 3) return;
-                            const newMask: PolygonMask = {
-                              id: `mask-custom-${Date.now().toString(36)}`,
-                              name: draftMaskName.trim() || `Mask ${activeHead.masks.length + 1}`,
-                              points: draftMaskPts,
-                              invert: false,
-                              featherPct: 3,
-                            };
-                            onUpdateWarpAndMasks(activeHead.id, activeHead.cornerPin, [
-                              ...activeHead.masks,
-                              newMask,
-                            ]);
-                            setDraftMaskPts([]);
-                            setDrawingMaskMode(false);
-                          }}
-                          className="rounded bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
-                        >
-                          Finish ({draftMaskPts.length} pts)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDraftMaskPts([]);
-                            setDrawingMaskMode(false);
-                          }}
-                          className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={isSimulate}
-                      onClick={() => {
-                        const nextMask: PolygonMask = {
-                          id: `mask-pillar-${Date.now()}`,
-                          name: 'Center Pillar Cutout',
-                          points: [
-                            { u: 0.43, v: 0.0 },
-                            { u: 0.57, v: 0.0 },
-                            { u: 0.57, v: 1.0 },
-                            { u: 0.43, v: 1.0 },
-                          ],
-                          invert: false,
-                          featherPct: 3,
-                        };
-                        onUpdateWarpAndMasks(activeHead.id, activeHead.cornerPin, [
-                          ...activeHead.masks,
-                          nextMask,
-                        ]);
-                      }}
-                      className="flex items-center gap-1 rounded bg-rose-500/20 px-2 py-1 font-medium text-rose-200 ring-1 ring-rose-500/40 hover:bg-rose-500/30 disabled:opacity-40"
-                    >
-                      <Scissors className="h-3 w-3" />+ Pillar Mask
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isSimulate}
-                      onClick={() => {
-                        const archMask: PolygonMask = {
-                          id: `mask-arch-${Date.now()}`,
-                          name: 'Doorway Arch Cutout',
-                          points: [
-                            { u: 0.3, v: 0.0 },
-                            { u: 0.7, v: 0.0 },
-                            { u: 0.65, v: 0.68 },
-                            { u: 0.5, v: 0.78 },
-                            { u: 0.35, v: 0.68 },
-                          ],
-                          invert: false,
-                          featherPct: 4,
-                        };
-                        onUpdateWarpAndMasks(activeHead.id, activeHead.cornerPin, [
-                          ...activeHead.masks,
-                          archMask,
-                        ]);
-                      }}
-                      className="rounded bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700 disabled:opacity-40"
-                    >
-                      + Doorway Mask
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isSimulate}
-                      onClick={() =>
-                        onUpdateWarpAndMasks(
-                          activeHead.id,
-                          {
-                            enabled: false,
-                            nw: { u: 0, v: 1 },
-                            ne: { u: 1, v: 1 },
-                            se: { u: 1, v: 0 },
-                            sw: { u: 0, v: 0 },
-                          },
-                          activeHead.masks,
-                        )
-                      }
-                      className="rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 disabled:opacity-40"
-                    >
-                      Reset Warp
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isSimulate}
-                      onClick={() =>
-                        onUpdateWarpAndMasks(
-                          activeHead.id,
-                          {
-                            enabled: false,
-                            nw: { u: 0, v: 1 },
-                            ne: { u: 1, v: 1 },
-                            se: { u: 1, v: 0 },
-                            sw: { u: 0, v: 0 },
-                          },
-                          [],
-                        )
-                      }
-                      className="rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 disabled:opacity-40"
-                    >
-                      Reset Warp &amp; Masks ({activeHead.masks.length})
-                    </button>
-                  </div>
-
-                  {/* Row 3: Individual Mask Controls + Corner Coordinates */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    {activeHead.masks.length === 0 ? (
-                      <span className="text-[10px] text-slate-500">
-                        {drawingMaskMode
-                          ? 'Click 3+ vertices on the left raster canvas, then click Finish.'
-                          : 'No cutout masks on this head. Drag cyan corners to warp or click Draw Custom Polygon Mask.'}
-                      </span>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {activeHead.masks.map((m) => (
-                          <span
-                            key={m.id}
-                            className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-[#0d131f] px-2 py-0.5 text-[10px] text-slate-200"
-                          >
-                            <span className="font-medium">{m.name}</span>
-                            <button
-                              type="button"
-                              disabled={isSimulate}
-                              onClick={() =>
-                                onUpdateWarpAndMasks(
-                                  activeHead.id,
-                                  activeHead.cornerPin,
-                                  activeHead.masks.map((x) =>
-                                    x.id === m.id ? { ...x, invert: !x.invert } : x,
-                                  ),
-                                )
-                              }
-                              className={`rounded px-1 py-0.2 font-semibold ${
-                                m.invert
-                                  ? 'bg-cyan-500/25 text-cyan-200'
-                                  : 'bg-rose-500/25 text-rose-200'
-                              }`}
-                            >
-                              {m.invert ? 'Keep' : 'Cutout'}
-                            </button>
-                            <label className="flex items-center gap-0.5 text-slate-400">
-                              F%
-                              <input
-                                type="number"
-                                min={0}
-                                max={25}
-                                disabled={isSimulate}
-                                value={m.featherPct}
-                                onChange={(e) =>
-                                  onUpdateWarpAndMasks(
-                                    activeHead.id,
-                                    activeHead.cornerPin,
-                                    activeHead.masks.map((x) =>
-                                      x.id === m.id
-                                        ? { ...x, featherPct: Number(e.target.value) }
-                                        : x,
-                                    ),
-                                  )
-                                }
-                                className="w-10 rounded border border-slate-700 bg-[#0f141e] px-1 py-0.2 font-mono text-white"
-                              />
-                            </label>
-                            <button
-                              type="button"
-                              disabled={isSimulate}
-                              aria-label={`Delete mask ${m.name}`}
-                              onClick={() =>
-                                onUpdateWarpAndMasks(
-                                  activeHead.id,
-                                  activeHead.cornerPin,
-                                  activeHead.masks.filter((x) => x.id !== m.id),
-                                )
-                              }
-                              className="text-slate-400 hover:text-rose-400"
-                            >
-                              ×
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    {activeHead.cornerPin?.enabled && (
-                      <span className="font-mono text-[10px] text-cyan-300/90">
-                        NW({activeHead.cornerPin.nw.u.toFixed(2)},{activeHead.cornerPin.nw.v.toFixed(2)}) · NE(
-                        {activeHead.cornerPin.ne.u.toFixed(2)},{activeHead.cornerPin.ne.v.toFixed(2)}) · SE(
-                        {activeHead.cornerPin.se.u.toFixed(2)},{activeHead.cornerPin.se.v.toFixed(2)}) · SW(
-                        {activeHead.cornerPin.sw.u.toFixed(2)},{activeHead.cornerPin.sw.v.toFixed(2)})
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <RefineWarpEditor
+                project={project}
+                activeHead={activeHead}
+                isSimulate={isSimulate}
+                onSelectHead={onSelectHead}
+                onUpdateWarpAndMasks={onUpdateWarpAndMasks}
+                onUpdateHeadOutput={(headId, outputAdjust) => {
+                  const target = project.projectors.find((p) => p.id === headId);
+                  if (target && onUpdateProjector) {
+                    onUpdateProjector({ ...target, outputAdjust });
+                  }
+                }}
+                onAutoKeystone={handleAutoKeystoneActiveHead}
+                onCameraMode={onCameraMode}
+                onOpenLensView={onOpenLensView}
+              />
             ))}
 
           {/* ====================================================================
@@ -2443,7 +1974,24 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                           </select>
                           <button
                             type="button"
-                            title="Fine-tune UV slices & edge feathering"
+                            title="Export Resolume Arena XML (Slices, Bezier Mesh, Soft-Edge & Polygon Masks)"
+                            onClick={() => {
+                              const xml = exportResolumeArenaXml(project);
+                              const blob = new Blob([xml], { type: 'application/xml' });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement('a');
+                              a.href = url;
+                              a.download = `${project.name.replace(/[^a-z0-9-_]+/gi, '_')}-resolume-arena.xml`;
+                              a.click();
+                              URL.revokeObjectURL(url);
+                            }}
+                            className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200 ring-1 ring-emerald-500/40 hover:bg-emerald-500/30"
+                          >
+                            Resolume XML
+                          </button>
+                          <button
+                            type="button"
+                            title="Visual Input Selection Canvas & Soft-Edge Blending"
                             onClick={() =>
                               setExpandedSliceGroupId((cur) => (cur === grp.id ? null : grp.id))
                             }
@@ -2561,105 +2109,24 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                         )}
                       </div>
 
-                      {/* Expandable Per-Member UV Slice & Soft-Edge Feather Fine-Tuning */}
+                      {/* Expandable Visual Input Selection Canvas (Free Aspect Ratio) & Soft-Edge Blending */}
                       {showSlices && onUpdateProjector && members.length > 0 && (
-                        <div className="mb-1.5 max-h-24 space-y-1 overflow-y-auto rounded border border-slate-800 bg-[#05080e] p-1.5">
-                          {members.map((m) => {
-                            const sl = m.slice ?? {
-                              uMin: 0,
-                              uMax: 1,
-                              vMin: 0,
-                              vMax: 1,
-                              edgeBlendLeft: 0,
-                              edgeBlendRight: 0,
-                              edgeBlendTop: 0,
-                              edgeBlendBottom: 0,
-                            };
-                            return (
-                              <div
-                                key={`sl-${m.id}`}
-                                className="flex flex-wrap items-center justify-between gap-1 font-mono text-[10px]"
-                              >
-                                <span className="truncate font-sans text-slate-300">{m.name}</span>
-                                <div className="flex items-center gap-1">
-                                  <label className="text-slate-400">
-                                    U:
-                                    <input
-                                      type="number"
-                                      step="0.02"
-                                      min="0"
-                                      max="1"
-                                      disabled={isSimulate}
-                                      value={Number(sl.uMin.toFixed(2))}
-                                      onChange={(e) =>
-                                        onUpdateProjector({
-                                          ...m,
-                                          slice: { ...sl, uMin: Number(e.target.value) },
-                                        })
-                                      }
-                                      className="ml-0.5 w-12 rounded border border-slate-700 bg-[#0f141e] px-1 text-white"
-                                    />
-                                    –
-                                    <input
-                                      type="number"
-                                      step="0.02"
-                                      min="0"
-                                      max="1"
-                                      disabled={isSimulate}
-                                      value={Number(sl.uMax.toFixed(2))}
-                                      onChange={(e) =>
-                                        onUpdateProjector({
-                                          ...m,
-                                          slice: { ...sl, uMax: Number(e.target.value) },
-                                        })
-                                      }
-                                      className="w-12 rounded border border-slate-700 bg-[#0f141e] px-1 text-white"
-                                    />
-                                  </label>
-                                  <label className="text-cyan-300">
-                                    Feather L/R%:
-                                    <input
-                                      type="number"
-                                      step="1"
-                                      min="0"
-                                      max="45"
-                                      disabled={isSimulate}
-                                      value={Math.round(sl.edgeBlendLeft * 100)}
-                                      onChange={(e) =>
-                                        onUpdateProjector({
-                                          ...m,
-                                          slice: {
-                                            ...sl,
-                                            edgeBlendLeft: Number(e.target.value) / 100,
-                                          },
-                                        })
-                                      }
-                                      className="ml-0.5 w-10 rounded border border-slate-700 bg-[#0f141e] px-1 text-white"
-                                    />
-                                    /
-                                    <input
-                                      type="number"
-                                      step="1"
-                                      min="0"
-                                      max="45"
-                                      disabled={isSimulate}
-                                      value={Math.round(sl.edgeBlendRight * 100)}
-                                      onChange={(e) =>
-                                        onUpdateProjector({
-                                          ...m,
-                                          slice: {
-                                            ...sl,
-                                            edgeBlendRight: Number(e.target.value) / 100,
-                                          },
-                                        })
-                                      }
-                                      className="w-10 rounded border border-slate-700 bg-[#0f141e] px-1 text-white"
-                                    />
-                                  </label>
-                                </div>
-                              </div>
-                            );
-                          })}
+                        <div className="mb-2">
+                          <GroupInputCanvasEditor
+                            group={grp}
+                            members={members}
+                            selectedHeadId={selectedId}
+                            disabled={isSimulate}
+                            onSelectHead={onSelectHead}
+                            onUpdateGroup={(groupId, patch) => {
+                              const targetGrp = project.groups.find((g) => g.id === groupId);
+                              if (targetGrp) onUpdateGroup({ ...targetGrp, ...patch });
+                            }}
+                            onUpdateHeadSlice={(headId, slice) => {
+                              const targetHead = project.projectors.find((p) => p.id === headId);
+                              if (targetHead) onUpdateProjector({ ...targetHead, slice });
+                            }}
+                          />
                         </div>
                       )}
 

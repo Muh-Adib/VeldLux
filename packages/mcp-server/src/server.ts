@@ -5,16 +5,18 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import {
   ATMOSPHERE_PRESETS,
   assignShowMedia,
+  boundsSize,
   buildCalibrationSpec,
-  createMagicSplashPreset,
   createProjectFromPreset,
+  evaluatePartitionProjectorPlan,
   evaluateSurfacePhotometrics,
   extractVenueTargetPartitions,
+  getProjectorSpec,
   importFlxJson,
   LIGHTING_SCENARIO_PRESETS,
   loadVenueFrom3DAsset,
   materializePartitionPlanToHeads,
-  MAGIC_SPLASH_AREA_DEFS,
+  MAX_ADAPTIVE_PLANNER_UNITS,
   measureHead,
   optimizeMagicSplash30UnitPlan,
   parseDxfToFloorPlan,
@@ -22,6 +24,7 @@ import {
   PROJECTOR_CATALOG,
   ProjectStore,
   resolveDefaultAtmosphereSettings,
+  resolveVenueFloorZones,
   sampleLensView13Pt,
   solveFloorGrid,
   solveGroupSeams,
@@ -33,9 +36,9 @@ import {
   type PresetId,
 } from '@veldlux/core';
 import { z } from 'zod';
-import { startLiveSyncBridge } from './bridge';
+import { registerLoadedVenueAsset, startLiveSyncBridge } from './bridge';
 
-export const MCP_TOOL_COUNT = 28;
+export const MCP_TOOL_COUNT = 29;
 
 export function registerVeldLuxTools(server: McpServer, store: ProjectStore): McpServer {
 
@@ -63,6 +66,12 @@ server.tool(
     const buf = await f.arrayBuffer();
     const name = filePath.split('/').pop() ?? 'venue.fbx';
     const venue = await loadVenueFrom3DAsset(buf, name, { forceScale });
+    registerLoadedVenueAsset({
+      venueId: venue.id,
+      filePath,
+      fileName: name,
+      forceScale: venue.scaleFactor,
+    });
     store.dispatch({ type: 'SET_VENUE', venue });
     return {
       content: [
@@ -953,11 +962,18 @@ server.tool(
 
 server.tool(
   'magic_splash_optimize_areas',
-  'Optimize Magic Splash Areas A–D (A=Yellow corridor wall+floor 4K, B=Blue main hall wall-only 6K, C=Magenta corner bend floor-only, D=Green hologram pool wall-only 4K) within <=30 ViewSonic laser units and optionally apply to active scene.',
+  'Venue-adaptive multi-zone projector optimizer (up to 64 units) supporting any active 3D/2D venue, per-zone catalog projector models (e.g. viewsonic-lsc600wu-st, viewsonic-lsc601wu, epson-eb-l630su), optional ScreenGroup creation, and backward-compatible Magic Splash Areas A–D.',
   {
     packageId: z.enum(['balanced-4k-c', 'recommended-26u', 'max-density-30u']).default('recommended-26u'),
-    maxUnits: z.number().int().min(20).max(30).default(30),
+    maxUnits: z.number().int().min(4).max(MAX_ADAPTIVE_PLANNER_UNITS).default(30),
     preferAreaCClass: z.enum(['auto', '4k', '6k']).default('auto'),
+    specId: z.string().optional(),
+    wallSpecId: z.string().optional(),
+    floorSpecId: z.string().optional(),
+    areaSpecIds: z
+      .record(z.enum(['AREA-A', 'AREA-B', 'AREA-C', 'AREA-D']), z.string())
+      .optional(),
+    createGroups: z.boolean().default(false),
     ambientLux: z.number().min(0).max(200).optional(),
     fogDensity: z.number().min(0).max(1).optional(),
     relativeHumidityPct: z.number().min(10).max(100).optional(),
@@ -967,6 +983,11 @@ server.tool(
     packageId,
     maxUnits,
     preferAreaCClass,
+    specId,
+    wallSpecId,
+    floorSpecId,
+    areaSpecIds,
+    createGroups,
     ambientLux,
     fogDensity,
     relativeHumidityPct,
@@ -976,6 +997,12 @@ server.tool(
     const result = optimizeMagicSplash30UnitPlan(s.venue, {
       maxUnits,
       preferAreaCClass,
+      specId,
+      wallSpecId,
+      floorSpecId,
+      areaSpecIds,
+      createGroups,
+      partitions: s.targetPartitions && s.targetPartitions.length > 0 ? s.targetPartitions : undefined,
       ambientLux,
       fogDensity,
       relativeHumidityPct,
@@ -985,16 +1012,17 @@ server.tool(
     const blockedInSimulate = s.workspaceMode === 'simulate';
     let appliedToScene = false;
     if (applyToScene && !blockedInSimulate) {
-      const partitions = MAGIC_SPLASH_AREA_DEFS.flatMap((a) => a.partitions);
-      store.dispatch({ type: 'SET_TARGET_PARTITIONS', partitions });
+      store.dispatch({ type: 'SET_TARGET_PARTITIONS', partitions: result.partitions });
       store.dispatch({
         type: 'APPLY_PARTITION_PLAN',
         heads: chosen.heads,
-        groups: [],
+        groups: chosen.groups,
         replaceExistingPlanHeads: true,
       });
       appliedToScene = true;
     }
+    const validHeadsCount = chosen.headChecks.filter((c) => c.validAgainstSpec).length;
+    const insideBoundsCount = chosen.headChecks.filter((c) => c.insideVenueBounds).length;
     return {
       content: [
         {
@@ -1002,8 +1030,13 @@ server.tool(
           text: JSON.stringify(
             {
               venueName: result.venueName,
+              adaptiveMode: result.adaptiveMode,
               chosenPackageId: chosen.id,
+              maxUnitsBudget: result.maxUnitsBudget,
               totalProjectors: chosen.totalProjectors,
+              groupsCreated: chosen.groups.length,
+              validHeadsCount,
+              insideBoundsCount,
               totalCapexIdr: chosen.totalCapexIdr,
               totalPowerWatts: chosen.totalPowerWatts,
               estimatedWeightKg: chosen.estimatedWeightKg,
@@ -1016,6 +1049,400 @@ server.tool(
               blockedByWorkspaceMode: applyToScene && blockedInSimulate ? 'simulate' : undefined,
               provenance: result.provenance,
               disclaimer: result.disclaimer,
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'venue_smart_analyze',
+  'Smart venue-agnostic diagnostic analyzer for ANY 3D/2D project: returns real detected wall/floor partitions (dimensions, normals, available throw), pillar/soffit/truss counts & clearances, scale/orientation sanity warnings, and recommended projector model & placement strategies.',
+  {
+    includePillars: z.boolean().default(false),
+    includeCeiling: z.boolean().default(false),
+    ambientLux: z.number().min(0).max(500).optional(),
+    targetOverlapPct: z.number().min(0).max(45).default(18),
+  },
+  async ({ includePillars, includeCeiling, ambientLux, targetOverlapPct }) => {
+    const s = store.getState();
+    const venue = s.venue;
+    const b = venue.bounds;
+    const size = boundsSize(b);
+    const center = {
+      x: Math.round(((b.min.x + b.max.x) / 2) * 100) / 100,
+      y: Math.round(((b.min.y + b.max.y) / 2) * 100) / 100,
+      z: Math.round(((b.min.z + b.max.z) / 2) * 100) / 100,
+    };
+    const maxDim = Math.max(size.x, size.y, size.z);
+    const horizMax = Math.max(size.x, size.z);
+
+    const partitions =
+      s.targetPartitions && s.targetPartitions.length > 0 && !includePillars && !includeCeiling
+        ? s.targetPartitions
+        : extractVenueTargetPartitions(venue, {
+            includePillars,
+            includeCeiling,
+            targetOverlapPct,
+          });
+
+    const floorZones = resolveVenueFloorZones(venue);
+    const floorY = floorZones[0]?.floorY ?? b.min.y;
+
+    const wallPartitions = partitions.filter(
+      (p) =>
+        p.orientation === 'wall-left' ||
+        p.orientation === 'wall-right' ||
+        p.orientation === 'wall-front' ||
+        p.orientation === 'wall-back' ||
+        p.orientation === 'custom',
+    );
+    const floorPartitions = partitions.filter((p) => p.orientation === 'floor');
+    const pillarPartitions = partitions.filter((p) => p.orientation === 'pillar');
+    const ceilingPartitions = partitions.filter((p) => p.orientation === 'ceiling');
+
+    const activeLayers = venue.layers.filter((l) => !l.deleted);
+    const pillarLayers = activeLayers.filter(
+      (l) => l.role === 'occluder' || /kol\d*|kolom|pillar|tiang|column/i.test(l.name),
+    );
+    const layersByRole = {
+      receiver: activeLayers.filter((l) => l.role === 'receiver').length,
+      truss: activeLayers.filter((l) => l.role === 'truss').length,
+      occluder: activeLayers.filter((l) => l.role === 'occluder').length,
+      excluded: activeLayers.filter((l) => l.role === 'excluded').length,
+      deleted: venue.layers.filter((l) => l.deleted).length,
+    };
+
+    const trussClearances = venue.trusses.map((t) => ({
+      id: t.id,
+      name: t.name,
+      axis: t.axis,
+      yBottom: t.yBottom,
+      yRig: t.yRig,
+      clearanceAboveFloorM: Math.round((t.yRig - floorY) * 100) / 100,
+    }));
+    const soffitClearances = venue.soffits.map((sf) => ({
+      id: sf.id,
+      name: sf.name,
+      undersideY: sf.undersideY,
+      clearanceAboveFloorM: Math.round((sf.undersideY - floorY) * 100) / 100,
+    }));
+
+    const sanityWarnings: Array<{ code: string; severity: 'warn' | 'info'; message: string }> = [];
+    if (maxDim > 300) {
+      sanityWarnings.push({
+        code: 'SCALE_TOO_LARGE',
+        severity: 'warn',
+        message: `Venue max dimension is ${Math.round(maxDim)} m (>300 m). Verify cm/mm import scale factor (currently ${venue.scaleFactor}).`,
+      });
+    } else if (maxDim < 1.5) {
+      sanityWarnings.push({
+        code: 'SCALE_TOO_SMALL',
+        severity: 'warn',
+        message: `Venue max dimension is ${maxDim.toFixed(2)} m (<1.5 m). Model may be scaled down or in wrong units.`,
+      });
+    }
+    if (size.y > Math.max(2, horizMax * 2.2)) {
+      sanityWarnings.push({
+        code: 'POSSIBLE_Z_UP_ORIENTATION',
+        severity: 'warn',
+        message: `Venue height (${size.y.toFixed(2)} m) greatly exceeds horizontal footprint (${size.x.toFixed(2)}×${size.z.toFixed(2)} m). Model may be Z-up instead of Y-up.`,
+      });
+    }
+    if (Math.hypot(center.x, center.z) > 500) {
+      sanityWarnings.push({
+        code: 'FAR_FROM_ORIGIN',
+        severity: 'info',
+        message: `Venue center (${center.x}, ${center.z}) is >500 m from world origin. Coordinates are handled in 1:1 meters, though recentering improves precision.`,
+      });
+    }
+    if (venue.trusses.length === 0) {
+      sanityWarnings.push({
+        code: 'NO_TRUSSES_DETECTED',
+        severity: 'info',
+        message: 'No overhead rigging trusses detected; mount heights will derive from ceiling/venue bounds.',
+      });
+    }
+    if (floorPartitions.length === 0) {
+      sanityWarnings.push({
+        code: 'NO_FLOOR_PARTITION',
+        severity: 'info',
+        message: 'No horizontal floor partition detected (open-bottom mesh or walls-only venue).',
+      });
+    }
+
+    const effAmbientLux = ambientLux ?? s.ambientLux ?? 4;
+    const atmosphere = resolveDefaultAtmosphereSettings(
+      effAmbientLux,
+      s.fogDensity ?? 0,
+      s.atmosphere,
+    );
+
+    const candidateSpecIds = [
+      'viewsonic-lsd400hd-st',
+      'viewsonic-lsc600wu-st',
+      'viewsonic-lsc601wu',
+      'epson-eb-l630su',
+      'epson-eb-pu1007b-elplu03s',
+      'epson-eb-pu2010b-elplu04',
+    ].filter((id) => Boolean(PROJECTOR_CATALOG[id]));
+
+    const rankModelsForPartitions = (targetParts: typeof partitions) => {
+      if (targetParts.length === 0) return null;
+      const scored = candidateSpecIds.map((specId) => {
+        const spec = getProjectorSpec(specId);
+        const evals = targetParts.map((p) =>
+          evaluatePartitionProjectorPlan(p, spec, atmosphere, effAmbientLux, {
+            targetOverlapPct,
+          }),
+        );
+        const totalUnits = evals.reduce((sum, r) => sum + r.projectorCount, 0);
+        const feasibleCount = evals.filter(
+          (r) => r.opticalStatus === 'feasible-under-known-inputs',
+        ).length;
+        const outsideCount = evals.filter(
+          (r) => r.opticalStatus === 'outside-optical-limits',
+        ).length;
+        const worstCr = Math.round(Math.min(...evals.map((r) => r.contrastRatio)) * 10) / 10;
+        const avgLux =
+          Math.round((evals.reduce((sum, r) => sum + r.projectedLux, 0) / evals.length) * 10) / 10;
+        const score = feasibleCount * 100 - outsideCount * 150 + Math.min(40, worstCr) - totalUnits * 1.5;
+        return {
+          specId: spec.id,
+          model: `${spec.brand} ${spec.model}`,
+          lumens: spec.lumens,
+          throwRatioRange: `${spec.throwRatioMin}–${spec.throwRatioMax}:1`,
+          estimatedUnits: totalUnits,
+          worstContrastRatio: worstCr,
+          avgProjectedLux: avgLux,
+          opticalFeasiblePartitions: `${feasibleCount}/${evals.length}`,
+          score,
+        };
+      });
+      scored.sort((a, b) => b.score - a.score);
+      const best = scored[0]!;
+      return {
+        specId: best.specId,
+        model: best.model,
+        lumens: best.lumens,
+        throwRatioRange: best.throwRatioRange,
+        estimatedUnits: best.estimatedUnits,
+        worstContrastRatio: best.worstContrastRatio,
+        avgProjectedLux: best.avgProjectedLux,
+        opticalFeasiblePartitions: best.opticalFeasiblePartitions,
+      };
+    };
+
+    const sortByAreaDesc = <T extends { areaM2: number }>(arr: T[]) =>
+      [...arr].sort((a, b) => b.areaM2 - a.areaM2);
+
+    const sortedWalls = sortByAreaDesc(wallPartitions);
+    const sortedFloors = sortByAreaDesc(floorPartitions);
+    const sortedPillars = sortByAreaDesc(pillarPartitions);
+    const sortedCeilings = sortByAreaDesc(ceilingPartitions);
+
+    const majorWalls = sortedWalls.filter((p) => p.areaM2 >= 8 && p.heightM >= 2.0);
+    const primaryWalls = (majorWalls.length > 0 ? majorWalls : sortedWalls).slice(0, 30);
+    const majorFloors = sortedFloors.filter((p) => p.areaM2 >= 10);
+    const primaryFloors = (majorFloors.length > 0 ? majorFloors : sortedFloors).slice(0, 20);
+
+    const wallBestModel = rankModelsForPartitions(primaryWalls);
+    const floorBestModel = rankModelsForPartitions(primaryFloors);
+
+    const placementStrategies: string[] = [];
+    if (primaryWalls.length > 0) {
+      const avgWallThrow =
+        primaryWalls.reduce((sum, p) => sum + p.availableThrowM, 0) / primaryWalls.length;
+      if (avgWallThrow >= 5.0) {
+        placementStrategies.push(
+          `Wide wall throw (~${avgWallThrow.toFixed(1)} m across ${primaryWalls.length} primary walls): cross-room standard zoom (e.g. viewsonic-lsc601wu or epson-eb-l630su) with Pitch=0° and optical V-Shift minimizes keystone and unit count.`,
+        );
+      } else {
+        placementStrategies.push(
+          `Tight wall throw (~${avgWallThrow.toFixed(1)} m across ${primaryWalls.length} primary walls): short-throw optics (0.44–0.80:1, e.g. epson-eb-l630su or viewsonic-lsd400hd-st) keep beams clear of opposite walls.`,
+        );
+      }
+    }
+    if (primaryFloors.length > 0) {
+      const avgFloorThrow =
+        primaryFloors.reduce((sum, p) => sum + p.availableThrowM, 0) / primaryFloors.length;
+      placementStrategies.push(
+        `Floor mapping (~${avgFloorThrow.toFixed(1)} m ceiling clearance across ${primaryFloors.length} primary floors): mount overhead in gimbal-lock-free nadir mode (Pitch=-90°) with 15–20% soft-edge overlap.`,
+      );
+    }
+    if (pillarLayers.length > 0) {
+      placementStrategies.push(
+        `Detected ${pillarLayers.length} pillar/occluder layer(s): check line-of-sight occlusion and apply polygon masks or enable pillar-wrap targeting.`,
+      );
+    }
+    if (soffitClearances.length > 0) {
+      const minSoffit = Math.min(...soffitClearances.map((sf) => sf.clearanceAboveFloorM));
+      placementStrategies.push(
+        `Detected ${soffitClearances.length} soffit obstacle(s) (min clearance ${minSoffit.toFixed(2)} m): hang projectors below soffit underside or offset axial throw.`,
+      );
+    }
+
+    // Spatial room / area clustering from connected walkableFloorZones (3D spatial awareness)
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    const zoneVisited = new Uint8Array(floorZones.length);
+    const spatialAreas: Array<{
+      areaId: string;
+      boundsXZ: { minX: number; maxX: number; minZ: number; maxZ: number };
+      sizeM: { widthX: number; depthZ: number };
+      floorY: number;
+      floorAreaM2: number;
+      zoneCount: number;
+      nearbyWallIds: string[];
+    }> = [];
+    for (let i = 0; i < floorZones.length; i++) {
+      if (zoneVisited[i]) continue;
+      zoneVisited[i] = 1;
+      const q = [i];
+      const members = [floorZones[i]!];
+      while (q.length > 0) {
+        const cur = floorZones[q.shift()!]!;
+        for (let j = 0; j < floorZones.length; j++) {
+          if (zoneVisited[j]) continue;
+          const nb = floorZones[j]!;
+          const gapX = Math.max(0, Math.max(cur.minX - nb.maxX, nb.minX - cur.maxX));
+          const gapZ = Math.max(0, Math.max(cur.minZ - nb.maxZ, nb.minZ - cur.maxZ));
+          if (gapX <= 1.5 && gapZ <= 1.5) {
+            zoneVisited[j] = 1;
+            q.push(j);
+            members.push(nb);
+          }
+        }
+      }
+      const minX = Math.min(...members.map((m) => m.minX));
+      const maxX = Math.max(...members.map((m) => m.maxX));
+      const minZ = Math.min(...members.map((m) => m.minZ));
+      const maxZ = Math.max(...members.map((m) => m.maxZ));
+      const areaM2 = members.reduce((sum, m) => sum + Math.max(0, m.maxX - m.minX) * Math.max(0, m.maxZ - m.minZ), 0);
+      const avgY = members.reduce((sum, m) => sum + (m.floorY ?? floorY), 0) / members.length;
+      const nearbyWallIds = primaryWalls
+        .filter(
+          (w) =>
+            w.bounds.max.x >= minX - 2.0 &&
+            w.bounds.min.x <= maxX + 2.0 &&
+            w.bounds.max.z >= minZ - 2.0 &&
+            w.bounds.min.z <= maxZ + 2.0,
+        )
+        .slice(0, 10)
+        .map((w) => w.id);
+      spatialAreas.push({
+        areaId: `spatial-area-${spatialAreas.length + 1}`,
+        boundsXZ: { minX: r2(minX), maxX: r2(maxX), minZ: r2(minZ), maxZ: r2(maxZ) },
+        sizeM: { widthX: r2(maxX - minX), depthZ: r2(maxZ - minZ) },
+        floorY: r2(avgY),
+        floorAreaM2: r2(areaM2),
+        zoneCount: members.length,
+        nearbyWallIds,
+      });
+    }
+    spatialAreas.sort((a, b) => b.floorAreaM2 - a.floorAreaM2);
+
+    const summarizePartition = (p: (typeof partitions)[number]) => ({
+      id: p.id,
+      name: p.name,
+      layerId: p.layerId,
+      orientation: p.orientation,
+      shape: p.shape ?? 'planar',
+      normal: p.normal,
+      center: {
+        x: r2((p.bounds.min.x + p.bounds.max.x) / 2),
+        y: r2((p.bounds.min.y + p.bounds.max.y) / 2),
+        z: r2((p.bounds.min.z + p.bounds.max.z) / 2),
+      },
+      bounds: {
+        min: { x: r2(p.bounds.min.x), y: r2(p.bounds.min.y), z: r2(p.bounds.min.z) },
+        max: { x: r2(p.bounds.max.x), y: r2(p.bounds.max.y), z: r2(p.bounds.max.z) },
+      },
+      widthM: p.widthM,
+      heightM: p.heightM,
+      areaM2: p.areaM2,
+      availableThrowM: p.availableThrowM,
+      mountY: p.mountY,
+      enabled: p.enabled,
+      materialPresetId: p.materialPresetId,
+      reflectance: p.reflectance,
+    });
+
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              venue: {
+                id: venue.id,
+                name: venue.name,
+                fileName: venue.fileName,
+                sourceKind: venue.sourceKind ?? 'procedural',
+                sourceUnit: venue.sourceUnit,
+                scaleFactor: venue.scaleFactor,
+                scaleVerified: Boolean(venue.scaleVerified),
+                bounds: venue.bounds,
+                dimensionsM: {
+                  widthX: Math.round(size.x * 100) / 100,
+                  heightY: Math.round(size.y * 100) / 100,
+                  depthZ: Math.round(size.z * 100) / 100,
+                },
+                center,
+                floorAreaEstimateM2:
+                  Math.round(
+                    (primaryFloors.reduce((sum, p) => sum + p.areaM2, 0) || size.x * size.z) * 100,
+                  ) / 100,
+              },
+              sanityWarnings,
+              spatialAreas: spatialAreas.slice(0, 12),
+              structure: {
+                layersByRole,
+                pillarCount: pillarLayers.length,
+                pillars: pillarLayers.map((l) => {
+                  const ps = boundsSize(l.bounds);
+                  return {
+                    id: l.id,
+                    name: l.name,
+                    role: l.role,
+                    widthM: Math.round(ps.x * 100) / 100,
+                    heightM: Math.round(ps.y * 100) / 100,
+                    depthM: Math.round(ps.z * 100) / 100,
+                  };
+                }),
+                trussCount: venue.trusses.length,
+                trusses: trussClearances,
+                soffitCount: venue.soffits.length,
+                soffits: soffitClearances,
+                walkableFloorZoneCount: floorZones.length,
+                walkableFloorZones: floorZones.slice(0, 20),
+              },
+              partitions: {
+                total: partitions.length,
+                enabled: partitions.filter((p) => p.enabled).length,
+                totalWallCount: wallPartitions.length,
+                primaryWallCount: primaryWalls.length,
+                minorWallFragmentCount: Math.max(0, wallPartitions.length - primaryWalls.length),
+                totalFloorCount: floorPartitions.length,
+                primaryFloorCount: primaryFloors.length,
+                walls: primaryWalls.map(summarizePartition),
+                floors: primaryFloors.map(summarizePartition),
+                pillars: sortedPillars.slice(0, 20).map(summarizePartition),
+                ceilings: sortedCeilings.slice(0, 10).map(summarizePartition),
+              },
+              recommendations: {
+                wallBestModel,
+                floorBestModel,
+                placementStrategies,
+                nextSteps: [
+                  'Run magic_splash_optimize_areas (with maxUnits up to 64, optional specId / wallSpecId / floorSpecId, createGroups, applyToScene: true) for venue-adaptive multi-zone placement.',
+                  'Or run projector_feasibility_plan for single-model side-by-side comparison across all enabled partitions.',
+                ],
+              },
+              provenance: 'estimated:simulation',
             },
             null,
             2,
@@ -1089,24 +1516,9 @@ export function createVeldLuxMcpServer(store: ProjectStore): McpServer {
 }
 
 if (import.meta.main) {
-  const store = new ProjectStore(createMagicSplashPreset());
-
-  // Auto-hydrate real WAHANA_1.fbx triangles if present in repo data/magic-splash/
-  try {
-    const defaultFbxPath = resolve(import.meta.dir, '../../../data/magic-splash/WAHANA_1.fbx');
-    const file = Bun.file(defaultFbxPath);
-    if (await file.exists()) {
-      const buf = await file.arrayBuffer();
-      const realVenue = await loadVenueFrom3DAsset(buf, 'WAHANA (1).fbx', {
-        venueId: 'venue-wahana',
-        venueName: 'WAHANA Magic Splash — The Jungle',
-        modelUrl: '/magic-splash/WAHANA_1.fbx',
-      });
-      store.dispatch({ type: 'SET_VENUE', venue: realVenue });
-    }
-  } catch {
-    // Fallback analytic/BVH mesh remains active
-  }
+  const store = new ProjectStore(
+    createProjectFromPreset('blank-studio', { startWithoutGroups: true }),
+  );
 
   const port = Number(process.env.VELDLUX_PORT ?? process.env.VELDLUX_WS_PORT ?? 4310);
   const staticDir = process.env.VELDLUX_STATIC_DIR

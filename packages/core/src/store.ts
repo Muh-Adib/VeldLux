@@ -271,8 +271,26 @@ export class ProjectStore {
       (p) => p.mountMode === 'wall' && !floorGroupIds.has(p.groupId),
     );
 
-    const floorZones = resolveVenueFloorZones(venue);
-    const cov = auditFloorCoverage(floorHeads, floorZones, 1.0, venue);
+    const { targetPartitions } = this.state;
+    const hasExplicitPartitions = Array.isArray(targetPartitions) && targetPartitions.length > 0;
+    const hasEnabledFloorPartition = hasExplicitPartitions
+      ? targetPartitions.some((p) => p.enabled && p.orientation === 'floor')
+      : false;
+    const isWallOnlyScene =
+      floorHeads.length === 0 &&
+      floorGroupIds.size === 0 &&
+      wallHeads.length > 0 &&
+      (!hasExplicitPartitions || !hasEnabledFloorPartition);
+
+    const cov = isWallOnlyScene
+      ? { coveragePct: 100, gaps: [] }
+      : auditFloorCoverage(
+          floorHeads,
+          hasExplicitPartitions ? undefined : resolveVenueFloorZones(venue),
+          1.0,
+          venue,
+          targetPartitions,
+        );
     const wallCov = auditWallCoverage(wallHeads, venue);
     const photo = evaluateSurfacePhotometrics(this.state, 'lux', 4.0);
 
@@ -280,7 +298,7 @@ export class ProjectStore {
       blockedHeads.length === 0 &&
       outOfSpecHeads.length === 0 &&
       occludedFixtures.length === 0 &&
-      cov.coveragePct >= 95;
+      (isWallOnlyScene ? wallCov.coveragePct >= 95 : cov.coveragePct >= 95);
 
     return {
       timestamp: new Date().toISOString(),

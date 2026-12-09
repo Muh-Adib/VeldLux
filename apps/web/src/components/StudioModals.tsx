@@ -983,7 +983,21 @@ export const PlacementToolModal: React.FC<{
   const [groupId, setGroupId] = useState('');
   const [specId, setSpecId] = useState('epson-eb-pu1007b-elplu03s');
   const [namePrefix, setNamePrefix] = useState('AutoPJ');
-  const [yRig, setYRig] = useState(4.1);
+  const defaultRigY =
+    project.venue.trusses.length > 0
+      ? Math.round(
+          (project.venue.trusses.reduce((sum, t) => sum + t.yRig, 0) /
+            project.venue.trusses.length) *
+            10,
+        ) / 10
+      : Math.round(
+          Math.min(
+            b.max.y - 0.3,
+            Math.max(b.min.y + 2.2, b.min.y + (b.max.y - b.min.y) * 0.8),
+          ) * 10,
+        ) / 10;
+  const [yRig, setYRig] = useState(defaultRigY);
+  const selectedPlacementSpec = PROJECTOR_CATALOG[specId];
   const [xMin, setXMin] = useState(Math.round((b.min.x + 1) * 10) / 10);
   const [xMax, setXMax] = useState(Math.round((b.max.x - 1) * 10) / 10);
   const [zMin, setZMin] = useState(Math.round((b.min.z + 1) * 10) / 10);
@@ -1144,6 +1158,29 @@ export const PlacementToolModal: React.FC<{
               </select>
             </label>
           </div>
+
+          {selectedPlacementSpec && (
+            <div
+              data-testid="placement-spec-bounds"
+              className="flex flex-wrap items-center justify-between gap-1 rounded border border-slate-800 bg-[#090d14] px-2 py-1 font-mono text-[10px] text-slate-300"
+            >
+              <span className="text-cyan-300">
+                TR{' '}
+                {selectedPlacementSpec.throwRatioMin === selectedPlacementSpec.throwRatioMax
+                  ? `${selectedPlacementSpec.throwRatioMin.toFixed(2)}:1 Fixed`
+                  : `${selectedPlacementSpec.throwRatioMin.toFixed(2)}–${selectedPlacementSpec.throwRatioMax.toFixed(2)}:1`}
+              </span>
+              <span>
+                V-Shift{' '}
+                {selectedPlacementSpec.vShiftMaxPct > 0
+                  ? `${selectedPlacementSpec.vShiftMinPct ?? -selectedPlacementSpec.vShiftMaxPct}..+${selectedPlacementSpec.vShiftMaxPct}%`
+                  : `Fixed ${selectedPlacementSpec.projectionOffsetPct ?? 0}%`}
+              </span>
+              <span className="text-amber-300">
+                {selectedPlacementSpec.lumens.toLocaleString()} lm
+              </span>
+            </div>
+          )}
 
           <div className="grid grid-cols-3 gap-2">
             <label className="block">

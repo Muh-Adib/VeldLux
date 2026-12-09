@@ -120,25 +120,101 @@ export function pointInBoxXZ(p: Vec3, b: Box3Bounds, margin = 0): boolean {
   );
 }
 
-/**
- * Detects the classic FBX 100x cm-as-m scale bug:
- * If a building's longest dimension exceeds 500m (e.g., 15,862m), auto-normalize to 0.01.
- */
-export function detectScaleFactor(rawBounds: Box3Bounds): {
-  sourceUnit: 'm' | 'cm' | 'mm';
-  scaleFactor: number;
-} {
-  const s = boundsSize(rawBounds);
-  const maxDim = Math.max(s.x, s.y, s.z);
-  if (maxDim > 50000) return { sourceUnit: 'mm', scaleFactor: 0.001 };
-  if (maxDim > 500) return { sourceUnit: 'cm', scaleFactor: 0.01 };
-  return { sourceUnit: 'm', scaleFactor: 1.0 };
+export interface ScaleDetectionOptions {
+  /** Explicit meters-per-unit scale factor from file metadata (e.g. 0.01 for cm, 0.001 for mm, 1.0 for m). */
+  unitScaleFactor?: number;
+  /** Explicit up-axis metadata ('Y' | 'Z'). */
+  upAxis?: 'Y' | 'Z';
 }
 
 /**
- * Automatically classifies layers:
- * - Outlier ground slabs (>4x median footprint and flat, or named Group1) -> 'excluded'
- * - Truss/beam groups (named Group3 / Truss / Rangka / Besi) -> 'truss'
+ * Rotates a Three.js Object3D from Z-up (Blender/3dsMax/CAD) into VeldLux canonical
+ * right-handed Y-up coordinates: (x, y, z)_Zup -> (x, z, -y)_Yup.
+ */
+export function normalizeZUpToYUpObject(root: THREE.Object3D): void {
+  root.rotation.x -= Math.PI / 2;
+  root.updateMatrixWorld(true);
+}
+
+/**
+ * Transforms raw vertex position & optional normal Float32Arrays from Z-up to Y-up:
+ * (x, y, z)_Zup -> (x, z, -y)_Yup.
+ */
+export function normalizeZUpToYUpBuffers(
+  positions: Float32Array,
+  normals?: Float32Array,
+): { positions: Float32Array; normals?: Float32Array } {
+  const nextPos = new Float32Array(positions.length);
+  for (let i = 0; i < positions.length; i += 3) {
+    const x = positions[i]!;
+    const y = positions[i + 1]!;
+    const z = positions[i + 2]!;
+    nextPos[i] = x;
+    nextPos[i + 1] = z;
+    nextPos[i + 2] = -y;
+  }
+  let nextNorm: Float32Array | undefined;
+  if (normals) {
+    nextNorm = new Float32Array(normals.length);
+    for (let i = 0; i < normals.length; i += 3) {
+      const nx = normals[i]!;
+      const ny = normals[i + 1]!;
+      const nz = normals[i + 2]!;
+      nextNorm[i] = nx;
+      nextNorm[i + 1] = nz;
+      nextNorm[i + 2] = -ny;
+    }
+  }
+  return { positions: nextPos, normals: nextNorm };
+}
+
+/**
+ * Detects real-world unit scale (m / cm / mm) using explicit file metadata when available,
+ * falling back to architectural dimension heuristics (considering both max span and vertical height).
+ */
+export function detectScaleFactor(
+  rawBounds: Box3Bounds,
+  options?: ScaleDetectionOptions,
+): {
+  sourceUnit: 'm' | 'cm' | 'mm';
+  scaleFactor: number;
+  upAxis?: 'Y' | 'Z';
+} {
+  const withAxis = (
+    res: { sourceUnit: 'm' | 'cm' | 'mm'; scaleFactor: number },
+  ): { sourceUnit: 'm' | 'cm' | 'mm'; scaleFactor: number; upAxis?: 'Y' | 'Z' } =>
+    options?.upAxis ? { ...res, upAxis: options.upAxis } : res;
+
+  if (
+    typeof options?.unitScaleFactor === 'number' &&
+    Number.isFinite(options.unitScaleFactor) &&
+    options.unitScaleFactor > 0
+  ) {
+    const sf = options.unitScaleFactor;
+    const sourceUnit: 'm' | 'cm' | 'mm' = sf <= 0.002 ? 'mm' : sf <= 0.05 ? 'cm' : 'm';
+    return withAxis({ sourceUnit, scaleFactor: sf });
+  }
+
+  const s = boundsSize(rawBounds);
+  const maxDim = Math.max(s.x, s.y, s.z);
+  const heightDim = options?.upAxis === 'Z' ? s.z : s.y;
+
+  // Millimeters: very large raw span (>50m in mm) OR architectural room height > 1500 units (1.5m in mm)
+  if (maxDim > 50000 || (maxDim > 2000 && heightDim > 1500)) {
+    return withAxis({ sourceUnit: 'mm', scaleFactor: 0.001 });
+  }
+  // Centimeters: span > 500 units OR compact room whose height > 180 units (1.8m in cm) with maxDim > 180
+  if (maxDim > 500 || (maxDim > 180 && heightDim > 180)) {
+    return withAxis({ sourceUnit: 'cm', scaleFactor: 0.01 });
+  }
+  return withAxis({ sourceUnit: 'm', scaleFactor: 1.0 });
+}
+
+/**
+ * Automatically classifies layers using semantic keywords and geometric heuristics
+ * (zero hardcoded SketchUp default group names like 'group1' or 'group3'):
+ * - Outlier flat site slabs (>4x median footprint & >5000 m^2, low height, low tri count) -> 'excluded'
+ * - Truss/rigging layers (explicit keywords OR elevated skeletal overhead structures) -> 'truss'
  * - Pillars/columns (KOL*, Pillar, Tiang, Column) -> 'occluder'
  * - Everything else -> 'receiver'
  */
@@ -150,28 +226,58 @@ export function classifyVenueLayers(layers: VenueLayer[]): VenueLayer[] {
     })
     .filter((a) => a > 1)
     .sort((a, b) => a - b);
-  const medianArea = areas.length > 0 ? areas[Math.floor(areas.length / 2)] : 100;
+  const medianArea = areas.length > 0 ? areas[Math.floor(areas.length / 2)]! : 100;
 
-  return layers.map((l) => {
+  const isExcludedSiteSlab = (l: VenueLayer): boolean => {
     const s = boundsSize(l.bounds);
     const area = s.x * s.z;
     const lower = l.name.toLowerCase();
-    if (
-      lower === 'group1' ||
+    return (
       lower.includes('ground_slab') ||
+      lower.includes('site_slab') ||
+      lower.includes('site_plane') ||
+      lower.includes('exterior_ground') ||
       (area > Math.max(medianArea * 4, 5000) && s.y <= 3.5 && l.triangleCount <= 24)
-    ) {
+    );
+  };
+
+  let venueMinY = Infinity;
+  let venueMaxY = -Infinity;
+  for (const l of layers) {
+    if (isExcludedSiteSlab(l)) continue;
+    venueMinY = Math.min(venueMinY, l.bounds.min.y);
+    venueMaxY = Math.max(venueMaxY, l.bounds.max.y);
+  }
+  if (!Number.isFinite(venueMinY)) {
+    venueMinY = 0;
+    venueMaxY = 5;
+  }
+  const venueHeight = Math.max(0.5, venueMaxY - venueMinY);
+
+  return layers.map((l) => {
+    const s = boundsSize(l.bounds);
+    const lower = l.name.toLowerCase();
+    if (isExcludedSiteSlab(l)) {
       return { ...l, role: 'excluded', visible: false };
     }
-    if (
-      lower === 'group3' ||
-      lower.includes('truss') ||
-      lower.includes('rangka') ||
-      lower.includes('besi')
-    ) {
+    const isExplicitTruss =
+      /(truss|rangka|besi|rigging|catwalk|lighting.?grid|purlin|rafter)/i.test(lower);
+    const isExplicitNonTruss =
+      /(wall|tembok|dinding|floor|lantai|ceiling|plafon|soffit|bridge|jembatan|door|pintu)/i.test(
+        lower,
+      );
+    const isElevatedOverheadStructure =
+      !isExplicitNonTruss &&
+      Math.max(s.x, s.z) >= 4.0 &&
+      l.bounds.min.y >= venueMinY + Math.max(2.5, venueHeight * 0.55) &&
+      s.y >= 0.25 &&
+      s.y <= Math.max(2.2, venueHeight * 0.45) &&
+      l.triangleCount >= 40;
+
+    if (isExplicitTruss || isElevatedOverheadStructure) {
       return { ...l, role: 'truss', visible: true };
     }
-    if (lower.startsWith('kol') || lower.includes('pillar') || lower.includes('column')) {
+    if (/(^|[^a-z])(kol|kolom|tiang|pillar|pilar|column)/i.test(lower)) {
       return { ...l, role: 'occluder', visible: true };
     }
     return { ...l, role: l.role || 'receiver' };
@@ -305,13 +411,27 @@ export function ensureDefaultMagicSplashMesh(venue: Venue): void {
     );
   };
 
-  // Floor polygons matching exact WAHANA_1.fbx interior footprint
+  // Floor polygons matching exact WAHANA_1.fbx interior footprint (clipped to angled trapezoid & L-bend walls)
   pushFloorRect(49.6, 57.1, -56.0, -52.8, 0.075); // Entrance
   pushFloorRect(48.6, 58.1, -65.5, -56.0, 0.075); // Pool
   pushFloorRect(40.6, 57.1, -76.6, -65.5, 0.075); // Main Hall
-  pushFloorRect(41.6, 55.1, -93.6, -76.6, 0.075); // Trapezoid
-  pushFloorRect(40.0, 50.0, -104.6, -93.6, 0.075); // L-Bend Siku
-  pushFloorRect(19.9, 40.2, -104.6, -98.2, 0.075); // 20m Corridor
+  // Trapezoid matching angled left (40.62->43.39) & right (57.07->53.31) walls
+  pushQuad(
+    { x: 40.62, y: 0.075, z: -76.6 },
+    { x: 57.07, y: 0.075, z: -76.6 },
+    { x: 53.31, y: 0.075, z: -93.6 },
+    { x: 43.39, y: 0.075, z: -93.6 },
+    { x: 0, y: 1, z: 0 },
+  );
+  // L-Bend Siku matching inner (40.02,-98.24 -> 43.39,-93.6) & outer 45° (53.31,-93.6 -> 43.71,-104.6) walls
+  pushQuad(
+    { x: 43.39, y: 0.075, z: -93.6 },
+    { x: 53.31, y: 0.075, z: -93.6 },
+    { x: 43.71, y: 0.075, z: -104.54 },
+    { x: 40.02, y: 0.075, z: -98.24 },
+    { x: 0, y: 1, z: 0 },
+  );
+  pushFloorRect(19.93, 43.71, -104.54, -98.24, 0.075); // 20m Corridor
 
   // Interior walls matching exact WAHANA_1.fbx BVH scan
   pushWallSeg(49.62, -52.8, 57.07, -52.8); // Front Entrance fascia
@@ -394,38 +514,48 @@ export function raycastVenue(
   }
 
   ensureDefaultMagicSplashMesh(venue);
-  const bvhEntry = getOrBuildBvh(venue, roles);
 
-  if (bvhEntry) {
-    _origin.set(origin.x, origin.y, origin.z);
-    _dir.set(dir.x, dir.y, dir.z).normalize();
-    _raycaster.set(_origin, _dir);
-    _raycaster.near = 0.08;
-    _raycaster.far = 250;
-    (_raycaster as unknown as { firstHitOnly: boolean }).firstHitOnly = true;
+  if (hasVenueMeshBuffers(venue.id)) {
+    const bvhEntry = getOrBuildBvh(venue, roles);
+    if (bvhEntry) {
+      _origin.set(origin.x, origin.y, origin.z);
+      _dir.set(dir.x, dir.y, dir.z).normalize();
+      _raycaster.set(_origin, _dir);
+      _raycaster.near = 0.08;
+      _raycaster.far = 250;
+      (_raycaster as unknown as { firstHitOnly: boolean }).firstHitOnly = true;
 
-    const hits = _raycaster.intersectObject(bvhEntry.mesh, false);
-    if (hits.length > 0) {
-      const h = hits[0];
-      const fn = h.face?.normal ?? new THREE.Vector3(0, 1, 0);
-      let nx = fn.x;
-      let ny = fn.y;
-      let nz = fn.z;
-      // Ensure normal faces against incoming ray (handles double-sided SketchUp windings)
-      if (nx * _dir.x + ny * _dir.y + nz * _dir.z > 0) {
-        nx = -nx;
-        ny = -ny;
-        nz = -nz;
+      const hits = _raycaster.intersectObject(bvhEntry.mesh, false);
+      if (hits.length > 0) {
+        const h = hits[0]!;
+        const fn = h.face?.normal ?? new THREE.Vector3(0, 1, 0);
+        let nx = fn.x;
+        let ny = fn.y;
+        let nz = fn.z;
+        // Ensure normal faces against incoming ray (handles double-sided SketchUp windings)
+        if (nx * _dir.x + ny * _dir.y + nz * _dir.z > 0) {
+          nx = -nx;
+          ny = -ny;
+          nz = -nz;
+        }
+        const triIdx = h.faceIndex ?? 0;
+        return {
+          hit: true,
+          distanceM: h.distance,
+          hitPoint: { x: h.point.x, y: h.point.y, z: h.point.z },
+          hitNormal: { x: nx, y: ny, z: nz },
+          layerId: bvhEntry.triLayerIds[triIdx],
+        };
       }
-      const triIdx = h.faceIndex ?? 0;
-      return {
-        hit: true,
-        distanceM: h.distance,
-        hitPoint: { x: h.point.x, y: h.point.y, z: h.point.z },
-        hitNormal: { x: nx, y: ny, z: nz },
-        layerId: bvhEntry.triLayerIds[triIdx],
-      };
     }
+    // Real triangle buffers are registered for this venue: an empty BVH hit is a true miss
+    // (open doorway, L-shaped exterior void, skylight, or no layers matching requested roles).
+    return {
+      hit: false,
+      distanceM: 0,
+      hitPoint: { x: origin.x, y: origin.y, z: origin.z },
+      hitNormal: { x: 0, y: 1, z: 0 },
+    };
   }
 
   return raycastVenueAnalyticFallback(origin, dir, venue);
@@ -549,31 +679,295 @@ export function findNearestTruss(pos: Vec3, trusses: RiggingTruss[]): RiggingTru
   return best;
 }
 
+function pointInTriangleXZ(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  cx: number,
+  cz: number,
+): boolean {
+  const v0x = cx - ax;
+  const v0z = cz - az;
+  const v1x = bx - ax;
+  const v1z = bz - az;
+  const v2x = px - ax;
+  const v2z = pz - az;
+
+  const dot00 = v0x * v0x + v0z * v0z;
+  const dot01 = v0x * v1x + v0z * v1z;
+  const dot02 = v0x * v2x + v0z * v2z;
+  const dot11 = v1x * v1x + v1z * v1z;
+  const dot12 = v1x * v2x + v1z * v2z;
+
+  const denom = dot00 * dot11 - dot01 * dot01;
+  if (Math.abs(denom) < 1e-10) return false;
+  const inv = 1 / denom;
+  const u = (dot11 * dot02 - dot01 * dot12) * inv;
+  const v = (dot00 * dot12 - dot01 * dot02) * inv;
+  return u >= -1e-4 && v >= -1e-4 && u + v <= 1 + 1e-4;
+}
+
 /**
- * Derives walkable floor sample boxes dynamically from any Venue's floor mesh or bounds
- * when explicit `venue.floorZones` are not defined.
+ * Extracts tight walkable floor zones from upward-facing triangles (`ny > 0.75`)
+ * in the provided floor/receiver mesh buffers, avoiding full outer-AABB over-estimation
+ * on L-shaped, stepped, or multi-wing venues.
+ */
+export function extractFloorZonesFromBuffers(
+  buffers: LayerMeshBuffer[],
+  bounds: Box3Bounds,
+): WalkableFloorZone[] {
+  if (buffers.length === 0) return [];
+  const spanX = Math.max(0.5, bounds.max.x - bounds.min.x);
+  const spanZ = Math.max(0.5, bounds.max.z - bounds.min.z);
+  const venueH = Math.max(0.5, bounds.max.y - bounds.min.y);
+  const maxWalkableY = bounds.min.y + Math.max(1.2, venueH * 0.4);
+
+  interface FloorTri {
+    ax: number;
+    az: number;
+    bx: number;
+    bz: number;
+    cx: number;
+    cz: number;
+    avgY: number;
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+  }
+
+  const floorTris: FloorTri[] = [];
+  let minTriX = Infinity;
+  let maxTriX = -Infinity;
+  let minTriZ = Infinity;
+  let maxTriZ = -Infinity;
+
+  for (const buf of buffers) {
+    const p = buf.positions;
+    const n = buf.normals;
+    const idx = buf.indices;
+    const triCount = idx ? Math.floor(idx.length / 3) : Math.floor(p.length / 9);
+
+    for (let t = 0; t < triCount; t++) {
+      const i0 = idx ? idx[t * 3]! * 3 : t * 9;
+      const i1 = idx ? idx[t * 3 + 1]! * 3 : t * 9 + 3;
+      const i2 = idx ? idx[t * 3 + 2]! * 3 : t * 9 + 6;
+
+      const ax = p[i0]!,
+        ay = p[i0 + 1]!,
+        az = p[i0 + 2]!;
+      const bx = p[i1]!,
+        by = p[i1 + 1]!,
+        bz = p[i1 + 2]!;
+      const cx = p[i2]!,
+        cy = p[i2 + 1]!,
+        cz = p[i2 + 2]!;
+
+      // Compute geometric face normal (or use vertex normal) and check upward-facing ny > 0.75
+      const e1x = bx - ax,
+        e1y = by - ay,
+        e1z = bz - az;
+      const e2x = cx - ax,
+        e2y = cy - ay,
+        e2z = cz - az;
+      const fnx = e1y * e2z - e1z * e2y;
+      const fny = e1z * e2x - e1x * e2z;
+      const fnz = e1x * e2y - e1y * e2x;
+      const fLen = Math.hypot(fnx, fny, fnz);
+      if (fLen < 1e-6) continue;
+
+      const avgNy = (n[i0 + 1]! + n[i1 + 1]! + n[i2 + 1]!) / 3;
+      const faceNy = fny / fLen;
+      // Accept upward-facing triangles (ny > 0.75); allow flipped-winding floor slabs whose
+      // explicit normal is upward or whose flat face sits near the floor plane.
+      const isUpward = avgNy > 0.75 || faceNy > 0.75;
+      if (!isUpward) continue;
+
+      const avgY = (ay + by + cy) / 3;
+      if (avgY > maxWalkableY) continue;
+
+      const tMinX = Math.min(ax, bx, cx);
+      const tMaxX = Math.max(ax, bx, cx);
+      const tMinZ = Math.min(az, bz, cz);
+      const tMaxZ = Math.max(az, bz, cz);
+
+      floorTris.push({
+        ax,
+        az,
+        bx,
+        bz,
+        cx,
+        cz,
+        avgY,
+        minX: tMinX,
+        maxX: tMaxX,
+        minZ: tMinZ,
+        maxZ: tMaxZ,
+      });
+      minTriX = Math.min(minTriX, tMinX);
+      maxTriX = Math.max(maxTriX, tMaxX);
+      minTriZ = Math.min(minTriZ, tMinZ);
+      maxTriZ = Math.max(maxTriZ, tMaxZ);
+    }
+  }
+
+  if (floorTris.length === 0 || !Number.isFinite(minTriX)) return [];
+
+  const cellSize = Math.max(0.5, Math.min(1.0, Math.max(spanX, spanZ) / 64));
+  const cols = Math.max(1, Math.min(180, Math.ceil((maxTriX - minTriX) / cellSize)));
+  const rows = Math.max(1, Math.min(180, Math.ceil((maxTriZ - minTriZ) / cellSize)));
+  const dx = (maxTriX - minTriX) / cols;
+  const dz = (maxTriZ - minTriZ) / rows;
+  if (dx < 1e-4 || dz < 1e-4) return [];
+
+  const gridY = new Float32Array(rows * cols);
+  const occupied = new Uint8Array(rows * cols);
+
+  for (const tri of floorTris) {
+    const c0 = Math.max(0, Math.floor((tri.minX - minTriX) / dx));
+    const c1 = Math.min(cols - 1, Math.floor((tri.maxX - minTriX) / dx));
+    const r0 = Math.max(0, Math.floor((tri.minZ - minTriZ) / dz));
+    const r1 = Math.min(rows - 1, Math.floor((tri.maxZ - minTriZ) / dz));
+
+    for (let r = r0; r <= r1; r++) {
+      const pz = minTriZ + (r + 0.5) * dz;
+      for (let c = c0; c <= c1; c++) {
+        const idxCell = r * cols + c;
+        if (occupied[idxCell]) continue;
+        const px = minTriX + (c + 0.5) * dx;
+        if (pointInTriangleXZ(px, pz, tri.ax, tri.az, tri.bx, tri.bz, tri.cx, tri.cz)) {
+          occupied[idxCell] = 1;
+          gridY[idxCell] = tri.avgY;
+        }
+      }
+    }
+  }
+
+  // Merge occupied grid cells into horizontal runs, then merge adjacent rows with matching X-span & floorY
+  interface RawRun {
+    c0: number;
+    c1: number;
+    r0: number;
+    r1: number;
+    ySum: number;
+    yCount: number;
+  }
+
+  let activeRuns: RawRun[] = [];
+  const finishedRuns: RawRun[] = [];
+
+  for (let r = 0; r < rows; r++) {
+    const rowRuns: RawRun[] = [];
+    let cStart = -1;
+    let ySum = 0;
+    let yCount = 0;
+    for (let c = 0; c <= cols; c++) {
+      const isOcc = c < cols && occupied[r * cols + c] === 1;
+      if (isOcc) {
+        if (cStart === -1) {
+          cStart = c;
+          ySum = 0;
+          yCount = 0;
+        }
+        ySum += gridY[r * cols + c]!;
+        yCount++;
+      } else if (cStart !== -1) {
+        rowRuns.push({ c0: cStart, c1: c, r0: r, r1: r + 1, ySum, yCount });
+        cStart = -1;
+      }
+    }
+
+    const nextActive: RawRun[] = [];
+    const matchedRow = new Set<number>();
+    for (const prev of activeRuns) {
+      const prevY = prev.ySum / Math.max(1, prev.yCount);
+      const matchIdx = rowRuns.findIndex(
+        (rr, idx) =>
+          !matchedRow.has(idx) &&
+          rr.c0 === prev.c0 &&
+          rr.c1 === prev.c1 &&
+          Math.abs(rr.ySum / Math.max(1, rr.yCount) - prevY) < 0.2,
+      );
+      if (matchIdx >= 0) {
+        const rr = rowRuns[matchIdx]!;
+        matchedRow.add(matchIdx);
+        prev.r1 = rr.r1;
+        prev.ySum += rr.ySum;
+        prev.yCount += rr.yCount;
+        nextActive.push(prev);
+      } else {
+        finishedRuns.push(prev);
+      }
+    }
+    for (let idx = 0; idx < rowRuns.length; idx++) {
+      if (!matchedRow.has(idx)) nextActive.push(rowRuns[idx]!);
+    }
+    activeRuns = nextActive;
+  }
+  finishedRuns.push(...activeRuns);
+
+  const zones: WalkableFloorZone[] = [];
+  const round2 = (v: number) => Math.round(v * 100) / 100;
+  for (const run of finishedRuns) {
+    const minX = round2(minTriX + run.c0 * dx);
+    const maxX = round2(minTriX + run.c1 * dx);
+    const minZ = round2(minTriZ + run.r0 * dz);
+    const maxZ = round2(minTriZ + run.r1 * dz);
+    if (maxX - minX < 0.3 || maxZ - minZ < 0.3) continue;
+    const floorY = round2(run.ySum / Math.max(1, run.yCount));
+    zones.push({
+      minX,
+      maxX,
+      minZ,
+      maxZ,
+      floorY,
+      sector: `Floor Zone ${zones.length + 1}`,
+    });
+  }
+
+  return zones;
+}
+
+/**
+ * Derives walkable floor sample boxes dynamically from any Venue's explicit `floorZones`,
+ * registered upward-facing floor mesh triangles (`ny > 0.75`), or bounds fallback for meshless venues.
  */
 export function resolveVenueFloorZones(venue: Venue): WalkableFloorZone[] {
   if (venue.floorZones && venue.floorZones.length > 0) {
     return venue.floorZones;
   }
-  if (venue.id === 'venue-wahana') {
-    return [
-      { minX: 49.7, maxX: 57.0, minZ: -57.0, maxZ: -53.0, floorY: 0.075, sector: 'Sektor 1 Entrance' },
-      { minX: 49.0, maxX: 57.5, minZ: -63.0, maxZ: -57.0, floorY: 0.075, sector: 'Sektor 2 Pool' },
-      { minX: 40.7, maxX: 57.0, minZ: -78.0, maxZ: -63.0, floorY: 0.075, sector: 'Sektor 3 Main Hall' },
-      { minX: 43.0, maxX: 53.0, minZ: -94.0, maxZ: -78.0, floorY: 0.075, sector: 'Sektor 3 Trapezoid' },
-      { minX: 20.0, maxX: 45.0, minZ: -104.5, maxZ: -98.5, floorY: 0.075, sector: 'Sektor 4-5 Corridor' },
-    ];
+
+  ensureDefaultMagicSplashMesh(venue);
+  const rt = VENUE_MESH_REGISTRY.get(venue.id);
+  if (rt && rt.layers.size > 0) {
+    const floorOrReceiverIds = new Set(
+      venue.layers
+        .filter((l) => !l.deleted && l.visible && l.role === 'receiver')
+        .map((l) => l.id),
+    );
+    const candidateBuffers =
+      floorOrReceiverIds.size > 0
+        ? rt.cachedBuffers.filter((b) => floorOrReceiverIds.has(b.layerId))
+        : rt.cachedBuffers;
+
+    const extracted = extractFloorZonesFromBuffers(candidateBuffers, venue.bounds);
+    if (extracted.length > 0) {
+      return extracted;
+    }
   }
+
   const b = venue.bounds;
-  const pad = 0.4;
+  const padX = Math.min(0.4, (b.max.x - b.min.x) * 0.1);
+  const padZ = Math.min(0.4, (b.max.z - b.min.z) * 0.1);
   return [
     {
-      minX: b.min.x + pad,
-      maxX: b.max.x - pad,
-      minZ: b.min.z + pad,
-      maxZ: b.max.z - pad,
+      minX: b.min.x + padX,
+      maxX: b.max.x - padX,
+      minZ: b.min.z + padZ,
+      maxZ: b.max.z - padZ,
       floorY: b.min.y,
       sector: venue.name,
     },

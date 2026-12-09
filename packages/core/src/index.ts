@@ -1,4 +1,5 @@
 export * from './types';
+export * from './warpMesh';
 export * from './atmosphere';
 export * from './catalog';
 export * from './geometry';

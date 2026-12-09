@@ -17,7 +17,7 @@ const SAMPLE_DXF = [
 ].join('\n');
 
 describe('Unified HTTP MCP (/mcp), CAD Converter (/api/cad/dwg-to-dxf), and Static Privacy Isolation', () => {
-  test('serves /healthz, /api/health, Streamable HTTP POST /mcp (28 tools + venue_delete_layer), CAD endpoint & /magic-splash 404 gate', async () => {
+  test('serves /healthz, /api/health, Streamable HTTP POST /mcp (29 tools + venue_delete_layer + venue_smart_analyze), CAD endpoint & /magic-splash 404 gate', async () => {
     const tempStatic = mkdtempSync(join(tmpdir(), 'veldlux-static-test-'));
     mkdirSync(join(tempStatic, 'assets'), { recursive: true });
     mkdirSync(join(tempStatic, 'magic-splash'), { recursive: true });
@@ -52,7 +52,7 @@ describe('Unified HTTP MCP (/mcp), CAD Converter (/api/cad/dwg-to-dxf), and Stat
         wsPath: string;
       };
       expect(health.ok).toBe(true);
-      expect(health.toolCount).toBe(28);
+      expect(health.toolCount).toBe(29);
       expect(health.mcpHttpPath).toBe('/mcp');
       expect(health.wsPath).toBe('/ws');
 
@@ -64,7 +64,7 @@ describe('Unified HTTP MCP (/mcp), CAD Converter (/api/cad/dwg-to-dxf), and Stat
       const malformedRes = await fetch(`${base}/%ZZ`);
       expect(malformedRes.status).toBe(400);
 
-      // 3. Streamable HTTP MCP tools/list -> 28 tools including venue_delete_layer
+      // 3. Streamable HTTP MCP tools/list -> 29 tools including venue_delete_layer & venue_smart_analyze
       const mcpListRes = await fetch(`${base}/mcp`, {
         method: 'POST',
         headers: {
@@ -83,8 +83,9 @@ describe('Unified HTTP MCP (/mcp), CAD Converter (/api/cad/dwg-to-dxf), and Stat
         result?: { tools?: Array<{ name: string }> };
       };
       const toolNames = (mcpListJson.result?.tools ?? []).map((t) => t.name);
-      expect(toolNames.length).toBe(28);
+      expect(toolNames.length).toBe(29);
       expect(toolNames).toContain('venue_delete_layer');
+      expect(toolNames).toContain('venue_smart_analyze');
 
       // 4. Call venue_delete_layer -> deletes then restores layer cleanly
       const firstLayerId = store.getState().venue.layers[0]?.id;

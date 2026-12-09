@@ -2,6 +2,7 @@ import { computeAtmosphereExtinction, resolveDefaultAtmosphereSettings } from '.
 import { detectSurfacesAndSlices, solveGroupSeams } from './blending';
 import { getProjectorSpec, PROJECTOR_CATALOG } from './catalog';
 import { raycastVenue } from './geometry';
+import { resolveWallHeadVerticalOptics } from './optics';
 import { extractVenueTargetPartitions } from './partitioning';
 import type {
   AtmosphereSettings,
@@ -480,21 +481,14 @@ export function materializePartitionPlanToHeads(
     const b = p.bounds;
     const useGroup = Boolean(options.createGroupsPerPartition && res.cols * res.rows > 1);
     const groupId = useGroup ? `grp-plan-${p.id}` : '';
-    const oriForGroup: ScreenGroup['orientation'] =
-      p.orientation === 'floor'
-        ? 'floor'
-        : p.orientation === 'wall-left'
-          ? 'wall-left'
-          : p.orientation === 'wall-right'
-            ? 'wall-right'
-            : 'custom';
+    const oriForGroup: ScreenGroup['orientation'] = p.orientation;
 
     if (useGroup) {
       groups.push({
         id: groupId,
         name: p.name,
         orientation: oriForGroup,
-        canvasShape: 'planar',
+        canvasShape: p.shape ?? 'planar',
         color: '#22d3ee',
         blendEnabled: true,
         blendCurve: 's-curve',
@@ -514,6 +508,7 @@ export function materializePartitionPlanToHeads(
         let posY = snapMountY(p.mountY);
         let posZ = (b.min.z + b.max.z) / 2;
         let mountMode: ProjectorHead['mountMode'] = 'wall';
+        let mountOrientation: ProjectorHead['mountOrientation'];
         let pitchDeg = 0;
         let yawDeg = 0;
         let vShiftPct = 0;
@@ -533,9 +528,9 @@ export function materializePartitionPlanToHeads(
           posZ = clampInside(b.min.z + (b.max.z - b.min.z) * vFrac, vBounds.min.z, vBounds.max.z);
           posY = clampInside(b.min.y - p.availableThrowM, vBounds.min.y + 1.0, vBounds.max.y - 0.5);
         } else {
-          // Wall or Pillar: place along true normalized inward vector at effectiveThrowM and distribute along wall tangent
-          const midX = (b.min.x + b.max.x) / 2;
-          const midZ = (b.min.z + b.max.z) / 2;
+          // Wall or Pillar: respect partition.normal directly (never forcibly flip toward global venue center)
+          const midX = p.origin?.x ?? (b.min.x + b.max.x) / 2;
+          const midZ = p.origin?.z ?? (b.min.z + b.max.z) / 2;
           const targetCenterY = b.min.y + (b.max.y - b.min.y) * vFrac;
           const vCenterX = (vBounds.min.x + vBounds.max.x) / 2;
           const vCenterZ = (vBounds.min.z + vBounds.max.z) / 2;
@@ -553,22 +548,21 @@ export function materializePartitionPlanToHeads(
             inX /= nLen;
             inZ /= nLen;
           }
-          if (inX * (vCenterX - midX) + inZ * (vCenterZ - midZ) < 0) {
-            inX = -inX;
-            inZ = -inZ;
-          }
 
           // Wall tangent in XZ plane for angled, L-shaped, or diagonal walls
-          const tanX = -inZ;
-          const tanZ = inX;
+          const tanX = p.tangentU ? p.tangentU.x : -inZ;
+          const tanZ = p.tangentU ? p.tangentU.z : inX;
+          const tLen = Math.hypot(tanX, tanZ) || 1;
+          const uDirX = tanX / tLen;
+          const uDirZ = tanZ / tLen;
           const bSpanX = b.max.x - b.min.x;
           const bSpanZ = b.max.z - b.min.z;
           const bThickAlongNorm =
             p.orientation === 'pillar'
               ? Math.max(bSpanX, bSpanZ) * 0.5
               : (Math.abs(inX) * bSpanX + Math.abs(inZ) * bSpanZ) * 0.5;
-          const surfOffsetX = midX + inX * Math.min(0.25, bThickAlongNorm) + tanX * (uFrac - 0.5) * Math.max(0.8, p.widthM * 0.85);
-          const surfOffsetZ = midZ + inZ * Math.min(0.25, bThickAlongNorm) + tanZ * (uFrac - 0.5) * Math.max(0.8, p.widthM * 0.85);
+          const surfOffsetX = midX + inX * Math.min(0.25, bThickAlongNorm) + uDirX * (uFrac - 0.5) * Math.max(0.8, p.widthM * 0.85);
+          const surfOffsetZ = midZ + inZ * Math.min(0.25, bThickAlongNorm) + uDirZ * (uFrac - 0.5) * Math.max(0.8, p.widthM * 0.85);
           const tx = surfOffsetX;
           const tz = surfOffsetZ;
 
@@ -607,9 +601,15 @@ export function materializePartitionPlanToHeads(
               : round1((Math.atan2(-inX, -inZ) * 180) / Math.PI);
           const deltaY = targetCenterY - posY;
           const requiredShiftPct = (deltaY / Math.max(0.25, res.footprintH)) * 100;
-          const minShift = spec.vShiftMinPct ?? -spec.vShiftMaxPct;
-          const maxShift = spec.vShiftMaxPct;
-          vShiftPct = round1(clamp(requiredShiftPct, minShift, maxShift));
+          const vertOptics = resolveWallHeadVerticalOptics(
+            spec,
+            Math.max(1.0, Math.hypot(lookX, lookZ) || throwD),
+            res.footprintH,
+            requiredShiftPct,
+          );
+          vShiftPct = vertOptics.vShiftPct;
+          mountOrientation = vertOptics.mountOrientation;
+          pitchDeg = vertOptics.pitchDeg;
         }
 
         heads.push({
@@ -621,6 +621,7 @@ export function materializePartitionPlanToHeads(
           beamPreview: true,
           position: { x: round2(posX), y: round2(posY), z: round2(posZ) },
           mountMode,
+          mountOrientation,
           pitchDeg,
           yawDeg,
           rollDeg: 0,

@@ -5,6 +5,7 @@ import { getProjectorSpec, hydrateProjectorHead } from './catalog';
 import { auditFloorCoverage } from './blending';
 import { raycastVenue, resolveVenueFloorZones } from './geometry';
 import { computeProjectorMatrices, floorFootprintXZ, solveFloorGrid, solveWallSpan } from './optics';
+import { computeSurfaceBasis, extractVenueTargetPartitions } from './partitioning';
 import type {
   Box3Bounds,
   CoverageGap,
@@ -390,7 +391,7 @@ export function auditOcclusionAwareFloorCoverage(
 ): { coveragePct: number; gaps: CoverageGap[]; shadowGaps: CoverageGap[]; sampleCount: number } {
   const boxes = zones ?? resolveVenueFloorZones(venue);
   const powered = heads.filter((h) => h.power);
-  const fp = powered.map((h) => ({ head: h, fp: floorFootprintXZ(h, boxes[0]?.floorY ?? 0.075) }));
+  const venueDefaultFloorY = Number.isFinite(venue.bounds.min.y) ? venue.bounds.min.y : 0;
 
   let total = 0;
   let covered = 0;
@@ -398,10 +399,15 @@ export function auditOcclusionAwareFloorCoverage(
   const shadowGaps: CoverageGap[] = [];
 
   for (const box of boxes) {
+    const boxFloorY =
+      typeof box.floorY === 'number' && Number.isFinite(box.floorY)
+        ? box.floorY
+        : venueDefaultFloorY;
+    const fp = powered.map((h) => ({ head: h, fp: floorFootprintXZ(h, boxFloorY) }));
     for (let x = box.minX + stepM / 2; x < box.maxX; x += stepM) {
       for (let z = box.minZ + stepM / 2; z < box.maxZ; z += stepM) {
         total++;
-        const point = { x, y: box.floorY ?? 0.075, z };
+        const point = { x, y: boxFloorY, z };
         const inFootprint = fp.filter(
           ({ fp: f }) => x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ,
         );
@@ -504,20 +510,15 @@ export function parseObjHeadless(text: string): THREE.Group {
  * 5. Large OBJ merging by role (5.551 `empty_*` parts → a few meshes)
  * ------------------------------------------------------------------------- */
 
-const ANONYMOUS_NODE = /^(empty|object|mesh|node|poly|polygon|group\s*\d*$|default|untitled|part\d*)[\s_.\d]*$/i;
+const ANONYMOUS_NODE = /^(empty|object|mesh|node|poly|polygon|default|untitled|part\d*)[\s_.\d]*$|^group$/i;
 
 /**
- * Chooses the merge bucket for a sub-mesh. Named SketchUp groups are preserved;
- * thousands of anonymous `empty_*` leaves are folded into a small number of
- * semantic buckets (per role) so WebGL keeps only a handful of draw calls.
- * Magic Splash Blender exports are one anonymous architecture shell — grouped as
- * `Architecture` with synthesized soffits and a clipped interior floor.
- * `Group1`/`Group3` style SketchUp names are NEVER folded (site slab exclusion and
- * truss detection depend on them).
+ * Chooses the merge bucket for a sub-mesh. Named architectural groups are preserved;
+ * anonymous `empty_*` / `group*` leaves are folded into semantic buckets (per role)
+ * so WebGL keeps only a handful of draw calls.
  */
 export function mergeBucketForNode(topName: string, meshName: string): string {
   const named = topName.trim();
-  if (/^group\d+$/i.test(named)) return named; // Group1 / Group3 classification seams
   const isAnonymous = named === '' || ANONYMOUS_NODE.test(named);
   if (!isAnonymous) return named;
 
@@ -730,6 +731,7 @@ function makeGroup(
   widthM: number,
   heightM: number,
   bounds: Box3Bounds,
+  normal?: Vec3,
 ): ScreenGroup {
   return {
     id,
@@ -744,7 +746,7 @@ function makeGroup(
       groupId: id,
       orientation,
       shape: 'planar',
-      normal: orientation === 'floor' ? { x: 0, y: 1, z: 0 } : { x: 0, y: 0, z: 1 },
+      normal: normal ?? (orientation === 'floor' ? { x: 0, y: 1, z: 0 } : { x: 0, y: 0, z: 1 }),
       widthM: Math.round(widthM * 100) / 100,
       heightM: Math.round(heightM * 100) / 100,
       bounds,
@@ -754,8 +756,9 @@ function makeGroup(
 }
 
 /**
- * Builds Lantai / Dinding Kanan / Dinding Kiri groups plus nadir floor heads and
- * cross-room wall heads that respect the real truss rig height.
+ * Builds Lantai + two primary wall groups (from actual detected wall partitions when
+ * available, falling back to venue bounds only on synthetic meshless venues) plus
+ * nadir floor heads and datasheet-compliant wall heads respecting the real truss rig height.
  */
 export function planThreeSurfaceMapping(
   venue: Venue,
@@ -765,7 +768,26 @@ export function planThreeSurfaceMapping(
   const trussY =
     venue.trusses.length > 0 ? Math.min(...venue.trusses.map((t) => t.yRig)) : b.max.y - 0.5;
   const yRig = options?.yRig ?? Math.max(b.min.y + 2.6, Math.min(trussY, b.max.y - 0.4));
-  const floorY = Math.max(0.05, b.min.y + 0.05);
+
+  const detectedPartitions = extractVenueTargetPartitions(venue);
+  const floorPart = detectedPartitions.find((p) => p.enabled && p.orientation === 'floor');
+  const wallParts = detectedPartitions
+    .filter(
+      (p) =>
+        p.enabled &&
+        p.orientation !== 'floor' &&
+        p.orientation !== 'ceiling' &&
+        p.orientation !== 'pillar',
+    )
+    .sort((a, bPart) => bPart.areaM2 - a.areaM2);
+
+  const floorBounds = floorPart?.bounds ?? {
+    min: { x: b.min.x, y: b.min.y, z: b.min.z },
+    max: { x: b.max.x, y: b.min.y + 0.05, z: b.max.z },
+  };
+  const floorY = floorPart
+    ? (floorPart.bounds.min.y + floorPart.bounds.max.y) / 2
+    : (resolveVenueFloorZones(venue)[0]?.floorY ?? b.min.y);
 
   const floorGroupId = 'grp-lantai';
   const wallLeftGroupId = 'grp-kiri';
@@ -773,37 +795,20 @@ export function planThreeSurfaceMapping(
 
   const floorGroup = makeGroup(
     floorGroupId,
-    'Lantai Interior',
+    floorPart?.name ?? 'Lantai Interior',
     'floor',
     '#22d3ee',
-    b.max.x - b.min.x,
-    b.max.z - b.min.z,
-    { min: { x: b.min.x, y: b.min.y, z: b.min.z }, max: { x: b.max.x, y: b.min.y + 0.05, z: b.max.z } },
-  );
-  const wallRight = makeGroup(
-    wallRightGroupId,
-    'Dinding Kanan',
-    'wall-right',
-    '#38bdf8',
-    b.max.z - b.min.z,
-    b.max.y - b.min.y,
-    { min: { x: b.max.x, y: b.min.y, z: b.min.z }, max: { x: b.max.x, y: b.max.y, z: b.max.z } },
-  );
-  const wallLeft = makeGroup(
-    wallLeftGroupId,
-    'Dinding Kiri',
-    'wall-left',
-    '#a78bfa',
-    b.max.z - b.min.z,
-    b.max.y - b.min.y,
-    { min: { x: b.min.x, y: b.min.y, z: b.min.z }, max: { x: b.min.x, y: b.max.y, z: b.max.z } },
+    floorBounds.max.x - floorBounds.min.x,
+    floorBounds.max.z - floorBounds.min.z,
+    floorBounds,
+    { x: 0, y: 1, z: 0 },
   );
 
   const floorHeads = solveFloorGrid({
-    xMin: b.min.x + 0.4,
-    xMax: b.max.x - 0.4,
-    zMin: b.min.z + 0.4,
-    zMax: b.max.z - 0.4,
+    xMin: floorBounds.min.x + 0.4,
+    xMax: Math.max(floorBounds.min.x + 1.0, floorBounds.max.x - 0.4),
+    zMin: floorBounds.min.z + 0.4,
+    zMax: Math.max(floorBounds.min.z + 1.0, floorBounds.max.z - 0.4),
     yRig,
     floorY,
     groupId: floorGroupId,
@@ -811,31 +816,131 @@ export function planThreeSurfaceMapping(
     specId: options?.specId,
   });
 
-  const wallThrow = options?.wallThrowM ?? Math.min(8, Math.max(2.5, (b.max.x - b.min.x) / 2));
-  const wallRightHeads = solveWallSpan({
-    wallStart: { x: b.max.x, z: b.min.z + 0.4 },
-    wallEnd: { x: b.max.x, z: b.max.z - 0.4 },
-    throwDistanceM: wallThrow,
-    yRig,
-    normalSide: -1,
-    groupId: wallRightGroupId,
-    namePrefix: 'Kanan',
-    specId: options?.specId,
-  });
-  const wallLeftHeads = solveWallSpan({
-    wallStart: { x: b.min.x, z: b.min.z + 0.4 },
-    wallEnd: { x: b.min.x, z: b.max.z - 0.4 },
-    throwDistanceM: wallThrow,
-    yRig,
-    normalSide: 1,
-    groupId: wallLeftGroupId,
-    namePrefix: 'Kiri',
-    specId: options?.specId,
-  });
+  // Select two primary wall partitions (preferring opposing wall-right / wall-left, or largest detected walls)
+  const rightPart =
+    wallParts.find((p) => p.orientation === 'wall-right') ?? wallParts[0];
+  const leftPart =
+    wallParts.find((p) => p.id !== rightPart?.id && p.orientation === 'wall-left') ??
+    wallParts.find((p) => p.id !== rightPart?.id);
+
+  const buildWallFromPartition = (
+    part: typeof wallParts[number] | undefined,
+    groupId: string,
+    fallbackName: string,
+    fallbackOri: ScreenGroup['orientation'],
+    color: string,
+    prefix: string,
+    fallbackStart: { x: number; z: number },
+    fallbackEnd: { x: number; z: number },
+    fallbackNormalSide: 1 | -1,
+    fallbackBounds: Box3Bounds,
+  ): { group: ScreenGroup; heads: ProjectorHead[] } => {
+    if (part) {
+      const basis = computeSurfaceBasis(part.normal);
+      const tU = part.tangentU ?? basis.tangentU;
+      const origin = part.origin ?? {
+        x: (part.bounds.min.x + part.bounds.max.x) / 2,
+        y: (part.bounds.min.y + part.bounds.max.y) / 2,
+        z: (part.bounds.min.z + part.bounds.max.z) / 2,
+      };
+      const halfSpan = Math.max(0.4, part.widthM * 0.5 - 0.3);
+      const wallStart = {
+        x: origin.x - tU.x * halfSpan,
+        z: origin.z - tU.z * halfSpan,
+      };
+      const wallEnd = {
+        x: origin.x + tU.x * halfSpan,
+        z: origin.z + tU.z * halfSpan,
+      };
+      // Check which normalSide (+1 or -1) aligns with part.normal
+      const sdx = wallEnd.x - wallStart.x;
+      const sdz = wallEnd.z - wallStart.z;
+      const sLen = Math.hypot(sdx, sdz) || 1;
+      const leftNx = -sdz / sLen;
+      const leftNz = sdx / sLen;
+      const normalSide: 1 | -1 =
+        leftNx * part.normal.x + leftNz * part.normal.z >= 0 ? 1 : -1;
+      const throwD =
+        options?.wallThrowM ?? Math.min(8, Math.max(2.0, part.availableThrowM * 0.75));
+      const group = makeGroup(
+        groupId,
+        part.name,
+        part.orientation,
+        color,
+        part.widthM,
+        part.heightM,
+        part.bounds,
+        part.normal,
+      );
+      const heads = solveWallSpan({
+        wallStart,
+        wallEnd,
+        throwDistanceM: throwD,
+        yRig,
+        wallBottomY: part.bounds.min.y,
+        wallTopY: part.bounds.max.y,
+        normalSide,
+        groupId,
+        namePrefix: prefix,
+        specId: options?.specId,
+      });
+      return { group, heads };
+    }
+
+    const wallThrow = options?.wallThrowM ?? Math.min(8, Math.max(2.5, (b.max.x - b.min.x) / 2));
+    const group = makeGroup(
+      groupId,
+      fallbackName,
+      fallbackOri,
+      color,
+      Math.hypot(fallbackEnd.x - fallbackStart.x, fallbackEnd.z - fallbackStart.z),
+      b.max.y - b.min.y,
+      fallbackBounds,
+    );
+    const heads = solveWallSpan({
+      wallStart: fallbackStart,
+      wallEnd: fallbackEnd,
+      throwDistanceM: wallThrow,
+      yRig,
+      wallBottomY: b.min.y,
+      wallTopY: b.max.y,
+      normalSide: fallbackNormalSide,
+      groupId,
+      namePrefix: prefix,
+      specId: options?.specId,
+    });
+    return { group, heads };
+  };
+
+  const rightBuilt = buildWallFromPartition(
+    rightPart,
+    wallRightGroupId,
+    'Dinding Kanan',
+    'wall-right',
+    '#38bdf8',
+    'Kanan',
+    { x: b.max.x, z: b.min.z + 0.4 },
+    { x: b.max.x, z: b.max.z - 0.4 },
+    -1,
+    { min: { x: b.max.x, y: b.min.y, z: b.min.z }, max: { x: b.max.x, y: b.max.y, z: b.max.z } },
+  );
+
+  const leftBuilt = buildWallFromPartition(
+    leftPart,
+    wallLeftGroupId,
+    'Dinding Kiri',
+    'wall-left',
+    '#a78bfa',
+    'Kiri',
+    { x: b.min.x, z: b.min.z + 0.4 },
+    { x: b.min.x, z: b.max.z - 0.4 },
+    1,
+    { min: { x: b.min.x, y: b.min.y, z: b.min.z }, max: { x: b.min.x, y: b.max.y, z: b.max.z } },
+  );
 
   return {
-    groups: [floorGroup, wallRight, wallLeft],
-    heads: [...floorHeads, ...wallRightHeads, ...wallLeftHeads],
+    groups: [floorGroup, rightBuilt.group, leftBuilt.group],
+    heads: [...floorHeads, ...rightBuilt.heads, ...leftBuilt.heads],
     floorGroupId,
     wallLeftGroupId,
     wallRightGroupId,

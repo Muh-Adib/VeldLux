@@ -458,14 +458,28 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
                   key={a.id}
                   className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#0f1420] px-3 py-2"
                 >
-                  <div className="flex min-w-0 items-center gap-2">
-                    {a.kind === 'video' ? (
-                      <Film className="h-4 w-4 shrink-0 text-cyan-400" aria-hidden="true" />
-                    ) : a.kind === 'model' ? (
-                      <Box className="h-4 w-4 shrink-0 text-violet-400" aria-hidden="true" />
-                    ) : (
-                      <ImageIcon className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
-                    )}
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    {/* Mandatory visual thumbnail for every media asset (all aspect ratios) */}
+                    <div className="relative flex h-10 w-16 shrink-0 items-center justify-center overflow-hidden rounded border border-slate-700 bg-[#05080e]">
+                      {a.thumbnailDataUrl ? (
+                        <img
+                          src={a.thumbnailDataUrl}
+                          alt={`Thumbnail ${a.name}`}
+                          className="h-full w-full object-contain"
+                        />
+                      ) : a.kind === 'video' ? (
+                        <Film className="h-5 w-5 text-cyan-400" aria-hidden="true" />
+                      ) : a.kind === 'model' ? (
+                        <Box className="h-5 w-5 text-violet-400" aria-hidden="true" />
+                      ) : (
+                        <ImageIcon className="h-5 w-5 text-emerald-400" aria-hidden="true" />
+                      )}
+                      {a.aspectRatioLabel && (
+                        <span className="absolute right-0.5 bottom-0.5 rounded bg-slate-950/85 px-1 font-mono text-[8px] font-bold text-cyan-300">
+                          {a.aspectRatioLabel}
+                        </span>
+                      )}
+                    </div>
                     <div className="min-w-0">
                       <p className="truncate text-xs font-medium text-white">
                         {a.name}{' '}
@@ -476,7 +490,8 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
                         )}
                       </p>
                       <p className="text-[10px] text-slate-400">
-                        {a.kind === 'video' ? 'Video' : a.kind === 'model' ? 'Model 3D' : 'Gambar'} ·{' '}
+                        {a.kind === 'video' ? 'Video' : a.kind === 'model' ? 'Model 3D' : 'Gambar'}
+                        {a.width && a.height ? ` · ${a.width}×${a.height}px (${a.aspectRatioLabel ?? 'Free'})` : ''} ·{' '}
                         {fmtSize(a.sizeBytes)}
                         {a.deletedAt != null ? ` · Dihapus ${fmtDate(a.deletedAt)}` : ''}
                       </p>

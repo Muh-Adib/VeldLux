@@ -1,7 +1,7 @@
 import { resolveStageDatum } from './datum';
 import type { EquipmentInventory } from './equipment';
 import type { BomQcReport } from './bomQc';
-import { planToSvg, type PlanDocMeta, type PlanSvgOptions } from './planDoc';
+import { extractPlanArchitecture, planToSvg, type PlanDocMeta, type PlanSvgOptions } from './planDoc';
 import { riderToText, type RiderDocMeta } from './riderDoc';
 import type { VeldLuxProject } from './types';
 
@@ -274,6 +274,7 @@ export function planToPdf(
   const mapX = (x: number) => originX + (x - cx) * mmPerM;
   const mapZ = (z: number) => originY + (z - cz) * mmPerM;
   const datum = resolveStageDatum(project);
+  const arch = extractPlanArchitecture(venue);
 
   const ops: string[] = [];
   const drawRectMm = (xMm: number, yMm: number, wMm: number, hMm: number, mode: 'S' | 'f' | 'B' = 'S') => {
@@ -281,6 +282,15 @@ export function planToPdf(
   };
   const drawLineMm = (x1: number, y1: number, x2: number, y2: number) => {
     ops.push(`${fmtPt(ptX(x1))} ${fmtPt(ptY(y1))} m ${fmtPt(ptX(x2))} ${fmtPt(ptY(y2))} l S`);
+  };
+  const drawPolygonMm = (pts: Array<{ xMm: number; yMm: number }>, mode: 'S' | 'f' | 'B' = 'B') => {
+    if (pts.length < 3) return;
+    const cmds = [`${fmtPt(ptX(pts[0]!.xMm))} ${fmtPt(ptY(pts[0]!.yMm))} m`];
+    for (let i = 1; i < pts.length; i++) {
+      cmds.push(`${fmtPt(ptX(pts[i]!.xMm))} ${fmtPt(ptY(pts[i]!.yMm))} l`);
+    }
+    cmds.push(`h ${mode}`);
+    ops.push(cmds.join(' '));
   };
   const drawTextMm = (xMm: number, yMm: number, text: string, sizePt = 7.5, bold = false) => {
     ops.push(
@@ -306,11 +316,68 @@ export function planToPdf(
   drawTextMm(sideX + 2, sectY + 5, 'SIDE SECTION (Z/Y)', 8, true);
   drawTextMm(sideX + 2, legendY + 5, 'LEGEND & RIG SUMMARY', 8, true);
 
-  // Venue Floor Outline
-  const vx1 = mapX(b.min.x);
-  const vz1 = mapZ(b.min.z);
-  ops.push('0.94 0.96 0.98 rg 0.08 0.30 0.55 RG 1.1 w');
-  drawRectMm(vx1, vz1, wx * mmPerM, wz * mmPerM, 'B');
+  // Venue Floor Polygons (real architectural footprint, falling back to bounds only when empty)
+  if (arch.floorPolygons.length > 0) {
+    ops.push('0.94 0.96 0.98 rg 0.58 0.64 0.72 RG 0.5 w');
+    for (const fp of arch.floorPolygons) {
+      drawPolygonMm(
+        fp.points.map((pt) => ({ xMm: mapX(pt.x), yMm: mapZ(pt.z) })),
+        'B',
+      );
+    }
+  } else {
+    const vx1 = mapX(b.min.x);
+    const vz1 = mapZ(b.min.z);
+    ops.push('0.94 0.96 0.98 rg 0.08 0.30 0.55 RG 1.1 w');
+    drawRectMm(vx1, vz1, wx * mmPerM, wz * mmPerM, 'B');
+  }
+
+  // Architectural Wall Contours in Floor Plan
+  if (arch.wallSegments.length > 0) {
+    ops.push('0.06 0.09 0.16 RG 1.2 w');
+    for (const seg of arch.wallSegments) {
+      drawLineMm(mapX(seg.x1), mapZ(seg.z1), mapX(seg.x2), mapZ(seg.z2));
+    }
+  }
+
+  // Overhead Trusses in Floor Plan
+  if (venue.trusses.length > 0) {
+    ops.push('0.40 0.46 0.54 RG 0.6 w [3 2] 0 d');
+    for (const t of venue.trusses) {
+      const half = t.spanLength / 2;
+      if (t.axis === 'x') {
+        drawLineMm(mapX(t.position.x - half), mapZ(t.position.z), mapX(t.position.x + half), mapZ(t.position.z));
+      } else {
+        drawLineMm(mapX(t.position.x), mapZ(t.position.z - half), mapX(t.position.x), mapZ(t.position.z + half));
+      }
+    }
+    ops.push('[] 0 d');
+  }
+
+  // Soffit Obstacles in Floor Plan
+  if (venue.soffits.length > 0) {
+    ops.push('0.99 0.95 0.78 rg 0.71 0.33 0.04 RG 0.7 w [2 1.5] 0 d');
+    for (const s of venue.soffits) {
+      drawRectMm(
+        mapX(s.bounds.min.x),
+        mapZ(s.bounds.min.z),
+        (s.bounds.max.x - s.bounds.min.x) * mmPerM,
+        (s.bounds.max.z - s.bounds.min.z) * mmPerM,
+        'B',
+      );
+    }
+    ops.push('[] 0 d');
+  }
+
+  // Structural Pillars / Occluders in Floor Plan
+  if (arch.pillars.length > 0) {
+    ops.push('0.20 0.25 0.33 rg 0.06 0.09 0.16 RG 0.6 w');
+    for (const pil of arch.pillars) {
+      const pw = Math.max(0.8, (pil.maxX - pil.minX) * mmPerM);
+      const pd = Math.max(0.8, (pil.maxZ - pil.minZ) * mmPerM);
+      drawRectMm(mapX(pil.minX), mapZ(pil.minZ), pw, pd, 'B');
+    }
+  }
 
   // Stage Datum Crosshair in Floor Plan
   const dxMm = mapX(datum.originM.x);
@@ -355,7 +422,7 @@ export function planToPdf(
     drawRectMm(fxMm - 1.1, fzMm - 1.1, 2.2, 2.2, 'B');
   }
 
-  // Elevation & Section boxes (vector scaled X/Y and Z/Y silhouettes + projectors/fixtures)
+  // Elevation & Section boxes (vector scaled X/Y and Z/Y silhouettes + pillars/soffits/trusses/projectors/fixtures)
   const drawOrthoSide = (
     boxX: number,
     boxY: number,
@@ -363,6 +430,7 @@ export function planToPdf(
     boxH: number,
     spanU: number,
     minU: number,
+    axis: 'x' | 'z',
     getPos: (p: { x: number; y: number; z: number }) => { u: number; v: number },
     label: string,
   ) => {
@@ -376,6 +444,42 @@ export function planToPdf(
     ops.push('0.96 0.97 0.99 rg 0.20 0.32 0.50 RG 0.8 w');
     const venH = wy * scaleOrtho;
     drawRectMm(u0, baseYMm - venH, spanU * scaleOrtho, venH, 'B');
+
+    // Pillars in elevation/section
+    if (arch.pillars.length > 0) {
+      ops.push('0.80 0.84 0.88 rg 0.28 0.33 0.41 RG 0.5 w');
+      for (const pil of arch.pillars) {
+        const pMinU = axis === 'x' ? pil.minX : pil.minZ;
+        const pMaxU = axis === 'x' ? pil.maxX : pil.maxZ;
+        const wMm = Math.max(0.6, (pMaxU - pMinU) * scaleOrtho);
+        const hMm = Math.max(0.6, (pil.maxY - pil.minY) * scaleOrtho);
+        drawRectMm(mapU(pMinU), mapV(pil.maxY), wMm, hMm, 'B');
+      }
+    }
+
+    // Soffits in elevation/section
+    if (venue.soffits.length > 0) {
+      ops.push('0.99 0.95 0.78 rg 0.71 0.33 0.04 RG 0.6 w');
+      for (const s of venue.soffits) {
+        const sMinU = axis === 'x' ? s.bounds.min.x : s.bounds.min.z;
+        const sMaxU = axis === 'x' ? s.bounds.max.x : s.bounds.max.z;
+        const wMm = Math.max(0.8, (sMaxU - sMinU) * scaleOrtho);
+        const hMm = Math.max(0.6, (s.bounds.max.y - s.bounds.min.y) * scaleOrtho);
+        drawRectMm(mapU(sMinU), mapV(s.bounds.max.y), wMm, hMm, 'B');
+      }
+    }
+
+    // Trusses in elevation/section
+    if (venue.trusses.length > 0) {
+      ops.push('0.40 0.46 0.54 RG 0.6 w [2 1.5] 0 d');
+      for (const t of venue.trusses) {
+        const posU = axis === 'x' ? t.position.x : t.position.z;
+        const half = t.axis === axis ? t.spanLength / 2 : 0.25;
+        drawLineMm(mapU(posU - half), mapV(t.yRig), mapU(posU + half), mapV(t.yRig));
+      }
+      ops.push('[] 0 d');
+    }
+
     for (const pj of project.projectors) {
       const { u, v } = getPos(pj.position);
       ops.push('0.10 0.50 0.85 rg');
@@ -397,6 +501,7 @@ export function planToPdf(
     elevH,
     wx,
     b.min.x,
+    'x',
     (p) => ({ u: p.x, v: p.y }),
     `Width=${wx.toFixed(2)} m`,
   );
@@ -407,6 +512,7 @@ export function planToPdf(
     sectH,
     wz,
     b.min.z,
+    'z',
     (p) => ({ u: p.z, v: p.y }),
     `Depth=${wz.toFixed(2)} m`,
   );
@@ -414,7 +520,7 @@ export function planToPdf(
   // Legend details
   ops.push('0.15 0.20 0.28 rg');
   drawTextMm(sideX + 4, legendY + 13, `Projectors: ${project.projectors.length} | Fixtures: ${project.fixtures.length} | LED Walls: ${(project.ledWalls ?? []).length}`, 7, false);
-  drawTextMm(sideX + 4, legendY + 21, `Scale Verified: ${venue.scaleVerified === true ? 'YES (1:1 m)' : 'NOT VERIFIED'}`, 7, false);
+  drawTextMm(sideX + 4, legendY + 21, `Scale Verified: ${venue.scaleVerified === true ? 'YES (1:1 m)' : 'NOT VERIFIED'} | Pillars: ${arch.pillars.length} | Soffits: ${venue.soffits.length}`, 7, false);
   drawTextMm(sideX + 4, legendY + 29, `Datum: ${datum.label} (${datum.originM.x}, ${datum.originM.y}, ${datum.originM.z}) m`, 7, false);
   drawTextMm(sideX + 4, legendY + 37, `Markers: Blue Sq = Projector | Orange Sq = Fixture | Red Cross = Stage Datum`, 6.5, false);
 

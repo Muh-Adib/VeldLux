@@ -20,6 +20,23 @@ import {
 } from '@veldlux/core';
 import { extractBearerToken, SessionManager, type McpSessionRecord } from './sessions';
 
+export interface LoadedVenueAssetMeta {
+  venueId: string;
+  filePath: string;
+  fileName: string;
+  forceScale?: number;
+}
+
+const loadedVenueAssets = new Map<string, LoadedVenueAssetMeta>();
+
+export function registerLoadedVenueAsset(meta: LoadedVenueAssetMeta): void {
+  loadedVenueAssets.set(meta.venueId, meta);
+}
+
+export function getLoadedVenueAsset(venueId: string): LoadedVenueAssetMeta | undefined {
+  return loadedVenueAssets.get(venueId);
+}
+
 export interface LiveSyncBridgeOptions {
   port?: number;
   hostname?: string;
@@ -548,6 +565,34 @@ export function startLiveSyncBridge(
         } finally {
           rmSync(workDir, { recursive: true, force: true });
         }
+      }
+      if (url.pathname === '/api/venue-asset' && req.method === 'GET') {
+        const auth = resolveAuthorizedStore(req, url);
+        if (!auth.authorized) return unauthorizedResponse();
+        const venueId = url.searchParams.get('venueId') || auth.targetStore.getState().venue.id;
+        const meta = loadedVenueAssets.get(venueId);
+        if (!meta) {
+          return Response.json(
+            { ok: false, error: `No registered 3D asset for venueId: ${venueId}` },
+            { status: 404, headers: CORS_HEADERS },
+          );
+        }
+        const f = Bun.file(meta.filePath);
+        if (!(await f.exists())) {
+          return Response.json(
+            { ok: false, error: `Asset file missing on disk for venueId: ${venueId}` },
+            { status: 404, headers: CORS_HEADERS },
+          );
+        }
+        return new Response(f, {
+          status: 200,
+          headers: withCors({
+            'content-type': 'application/octet-stream',
+            'x-veldlux-filename': encodeURIComponent(meta.fileName),
+            'x-veldlux-scalefactor': meta.forceScale !== undefined ? String(meta.forceScale) : '',
+            'cache-control': 'no-store',
+          }),
+        });
       }
       if (url.pathname === '/api/partitions') {
         const auth = resolveAuthorizedStore(req, url);
