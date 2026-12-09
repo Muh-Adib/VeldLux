@@ -490,7 +490,48 @@ export const App: React.FC = () => {
     return () => window.clearInterval(id);
   }, [settings.autosaveEnabled, settings.autosaveIntervalSec, store, handleSaveProject]);
 
-  // Global Studio Keyboard Shortcuts (`Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+S`, `Ctrl+Shift+S`, `Shift+\``, `Esc`)
+  const focusInspectorPanel = useCallback(() => {
+    const focusNow = (): boolean => {
+      const panel = document.getElementById('inspector-panel');
+      if (!panel) return false;
+      const firstControl = panel.querySelector<HTMLElement>(
+        'input:not([disabled]), select:not([disabled]), button:not([disabled]):not([data-testid="inspector-deselect-btn"])',
+      );
+      (firstControl ?? panel).focus();
+      return true;
+    };
+    if (!layoutPrefsRef.current.rightCollapsed && focusNow()) {
+      return;
+    }
+    updateLayoutPrefs({ rightCollapsed: false });
+    window.requestAnimationFrame(() => {
+      focusNow();
+    });
+  }, [updateLayoutPrefs]);
+
+  const cycleProjector = useCallback(
+    (dir: -1 | 1) => {
+      const heads = store.getState().projectors;
+      if (heads.length === 0) {
+        flashNotice('No projectors in project yet');
+        return;
+      }
+      const curIdx = heads.findIndex((p) => p.id === selectedId);
+      const nextIdx =
+        curIdx === -1
+          ? dir === 1
+            ? 0
+            : heads.length - 1
+          : (curIdx + dir + heads.length) % heads.length;
+      const next = heads[nextIdx]!;
+      setSelectedId(next.id);
+      setSelectedLayerId(null);
+      flashNotice(`Projector ${nextIdx + 1}/${heads.length}: ${next.name}`);
+    },
+    [store, selectedId, flashNotice],
+  );
+
+  // Global Studio Keyboard Shortcuts (`Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+S`, `Ctrl+Shift+S`, `[`/`]`, `I`, `Esc`)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!settings.shortcutsEnabled && e.key !== 'Escape') return;
@@ -532,16 +573,49 @@ export const App: React.FC = () => {
         dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'simulate' });
         flashNotice('Simulate Workspace — design edits locked (Shift+2)');
       } else if (e.key === 'Escape') {
-        if (projectsOpen || settingsOpen) return;
-        if (measureMode) setMeasureMode(false);
-        if (pendingMountPoint) setPendingMountPoint(null);
-        if (viewportTool !== 'select') setViewportTool('select');
-        if (selectedLayerId) setSelectedLayerId(null);
+        if (
+          projectsOpen ||
+          settingsOpen ||
+          saveAsOpen ||
+          mediaManagerOpen ||
+          floorPlanModalOpen ||
+          placementModalOpen ||
+          feasibilityOpen ||
+          addProjectorOpen ||
+          qcModalOpen ||
+          mcpModalOpen ||
+          Boolean(lensViewHeadId)
+        ) {
+          return;
+        }
+        let handled = false;
+        if (measureMode) {
+          setMeasureMode(false);
+          handled = true;
+        }
+        if (pendingMountPoint) {
+          setPendingMountPoint(null);
+          handled = true;
+        }
+        if (viewportTool !== 'select') {
+          setViewportTool('select');
+          handled = true;
+        }
+        if (selectedLayerId) {
+          setSelectedLayerId(null);
+          handled = true;
+        }
         if (store.getState().workspaceMode === 'simulate') {
           dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'design' });
+          handled = true;
         }
         if (store.getState().cameraMode === 'walkthrough') {
           dispatch({ type: 'SET_CAMERA_MODE', mode: 'free-3d' });
+          handled = true;
+        }
+        if (!handled && selectedId !== null) {
+          setSelectedId(null);
+          flashNotice('Closed projector settings — Venue Studio');
         }
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedLayerId) {
         if (store.getState().workspaceMode === 'simulate') {
@@ -584,6 +658,15 @@ export const App: React.FC = () => {
           e.preventDefault();
           dispatch({ type: 'SET_CAMERA_MODE', mode });
           flashNotice(`View: ${label}`);
+        } else if (e.key === '[') {
+          e.preventDefault();
+          cycleProjector(-1);
+        } else if (e.key === ']') {
+          e.preventDefault();
+          cycleProjector(1);
+        } else if (lower === 'i') {
+          e.preventDefault();
+          focusInspectorPanel();
         } else if (lower === 'v') {
           e.preventDefault();
           const nextMode: CameraMode =
@@ -618,7 +701,34 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleUndo, handleRedo, handleSaveProject, openSaveAsDialog, measureMode, projectsOpen, settingsOpen, dispatch, store, flashNotice, settings.shortcutsEnabled, selectedLayerId, selectedId, viewportTool, pendingMountPoint]);
+  }, [
+    handleUndo,
+    handleRedo,
+    handleSaveProject,
+    openSaveAsDialog,
+    measureMode,
+    projectsOpen,
+    settingsOpen,
+    saveAsOpen,
+    mediaManagerOpen,
+    floorPlanModalOpen,
+    placementModalOpen,
+    feasibilityOpen,
+    addProjectorOpen,
+    qcModalOpen,
+    mcpModalOpen,
+    lensViewHeadId,
+    dispatch,
+    store,
+    flashNotice,
+    settings.shortcutsEnabled,
+    selectedLayerId,
+    selectedId,
+    viewportTool,
+    pendingMountPoint,
+    cycleProjector,
+    focusInspectorPanel,
+  ]);
 
 
   const qc = useMemo(() => store.runQcAudit(), [project, store]);
@@ -1053,6 +1163,47 @@ export const App: React.FC = () => {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0b0e14] text-slate-100">
+      {/* WCAG 2.4.1 Bypass Blocks — keyboard skip links directly to Projector Settings, 3D Viewport, and Scene Layers */}
+      <nav aria-label="Skip navigation">
+        <a
+          href="#inspector-panel"
+          className="skip-link"
+          onClick={(e) => {
+            e.preventDefault();
+            focusInspectorPanel();
+          }}
+        >
+          Skip to Projector &amp; Venue Settings
+        </a>
+        <a
+          href="#main-viewport"
+          className="skip-link"
+          onClick={(e) => {
+            e.preventDefault();
+            document.getElementById('main-viewport')?.focus();
+          }}
+        >
+          Skip to 3D Viewport
+        </a>
+        <a
+          href="#scene-layers-panel"
+          className="skip-link"
+          onClick={(e) => {
+            e.preventDefault();
+            const existing = document.getElementById('scene-layers-panel');
+            if (!layoutPrefsRef.current.leftCollapsed && existing) {
+              existing.focus();
+              return;
+            }
+            updateLayoutPrefs({ leftCollapsed: false });
+            window.requestAnimationFrame(() => {
+              document.getElementById('scene-layers-panel')?.focus();
+            });
+          }}
+        >
+          Skip to Scene Layers &amp; Projectors
+        </a>
+      </nav>
       <TopBar
         project={project}
         qc={qc}
@@ -1294,7 +1445,7 @@ export const App: React.FC = () => {
                 }}
                 title="Collapse Scene Layers panel"
                 aria-label="Collapse Scene Layers panel"
-                className="absolute left-0 top-2 z-20 rounded-r bg-slate-800 px-0.5 py-1 text-[10px] text-slate-300 opacity-85 hover:bg-cyan-600 hover:text-white"
+                className="absolute left-0 top-2 z-20 inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-r bg-slate-800 px-1 py-1 text-[10px] text-slate-300 opacity-85 hover:bg-cyan-600 hover:text-white"
               >
                 «
               </button>
@@ -1302,10 +1453,10 @@ export const App: React.FC = () => {
           </>
         )}
 
-        <main className="relative flex min-w-0 flex-1 flex-col">
+        <main id="main-viewport" tabIndex={-1} className="relative flex min-w-0 flex-1 flex-col">
           {/* Viewport Overlay Toggles */}
           <div className="pointer-events-auto absolute left-3 top-3 z-10 flex items-center gap-2 rounded-md border border-slate-800 bg-[#0d121b]/90 px-2.5 py-1 text-[11px] backdrop-blur">
-            <label className="flex cursor-pointer items-center gap-1.5 text-slate-200">
+            <label className="flex min-h-[24px] cursor-pointer items-center gap-1.5 text-slate-200">
               <input
                 type="checkbox"
                 checked={showTrusses}
@@ -1315,7 +1466,7 @@ export const App: React.FC = () => {
               Trusses
             </label>
             <span className="text-slate-700">|</span>
-            <label className="flex cursor-pointer items-center gap-1.5 text-slate-200">
+            <label className="flex min-h-[24px] cursor-pointer items-center gap-1.5 text-slate-200">
               <input
                 type="checkbox"
                 checked={showSoffits}
@@ -1325,7 +1476,7 @@ export const App: React.FC = () => {
               Soffits
             </label>
             <span className="text-slate-700">|</span>
-            <label className="flex cursor-pointer items-center gap-1.5 text-slate-200">
+            <label className="flex min-h-[24px] cursor-pointer items-center gap-1.5 text-slate-200">
               <input
                 type="checkbox"
                 checked={showBeams}
@@ -1465,16 +1616,20 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {/* Non-blocking status pill (left-aligned below layer toggles so it never overlaps camera presets) */}
-          {statusNotice && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="pointer-events-none absolute left-3 top-11 z-30 rounded-full border border-cyan-500/40 bg-[#0d121b]/95 px-3.5 py-1 text-xs font-medium text-cyan-200 shadow-lg"
-            >
-              {statusNotice}
-            </div>
-          )}
+          {/* WCAG 4.1.3 Status Messages — stable permanently-mounted polite live region */}
+          <div
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            data-testid="studio-status-live-region"
+            className={
+              statusNotice
+                ? 'pointer-events-none absolute left-3 top-12 z-30 rounded-full border border-cyan-500/40 bg-[#0d121b]/95 px-3.5 py-1 text-xs font-medium text-cyan-200 shadow-lg'
+                : 'sr-only'
+            }
+          >
+            {statusNotice ?? ''}
+          </div>
 
           {heatmapOpen && (
             <HeatmapOverlayPanel
@@ -1552,6 +1707,8 @@ export const App: React.FC = () => {
               dispatch({ type: 'UPSERT_SCALE_FIGURES', figures: [figure] })
             }
             onAddScaleFigure={handleAddScaleFigure}
+            onCycleProjector={cycleProjector}
+            onFocusInspector={focusInspectorPanel}
           />
         </main>
 
@@ -1757,7 +1914,7 @@ export const App: React.FC = () => {
                 }}
                 title="Collapse Inspector panel"
                 aria-label="Collapse Inspector panel"
-                className="absolute right-0 top-2 z-20 rounded-l bg-slate-800 px-0.5 py-1 text-[10px] text-slate-300 opacity-85 hover:bg-cyan-600 hover:text-white"
+                className="absolute right-0 top-2 z-20 inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-l bg-slate-800 px-1 py-1 text-[10px] text-slate-300 opacity-85 hover:bg-cyan-600 hover:text-white"
               >
                 »
               </button>

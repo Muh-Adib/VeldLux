@@ -22,12 +22,15 @@ import {
   LIGHTING_CATALOG,
   measureHead,
   PROJECTOR_CATALOG,
+  resolveEffectiveCornerPin,
   resolveStageDatum,
   simulateStageLightingScenario,
+  solveWallRectCornerPin,
   toMediaLibraryRef,
   validateDmxPatch,
   type AmbientPreset,
   type CameraMode,
+  type CornerPinWarp,
   type EnvironmentPatch,
   type LedWallGroup,
   type ProjectorHead,
@@ -135,6 +138,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   if (sf) {
     return (
       <aside
+        id="inspector-panel"
+        tabIndex={-1}
         aria-label="Human scale figure inspector"
         style={asideStyle}
         className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs text-slate-300 space-y-3"
@@ -148,9 +153,23 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </p>
         )}
         <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-          <div>
-            <div className="text-sm font-semibold text-white">{sf.name}</div>
-            <div className="text-[11px] text-cyan-300">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              {onSelectObject && (
+                <button
+                  type="button"
+                  data-testid="inspector-deselect-btn"
+                  onClick={() => onSelectObject(null)}
+                  aria-label="Back to Venue and Environment settings"
+                  title="Return to Venue Studio (Esc)"
+                  className="inline-flex min-h-[26px] shrink-0 items-center rounded border border-slate-700 bg-slate-800/90 px-2 py-0.5 text-[10px] font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200"
+                >
+                  ← Venue
+                </button>
+              )}
+              <div className="truncate text-sm font-semibold text-white">{sf.name}</div>
+            </div>
+            <div className="mt-0.5 text-[11px] text-cyan-300">
               Human Scale Figure · {sf.heightM.toFixed(2)} m
             </div>
           </div>
@@ -160,7 +179,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               disabled={isSimulate}
               onClick={() => onDeleteScaleFigure(sf.id)}
               aria-label="Delete scale figure"
-              className="rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-40"
+              className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-40"
             >
               <Trash2 className="h-4 w-4" />
             </button>
@@ -284,6 +303,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   if (!pj && !fx) {
     return (
       <aside
+        id="inspector-panel"
+        tabIndex={-1}
         aria-label="Venue and Environment Inspector"
         style={asideStyle}
         className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs text-slate-300 space-y-3"
@@ -708,7 +729,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   type="button"
                   disabled={isSimulate}
                   onClick={() => onAddScaleFigure('adult')}
-                  className="rounded border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-40"
+                  className="inline-flex min-h-[24px] items-center rounded border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-medium text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-40"
                 >
                   + Adult 1.72m
                 </button>
@@ -716,7 +737,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   type="button"
                   disabled={isSimulate}
                   onClick={() => onAddScaleFigure('child')}
-                  className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                  className="inline-flex min-h-[24px] items-center rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700 disabled:opacity-40"
                 >
                   + Child 1.20m
                 </button>
@@ -736,7 +757,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => onSelectObject?.(fig.id)}
-                      className="truncate text-left text-cyan-200 hover:underline"
+                      className="inline-flex min-h-[24px] items-center truncate text-left text-cyan-200 hover:underline"
                     >
                       {fig.name} ({fig.heightM.toFixed(2)}m)
                     </button>
@@ -744,8 +765,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       <button
                         type="button"
                         disabled={isSimulate}
+                        aria-label={`Delete ${fig.name}`}
                         onClick={() => onDeleteScaleFigure(fig.id)}
-                        className="text-slate-400 hover:text-rose-300 disabled:opacity-40"
+                        className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded text-slate-400 hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-40"
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>
@@ -829,6 +851,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
     return (
       <aside
+        id="inspector-panel"
+        tabIndex={-1}
         aria-label="Projector inspector"
         style={asideStyle}
         className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs space-y-3"
@@ -842,10 +866,24 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             Switch back to Design to edit (Shift+1 or the TopBar toggle).
           </p>
         )}
-        <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
           <div className="min-w-0">
-            <div className="truncate text-sm font-semibold text-white">{pj.name}</div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+            <div className="flex items-center gap-1.5">
+              {onSelectObject && (
+                <button
+                  type="button"
+                  data-testid="inspector-deselect-btn"
+                  onClick={() => onSelectObject(null)}
+                  aria-label="Back to Venue and Environment settings"
+                  title="Close projector settings and return to Venue Studio (Esc)"
+                  className="inline-flex min-h-[26px] shrink-0 items-center rounded border border-slate-700 bg-slate-800/90 px-2 py-0.5 text-[10px] font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200"
+                >
+                  ← Venue
+                </button>
+              )}
+              <div className="truncate text-sm font-semibold text-white">{pj.name}</div>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
               <span>{pj.mountMode === 'nadir' ? 'Nadir Floor Rig' : 'Cross-Room Wall Rig'}</span>
               <span
                 data-testid="inspector-projector-mode-badge"
@@ -863,14 +901,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   disabled={isSimulate}
                   data-testid="inspector-ungroup-btn"
                   onClick={() => onUngroupProjectors([pj.id])}
-                  className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200 disabled:opacity-40"
+                  className="min-h-[24px] rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200 disabled:opacity-40"
                 >
                   Ungroup
                 </button>
               )}
             </div>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
               disabled={isSimulate}
@@ -878,7 +916,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               aria-label="Toggle projector power"
               aria-pressed={pj.power}
               title="Power On/Off"
-              className={`rounded p-1.5 disabled:opacity-40 ${
+              className={`inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1.5 disabled:opacity-40 ${
                 pj.power ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-500'
               }`}
             >
@@ -889,9 +927,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               disabled={isSimulate}
               onClick={() => onUpdateProjector({ ...pj, locked: !pj.locked })}
               aria-label="Lock projector position"
-              aria-pressed={pj.locked}
+              aria-pressed={Boolean(pj.locked)}
               title="Lock/Unlock position"
-              className={`rounded p-1.5 disabled:opacity-40 ${
+              className={`inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1.5 disabled:opacity-40 ${
                 pj.locked ? 'bg-amber-500/20 text-amber-300' : 'text-slate-400 hover:bg-slate-800'
               }`}
             >
@@ -903,7 +941,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               onClick={() => onDuplicateProjector(pj)}
               aria-label="Duplicate projector"
               title="Duplicate Projector Head"
-              className="rounded p-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+              className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-40"
             >
               <Copy className="h-3.5 w-3.5" />
             </button>
@@ -913,7 +951,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               onClick={() => onDeleteProjector(pj.id)}
               aria-label="Delete projector"
               title="Delete Projector Head"
-              className="rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400 disabled:opacity-40"
+              className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400 disabled:opacity-40"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -970,7 +1008,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 ['rz', 'Roll'],
               ] as const
             ).map(([axis, label]) => (
-              <label key={axis} className="flex items-center gap-1.5 text-[10px] text-slate-300">
+              <label key={axis} className="flex min-h-[24px] cursor-pointer items-center gap-1.5 text-[10px] text-slate-300">
                 <input
                   type="checkbox"
                   disabled={isSimulate}
@@ -1181,13 +1219,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           {pj.mountMode === 'wall' && (
             <label className="block">
               <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <span>Chassis Orientation (DLP Offset)</span>
+                <span>Chassis Mount &amp; Optical Offset</span>
                 <span className="font-mono text-[10px] text-cyan-300">
-                  Native {spec?.nativeVOffsetPct ?? 0}% → Eff {effVShift >= 0 ? `+${effVShift}` : effVShift}%
+                  {spec?.projectionOffsetPct !== undefined
+                    ? `Datasheet Offset ${spec.projectionOffsetPct}%`
+                    : `Native ${spec?.nativeVOffsetPct ?? 0}%`}{' '}
+                  → Eff {effVShift >= 0 ? `+${effVShift}` : effVShift}% (
+                  {((frustum.nominalHeightM * effVShift) / 100 >= 0 ? '+' : '') +
+                    ((frustum.nominalHeightM * effVShift) / 100).toFixed(2)}
+                  m)
                 </span>
               </div>
               <select
                 aria-label="Chassis mount orientation"
+                data-testid="inspector-chassis-mount-select"
                 disabled={isSimulate}
                 value={pj.mountOrientation ?? ''}
                 onChange={(e) => {
@@ -1200,12 +1245,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 }}
                 className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100"
               >
-                <option value="">On-Axis / Manual V-Shift</option>
+                <option value="">On-Axis / Tilted Mount (0% Base Offset)</option>
                 <option value="ceiling-inverted">
-                  Ceiling Inverted (Projects Down -{spec?.nativeVOffsetPct ?? 0}% @ 0° Pitch)
+                  Ceiling Inverted (
+                  {spec?.nativeVOffsetPct
+                    ? `Projects Down -${spec.nativeVOffsetPct}% [${spec.projectionOffsetPct ?? spec.nativeVOffsetPct * 2}% Offset]`
+                    : hasVShift && specVShiftMin >= 0
+                      ? `Flips +0..+${spec?.vShiftMaxPct}% Optical Knob Downward`
+                      : 'Inverted Ceiling Rig'}
+                  )
                 </option>
                 <option value="tabletop">
-                  Tabletop Upright (Projects Up +{spec?.nativeVOffsetPct ?? 0}% @ 0° Pitch)
+                  Tabletop Upright (
+                  {spec?.nativeVOffsetPct
+                    ? `Projects Up +${spec.nativeVOffsetPct}% [${spec.projectionOffsetPct ?? spec.nativeVOffsetPct * 2}% Offset]`
+                    : 'Standard Upright Rig'}
+                  )
                 </option>
               </select>
             </label>
@@ -1395,19 +1450,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           );
         })()}
 
-        {/* Off-Axis Optics & Datasheet Enforcement: Throw Ratio, V-Shift, H-Shift, Power Mode, Stack */}
+        {/* Off-Axis Optics & Datasheet Enforcement: Throw Ratio, Optical V-Shift/H-Shift, Power Mode, Stack */}
         <div className="space-y-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
           <div className="flex items-center justify-between">
             <span className="font-semibold uppercase tracking-wider text-slate-300">
-              Optics & Light Output
+              Optics &amp; Light Output
             </span>
             <button
               type="button"
               disabled={isSimulate || (!hasVShift && !hasHShift)}
               onClick={() => onUpdateProjector({ ...pj, vShiftPct: 0, hShiftPct: 0 })}
-              className="text-[10px] text-cyan-300 hover:underline disabled:opacity-40"
+              className="inline-flex min-h-[24px] items-center text-[10px] text-cyan-300 hover:underline disabled:opacity-40"
             >
-              Reset Shift
+              Reset Optical Shift
             </button>
           </div>
 
@@ -1427,6 +1482,92 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </strong>
             </span>
           </div>
+
+          {!hasVShift && !hasHShift ? (
+            <div
+              data-testid="inspector-fixed-offset-explainer"
+              className="rounded border border-amber-500/30 bg-amber-950/25 px-2 py-1.5 text-[10px] leading-snug text-amber-200"
+            >
+              <strong>No Mechanical Optical Lens Shift</strong> on {spec?.brand} {spec?.model} (
+              {spec?.projectionOffsetPct !== undefined
+                ? `Fixed Projection Offset ${spec.projectionOffsetPct}% → Eff ${effVShift >= 0 ? `+${effVShift}` : effVShift}% = ${((frustum.nominalHeightM * effVShift) / 100 >= 0 ? '+' : '') + ((frustum.nominalHeightM * effVShift) / 100).toFixed(2)} m`
+                : '0% mechanical shift'}
+              ). Use <strong>Chassis Mount</strong> above for ceiling/tabletop optical offset, or{' '}
+              <strong>Digital Adjustments</strong> below for Digital Image Shift, H/V Keystone &amp; 4-Corner.
+            </div>
+          ) : (
+            <div className="space-y-1.5 rounded border border-slate-800 bg-[#0d131f] p-2">
+              {hasVShift && spec && (
+                <label className="block">
+                  <div className="flex justify-between text-[10px] text-slate-300">
+                    <span>
+                      Optical V-Shift ({specVShiftMin}..+{spec.vShiftMaxPct}%)
+                    </span>
+                    <span data-testid="inspector-vshift-readout" className="font-mono text-cyan-300">
+                      Knob {pj.vShiftPct >= 0 ? `+${pj.vShiftPct}` : pj.vShiftPct}% → Eff{' '}
+                      {effVShift >= 0 ? `+${effVShift}` : effVShift}% (
+                      {((frustum.nominalHeightM * effVShift) / 100 >= 0 ? '+' : '') +
+                        ((frustum.nominalHeightM * effVShift) / 100).toFixed(2)}
+                      m)
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Optical vertical lens shift"
+                    data-testid="inspector-vshift-slider"
+                    min={specVShiftMin}
+                    max={spec.vShiftMaxPct}
+                    step={1}
+                    disabled={isSimulate}
+                    value={pj.vShiftPct}
+                    onChange={(e) =>
+                      onUpdateProjector({
+                        ...pj,
+                        vShiftPct: Math.max(
+                          specVShiftMin,
+                          Math.min(spec.vShiftMaxPct, Number(e.target.value)),
+                        ),
+                      })
+                    }
+                    className="mt-0.5 w-full accent-cyan-400"
+                  />
+                </label>
+              )}
+              {hasHShift && spec && (
+                <label className="block">
+                  <div className="flex justify-between text-[10px] text-slate-300">
+                    <span>Optical H-Shift (±{spec.hShiftMaxPct}%)</span>
+                    <span data-testid="inspector-hshift-readout" className="font-mono text-cyan-300">
+                      {pj.hShiftPct >= 0 ? `+${pj.hShiftPct}` : pj.hShiftPct}% (
+                      {((frustum.nominalWidthM * pj.hShiftPct) / 100 >= 0 ? '+' : '') +
+                        ((frustum.nominalWidthM * pj.hShiftPct) / 100).toFixed(2)}
+                      m)
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Optical horizontal lens shift"
+                    data-testid="inspector-hshift-slider"
+                    min={-spec.hShiftMaxPct}
+                    max={spec.hShiftMaxPct}
+                    step={1}
+                    disabled={isSimulate}
+                    value={pj.hShiftPct}
+                    onChange={(e) =>
+                      onUpdateProjector({
+                        ...pj,
+                        hShiftPct: Math.max(
+                          -spec.hShiftMaxPct,
+                          Math.min(spec.hShiftMaxPct, Number(e.target.value)),
+                        ),
+                      })
+                    }
+                    className="mt-0.5 w-full accent-cyan-400"
+                  />
+                </label>
+              )}
+            </div>
+          )}
 
           {!isFixedThrow && spec && (
             <label className="block">
@@ -1618,6 +1759,380 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
         </div>
 
+        {/* Datasheet Digital Adjustments: H/V Keystone, Digital Zoom, Digital Image Shift & 4-Corner Adjustment */}
+        {(() => {
+          const kvMax = spec?.keystoneVMaxDeg ?? 15;
+          const khMax = spec?.keystoneHMaxDeg ?? 15;
+          const [dzMin, dzMax] = spec?.digitalZoomRange ?? [0.8, 2.0];
+          const dShiftMax = spec?.digitalShiftMaxPct ?? 20;
+          const has4Corner = spec?.has4CornerAdjustment !== false;
+          const kv = pj.keystoneVDeg ?? 0;
+          const kh = pj.keystoneHDeg ?? 0;
+          const dz = pj.digitalZoom ?? 1.0;
+          const dsh = pj.digitalShiftHPct ?? 0;
+          const dsv = pj.digitalShiftVPct ?? 0;
+          const baseCp: CornerPinWarp = pj.cornerPin ?? {
+            enabled: false,
+            nw: { u: 0, v: 1 },
+            ne: { u: 1, v: 1 },
+            se: { u: 1, v: 0 },
+            sw: { u: 0, v: 0 },
+          };
+          const effCp = resolveEffectiveCornerPin(pj);
+          const anyDigitalActive =
+            effCp.enabled || Math.abs(dz - 1.0) > 0.001 || Math.abs(dsh) > 0.01 || Math.abs(dsv) > 0.01;
+
+          return (
+            <div
+              data-testid="inspector-digital-adjustments"
+              className="space-y-2 rounded-md border border-cyan-500/30 bg-[#090d14] p-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold uppercase tracking-wider text-cyan-300">
+                  Digital Adjustments (OSD)
+                </span>
+                <button
+                  type="button"
+                  data-testid="inspector-reset-digital-btn"
+                  disabled={isSimulate || !anyDigitalActive}
+                  onClick={() =>
+                    onUpdateProjector({
+                      ...pj,
+                      keystoneVDeg: 0,
+                      keystoneHDeg: 0,
+                      digitalZoom: 1,
+                      digitalShiftHPct: 0,
+                      digitalShiftVPct: 0,
+                      cornerPin: {
+                        enabled: false,
+                        nw: { u: 0, v: 1 },
+                        ne: { u: 1, v: 1 },
+                        se: { u: 1, v: 0 },
+                        sw: { u: 0, v: 0 },
+                      },
+                    })
+                  }
+                  className="inline-flex min-h-[24px] items-center text-[10px] text-cyan-300 hover:underline disabled:opacity-40"
+                >
+                  Reset Digital
+                </button>
+              </div>
+
+              {/* Per-Model Verified Digital Capability Badges */}
+              <div
+                data-testid="inspector-digital-spec-badges"
+                className="flex flex-wrap gap-1 text-[9px] font-medium"
+              >
+                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-cyan-200">
+                  H/V Keystone ±{khMax}° / ±{kvMax}°
+                </span>
+                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-emerald-200">
+                  {has4Corner ? '4-Corner Adjustment ✓' : 'No 4-Corner'}
+                </span>
+                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-purple-200">
+                  Digital Zoom {dzMin.toFixed(1)}×–{dzMax.toFixed(2).replace(/\.?0+$/, '')}×
+                </span>
+                {spec?.hasDigitalImageShift !== false && (
+                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-amber-200">
+                    Digital Shift ±{dShiftMax}%
+                  </span>
+                )}
+              </div>
+
+              {/* 1. Digital H/V Keystone Correction */}
+              <div className="space-y-1.5 rounded border border-slate-800 bg-[#0d131f] p-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-semibold text-slate-200">
+                    H / V Keystone Correction
+                  </span>
+                  {pj.mountMode === 'wall' && Math.abs(pj.pitchDeg) > 0.2 && (
+                    <button
+                      type="button"
+                      data-testid="inspector-auto-keystone-btn"
+                      disabled={isSimulate}
+                      onClick={() =>
+                        onUpdateProjector({
+                          ...pj,
+                          keystoneVDeg: Math.max(
+                            -kvMax,
+                            Math.min(kvMax, Math.round(-pj.pitchDeg * 10) / 10),
+                          ),
+                        })
+                      }
+                      className="inline-flex min-h-[24px] items-center rounded border border-cyan-500/40 bg-cyan-500/15 px-1.5 text-[9px] font-semibold text-cyan-200 hover:bg-cyan-500/30 disabled:opacity-40"
+                    >
+                      Auto-Cancel Pitch ({Math.round(-pj.pitchDeg * 10) / 10}°)
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <div className="flex justify-between text-[10px] text-slate-400">
+                      <span>V-Keystone (±{kvMax}°)</span>
+                      <span className="font-mono text-cyan-300">{kv > 0 ? `+${kv}` : kv}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Digital vertical keystone degrees"
+                      data-testid="inspector-keystone-v-slider"
+                      min={-kvMax}
+                      max={kvMax}
+                      step={0.5}
+                      disabled={isSimulate}
+                      value={kv}
+                      onChange={(e) =>
+                        onUpdateProjector({
+                          ...pj,
+                          keystoneVDeg: Math.max(-kvMax, Math.min(kvMax, Number(e.target.value))),
+                        })
+                      }
+                      className="mt-0.5 w-full accent-cyan-400"
+                    />
+                  </label>
+                  <label className="block">
+                    <div className="flex justify-between text-[10px] text-slate-400">
+                      <span>H-Keystone (±{khMax}°)</span>
+                      <span className="font-mono text-cyan-300">{kh > 0 ? `+${kh}` : kh}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Digital horizontal keystone degrees"
+                      data-testid="inspector-keystone-h-slider"
+                      min={-khMax}
+                      max={khMax}
+                      step={0.5}
+                      disabled={isSimulate}
+                      value={kh}
+                      onChange={(e) =>
+                        onUpdateProjector({
+                          ...pj,
+                          keystoneHDeg: Math.max(-khMax, Math.min(khMax, Number(e.target.value))),
+                        })
+                      }
+                      className="mt-0.5 w-full accent-cyan-400"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* 2. Digital Zoom & Digital Image Shift (Visible & Active on Fixed-Lens Projectors too!) */}
+              <div className="space-y-1.5 rounded border border-slate-800 bg-[#0d131f] p-2">
+                <label className="block">
+                  <div className="flex justify-between text-[10px] text-slate-300">
+                    <span>
+                      Digital Zoom ({dzMin.toFixed(1)}×–{dzMax.toFixed(2).replace(/\.?0+$/, '')}×)
+                    </span>
+                    <span data-testid="inspector-digital-zoom-readout" className="font-mono text-purple-300">
+                      {dz.toFixed(2)}× {dz < 0.999 ? '(Raster Shrink)' : dz > 1.001 ? '(Content Magnify)' : '(1:1 Native)'}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Digital zoom factor"
+                    data-testid="inspector-digital-zoom-slider"
+                    min={dzMin}
+                    max={dzMax}
+                    step={0.05}
+                    disabled={isSimulate}
+                    value={dz}
+                    onChange={(e) =>
+                      onUpdateProjector({
+                        ...pj,
+                        digitalZoom: Math.max(dzMin, Math.min(dzMax, Number(e.target.value))),
+                      })
+                    }
+                    className="mt-0.5 w-full accent-purple-400"
+                  />
+                </label>
+
+                {spec?.hasDigitalImageShift !== false && (
+                  <div className="grid grid-cols-2 gap-2 pt-0.5">
+                    <label className="block">
+                      <div className="flex justify-between text-[10px] text-slate-400">
+                        <span>Digital H-Shift</span>
+                        <span data-testid="inspector-digital-hshift-readout" className="font-mono text-amber-300">
+                          {dsh > 0 ? `+${dsh}` : dsh}% (
+                          {((frustum.nominalWidthM * dsh) / 100 >= 0 ? '+' : '') +
+                            ((frustum.nominalWidthM * dsh) / 100).toFixed(2)}
+                          m)
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Digital horizontal image shift percent"
+                        data-testid="inspector-digital-hshift-slider"
+                        min={-dShiftMax}
+                        max={dShiftMax}
+                        step={1}
+                        disabled={isSimulate}
+                        value={dsh}
+                        onChange={(e) =>
+                          onUpdateProjector({
+                            ...pj,
+                            digitalShiftHPct: Math.max(-dShiftMax, Math.min(dShiftMax, Number(e.target.value))),
+                          })
+                        }
+                        className="mt-0.5 w-full accent-amber-400"
+                      />
+                    </label>
+                    <label className="block">
+                      <div className="flex justify-between text-[10px] text-slate-400">
+                        <span>Digital V-Shift</span>
+                        <span data-testid="inspector-digital-vshift-readout" className="font-mono text-amber-300">
+                          {dsv > 0 ? `+${dsv}` : dsv}% (
+                          {((frustum.nominalHeightM * dsv) / 100 >= 0 ? '+' : '') +
+                            ((frustum.nominalHeightM * dsv) / 100).toFixed(2)}
+                          m)
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Digital vertical image shift percent"
+                        data-testid="inspector-digital-vshift-slider"
+                        min={-dShiftMax}
+                        max={dShiftMax}
+                        step={1}
+                        disabled={isSimulate}
+                        value={dsv}
+                        onChange={(e) =>
+                          onUpdateProjector({
+                            ...pj,
+                            digitalShiftVPct: Math.max(-dShiftMax, Math.min(dShiftMax, Number(e.target.value))),
+                          })
+                        }
+                        className="mt-0.5 w-full accent-amber-400"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              {/* 3. Direct 4-Corner Geometric Adjustment (NW, NE, SW, SE) */}
+              {has4Corner && (
+                <div className="space-y-1.5 rounded border border-slate-800 bg-[#0d131f] p-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <label className="flex min-h-[24px] cursor-pointer items-center gap-1.5 text-[10px] font-semibold text-slate-200">
+                      <input
+                        type="checkbox"
+                        data-testid="inspector-4corner-toggle"
+                        disabled={isSimulate}
+                        checked={Boolean(baseCp.enabled)}
+                        onChange={(e) =>
+                          onUpdateProjector({
+                            ...pj,
+                            cornerPin: { ...baseCp, enabled: e.target.checked },
+                          })
+                        }
+                        className="accent-emerald-400"
+                      />
+                      4-Corner Adjustment
+                    </label>
+                    {pj.mountMode === 'wall' && (
+                      <button
+                        type="button"
+                        data-testid="inspector-auto-4corner-btn"
+                        disabled={isSimulate}
+                        onClick={() => {
+                          const [sw3, se3, ne3, nw3] = frustum.rawCorners3D;
+                          const minY = Math.max(sw3.y, se3.y);
+                          const maxY = Math.min(nw3.y, ne3.y);
+                          if (maxY > minY + 0.15) {
+                            const rect = {
+                              sw: { x: sw3.x, y: minY, z: sw3.z },
+                              se: { x: se3.x, y: minY, z: se3.z },
+                              ne: { x: se3.x, y: maxY, z: se3.z },
+                              nw: { x: sw3.x, y: maxY, z: sw3.z },
+                            };
+                            const solved = solveWallRectCornerPin(pj, rect);
+                            const clamp01 = (v: number) => Math.max(0, Math.min(1, Math.round(v * 1000) / 1000));
+                            onUpdateProjector({
+                              ...pj,
+                              cornerPin: {
+                                enabled: true,
+                                nw: { u: clamp01(solved.cornerPin.nw.u), v: clamp01(solved.cornerPin.nw.v) },
+                                ne: { u: clamp01(solved.cornerPin.ne.u), v: clamp01(solved.cornerPin.ne.v) },
+                                se: { u: clamp01(solved.cornerPin.se.u), v: clamp01(solved.cornerPin.se.v) },
+                                sw: { u: clamp01(solved.cornerPin.sw.u), v: clamp01(solved.cornerPin.sw.v) },
+                              },
+                            });
+                          }
+                        }}
+                        className="inline-flex min-h-[24px] items-center rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 text-[9px] font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-40"
+                      >
+                        Auto-Rectify 4-Corner
+                      </button>
+                    )}
+                  </div>
+                  {baseCp.enabled && (
+                    <div className="grid grid-cols-2 gap-1.5 pt-0.5 text-[10px]">
+                      {([
+                        ['nw', 'Top-Left (NW)'],
+                        ['ne', 'Top-Right (NE)'],
+                        ['sw', 'Bot-Left (SW)'],
+                        ['se', 'Bot-Right (SE)'],
+                      ] as const).map(([ck, cLabel]) => (
+                        <div key={ck} className="rounded border border-slate-800 bg-[#090d14] p-1.5">
+                          <div className="mb-1 font-semibold text-emerald-300">{cLabel}</div>
+                          <div className="grid grid-cols-2 gap-1">
+                            <label className="block">
+                              <span className="text-[9px] text-slate-400">X %</span>
+                              <input
+                                type="number"
+                                data-testid={`inspector-4corner-${ck}-u`}
+                                min={0}
+                                max={100}
+                                step={1}
+                                disabled={isSimulate}
+                                value={Math.round(baseCp[ck].u * 100)}
+                                onChange={(e) => {
+                                  const u = Math.max(0, Math.min(1, Number(e.target.value) / 100));
+                                  onUpdateProjector({
+                                    ...pj,
+                                    cornerPin: {
+                                      ...baseCp,
+                                      enabled: true,
+                                      [ck]: { ...baseCp[ck], u },
+                                    },
+                                  });
+                                }}
+                                className="w-full rounded border border-slate-700 bg-[#0f141e] px-1 py-0.5 font-mono text-white"
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="text-[9px] text-slate-400">Y %</span>
+                              <input
+                                type="number"
+                                data-testid={`inspector-4corner-${ck}-v`}
+                                min={0}
+                                max={100}
+                                step={1}
+                                disabled={isSimulate}
+                                value={Math.round(baseCp[ck].v * 100)}
+                                onChange={(e) => {
+                                  const v = Math.max(0, Math.min(1, Number(e.target.value) / 100));
+                                  onUpdateProjector({
+                                    ...pj,
+                                    cornerPin: {
+                                      ...baseCp,
+                                      enabled: true,
+                                      [ck]: { ...baseCp[ck], v },
+                                    },
+                                  });
+                                }}
+                                className="w-full rounded border border-slate-700 bg-[#0f141e] px-1 py-0.5 font-mono text-white"
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {/* Full-Width Coordinates & Orientation */}
         <div className="space-y-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
           <div className="flex items-center justify-between">
@@ -1733,6 +2248,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
    * ======================================================================== */
   return (
     <aside
+      id="inspector-panel"
+      tabIndex={-1}
       aria-label="Stage fixture inspector"
       style={asideStyle}
       className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs space-y-3"
@@ -1747,9 +2264,23 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </p>
       )}
       <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-        <div>
-          <div className="text-sm font-semibold text-white">{fx!.name}</div>
-          <div className="text-[11px] uppercase text-amber-300">{fx!.kind}</div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            {onSelectObject && (
+              <button
+                type="button"
+                data-testid="inspector-deselect-btn"
+                onClick={() => onSelectObject(null)}
+                aria-label="Back to Venue and Environment settings"
+                title="Return to Venue Studio (Esc)"
+                className="inline-flex min-h-[26px] shrink-0 items-center rounded border border-slate-700 bg-slate-800/90 px-2 py-0.5 text-[10px] font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200"
+              >
+                ← Venue
+              </button>
+            )}
+            <div className="truncate text-sm font-semibold text-white">{fx!.name}</div>
+          </div>
+          <div className="mt-0.5 text-[11px] uppercase text-amber-300">{fx!.kind}</div>
         </div>
         <div className="flex items-center gap-1">
           <button
@@ -1757,7 +2288,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             disabled={isSimulate}
             onClick={() => onUpdateFixture({ ...fx!, power: !fx!.power })}
             aria-label="Toggle fixture power"
-            className={`rounded p-1.5 disabled:opacity-40 ${
+            aria-pressed={fx!.power}
+            className={`inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1.5 disabled:opacity-40 ${
               fx!.power ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-500'
             }`}
           >
@@ -1768,7 +2300,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             disabled={isSimulate}
             onClick={() => onDeleteFixture(fx!.id)}
             aria-label="Delete fixture"
-            className="rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400 disabled:opacity-40"
+            className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400 disabled:opacity-40"
           >
             <Trash2 className="h-4 w-4" />
           </button>

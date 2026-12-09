@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { computeAtmosphereExtinction } from './atmosphere';
 import { evaluatePolygonMasks, solveInverseHomography } from './blending';
-import { effectiveHeadLumens } from './catalog';
+import {
+  effectiveHeadLumens,
+  resolveEffectiveCornerPin,
+  resolveEffectiveUvWindow,
+} from './catalog';
 import { computeProjectorMatrices } from './optics';
 import type {
   HeatmapMode,
@@ -311,7 +315,8 @@ export function packProjectorsForGpu(
     const group = head.groupId ? groupMap.get(head.groupId) : undefined;
     const isGrouped = Boolean(group);
     const matrices = computeProjectorMatrices(head, 0.2, MAX_SHADOW_DIST_M);
-    const invH = solveInverseHomography(head.cornerPin);
+    const effCp = resolveEffectiveCornerPin(head);
+    const invH = solveInverseHomography(effCp);
     shadowMatrices.push(matrices.viewProjMatrix);
     shadowPositions.push({ x: head.position.x, y: head.position.y, z: head.position.z });
 
@@ -325,7 +330,7 @@ export function packProjectorsForGpu(
     paramData[rowBase + 16] = invH[0];
     paramData[rowBase + 17] = invH[1];
     paramData[rowBase + 18] = invH[2];
-    paramData[rowBase + 19] = head.cornerPin?.enabled ? 1 : 0;
+    paramData[rowBase + 19] = effCp.enabled ? 1 : 0;
 
     paramData[rowBase + 20] = invH[3];
     paramData[rowBase + 21] = invH[4];
@@ -356,12 +361,13 @@ export function packProjectorsForGpu(
     paramData[rowBase + 34] = matrices.basis.forward.z;
     paramData[rowBase + 35] = isFloor;
 
-    // Texel 9: SharedCanvas UV slice for grouped heads, or full [0..1] for independent heads!
+    // Texel 9: SharedCanvas UV slice + Digital Zoom (>1.0x) content magnification & pan
+    const uvWin = resolveEffectiveUvWindow(head, isGrouped);
     const sl = isGrouped ? head.slice : undefined;
-    paramData[rowBase + 36] = sl?.uMin ?? 0.0;
-    paramData[rowBase + 37] = sl?.uMax ?? 1.0;
-    paramData[rowBase + 38] = sl?.vMin ?? 0.0;
-    paramData[rowBase + 39] = sl?.vMax ?? 1.0;
+    paramData[rowBase + 36] = uvWin.uMin;
+    paramData[rowBase + 37] = uvWin.uMax;
+    paramData[rowBase + 38] = uvWin.vMin;
+    paramData[rowBase + 39] = uvWin.vMax;
 
     // Texel 10: 4-edge Soft Edge ONLY when explicitly grouped & blendEnabled === true
     const blendOn = isGrouped && group?.blendEnabled === true;

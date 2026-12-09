@@ -5,6 +5,7 @@ import {
   effectiveHeadVShiftPct,
   getProjectorSpec,
   hydrateProjectorHead,
+  resolveEffectiveCornerPin,
   validateHeadAgainstSpec,
 } from './catalog';
 import { checkClearance, findNearestTruss, raycastVenue } from './geometry';
@@ -243,6 +244,14 @@ export function measureHead(
     head.throwRatio,
     head.vShiftPct,
     head.hShiftPct,
+    undefined,
+    {
+      keystoneVDeg: head.keystoneVDeg,
+      keystoneHDeg: head.keystoneHDeg,
+      digitalZoom: head.digitalZoom,
+      digitalShiftHPct: head.digitalShiftHPct,
+      digitalShiftVPct: head.digitalShiftVPct,
+    },
   );
 
   // Raycast along shifted center ray first; if extreme V-shift (-50%) grazes floor edge,
@@ -558,13 +567,13 @@ export function computeProjectorFrustumGeometry(
   const actualHeightM = Math.round(((dist3(sw, nw) + dist3(se, ne)) * 0.5) * 1000) / 1000;
 
   let activeQuad3D: [Vec3, Vec3, Vec3, Vec3] | null = null;
-  if (head.cornerPin?.enabled) {
-    const cp = head.cornerPin;
+  const effCp = resolveEffectiveCornerPin(head);
+  if (effCp.enabled) {
     activeQuad3D = [
-      traceRasterPt(cp.sw.u, cp.sw.v),
-      traceRasterPt(cp.se.u, cp.se.v),
-      traceRasterPt(cp.ne.u, cp.ne.v),
-      traceRasterPt(cp.nw.u, cp.nw.v),
+      traceRasterPt(effCp.sw.u, effCp.sw.v),
+      traceRasterPt(effCp.se.u, effCp.se.v),
+      traceRasterPt(effCp.ne.u, effCp.ne.v),
+      traceRasterPt(effCp.nw.u, effCp.nw.v),
     ];
   }
 
@@ -580,6 +589,13 @@ export function computeProjectorFrustumGeometry(
     head.vShiftPct,
     head.hShiftPct,
     { beamWidthM: tel.beamWidthM, beamHeightM: tel.beamHeightM },
+    {
+      keystoneVDeg: head.keystoneVDeg,
+      keystoneHDeg: head.keystoneHDeg,
+      digitalZoom: head.digitalZoom,
+      digitalShiftHPct: head.digitalShiftHPct,
+      digitalShiftVPct: head.digitalShiftVPct,
+    },
   );
 
   return {

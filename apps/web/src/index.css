@@ -18,10 +18,32 @@
   button:focus-visible,
   input:focus-visible,
   select:focus-visible,
+  textarea:focus-visible,
   a:focus-visible,
-  [role="tab"]:focus-visible {
+  [role="tab"]:focus-visible,
+  [tabindex]:focus-visible {
     outline: 2px solid #22d3ee;
-    outline-offset: 1px;
+    outline-offset: 2px;
+  }
+  canvas {
+    touch-action: none;
+  }
+  .skip-link {
+    position: fixed;
+    inset-inline-start: -9999px;
+    inset-block-start: 8px;
+    z-index: 100;
+    border-radius: 6px;
+    border: 1px solid #22d3ee;
+    background-color: #090d14;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #cffafe;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  }
+  .skip-link:focus {
+    inset-inline-start: 12px;
   }
   input[type="number"],
   .font-mono {
