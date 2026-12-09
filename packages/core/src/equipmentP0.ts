@@ -231,8 +231,9 @@ export function checkProjectorLensCompatibility(
       `Configured throw ${head.throwRatio.toFixed(2)}:1 outside lens ${spec.lens} range (${spec.throwRatioMin}–${spec.throwRatioMax}:1)`,
     );
   }
-  if (Math.abs(head.vShiftPct) > spec.vShiftMaxPct + 0.5) {
-    issues.push(`Vertical lens shift ${head.vShiftPct}% exceeds ±${spec.vShiftMaxPct}%`);
+  const minV = spec.vShiftMinPct ?? -spec.vShiftMaxPct;
+  if (head.vShiftPct < minV - 0.5 || head.vShiftPct > spec.vShiftMaxPct + 0.5) {
+    issues.push(`Vertical lens shift ${head.vShiftPct}% outside ${minV}%..+${spec.vShiftMaxPct}%`);
   }
   if (Math.abs(head.hShiftPct) > spec.hShiftMaxPct + 0.5) {
     issues.push(`Horizontal lens shift ${head.hShiftPct}% exceeds ±${spec.hShiftMaxPct}%`);

@@ -300,8 +300,24 @@ export interface ProjectorSpec {
   vShiftMinPct?: number;
   vShiftMaxPct: number;
   hShiftMaxPct: number;
-  /** Fixed built-in vertical optical offset % (e.g. +50% upright DLP 100% base offset -> -50% when ceiling-inverted). */
+  /** Manufacturer datasheet Projection Offset % (e.g. 132% on ViewSonic LSD400HD-ST, 98% on LSC600WU-ST; 100% = bottom edge at lens center). */
+  projectionOffsetPct?: number;
+  /** Fixed built-in vertical optical center offset % relative to image height H (e.g. 132% datasheet offset -> +66% upright / -66% ceiling-inverted). */
   nativeVOffsetPct?: number;
+  /** Digital Vertical Keystone correction range in degrees (±deg, e.g. 15 on LSD400HD-ST/LSC600WU-ST, 30 on LSC601WU/EB-L630SU, 45 on EB-PU1007B). */
+  keystoneVMaxDeg?: number;
+  /** Digital Horizontal Keystone correction range in degrees (±deg, e.g. 15, 30, 40). */
+  keystoneHMaxDeg?: number;
+  /** Supports built-in 4-Corner geometric adjustment / Quick Corner / 4-Corner Correction. */
+  has4CornerAdjustment?: boolean;
+  /** Supports multi-point curved/grid warping (e.g. Panasonic Free Grid, Barco PToolset, Christie Twist, Epson Point Correction). */
+  hasGridWarping?: boolean;
+  /** Digital Zoom factor range [minFactor, maxFactor] (e.g. [0.8, 2.0] shrink+magnify or [1.0, 4.0]). */
+  digitalZoomRange?: [number, number];
+  /** Supports Digital Image Shift (H/V digital raster or zoomed-content shifting). */
+  hasDigitalImageShift?: boolean;
+  /** Maximum Digital Image Shift range (±% of raster width/height). */
+  digitalShiftMaxPct?: number;
   /** Eco / quiet mode output percentage relative to normal lumens (default 70%). */
   ecoLumensPct?: number;
   screenSizeDiagInchRange?: [number, number];
@@ -383,6 +399,16 @@ export interface ProjectorHead {
   minThrowClearanceM?: number;
   vShiftPct: number;
   hShiftPct: number;
+  /** Digital Vertical Keystone correction in degrees (within ±spec.keystoneVMaxDeg). */
+  keystoneVDeg?: number;
+  /** Digital Horizontal Keystone correction in degrees (within ±spec.keystoneHMaxDeg). */
+  keystoneHDeg?: number;
+  /** Digital Zoom factor (<1.0 shrinks active raster frame inside optical cone; >1.0 magnifies content UV). */
+  digitalZoom?: number;
+  /** Digital Horizontal Image Shift % (±spec.digitalShiftMaxPct). */
+  digitalShiftHPct?: number;
+  /** Digital Vertical Image Shift % (±spec.digitalShiftMaxPct). */
+  digitalShiftVPct?: number;
   lumens: number;
   brightnessFactorPct?: number; // 10..100 (default 100)
   stackCount?: number; // 1..4 stacked units (default 1)

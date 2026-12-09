@@ -137,6 +137,8 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
 
   return (
     <aside
+      id="scene-layers-panel"
+      tabIndex={-1}
       aria-label="Scene layers"
       style={widthPx ? { width: `${widthPx}px` } : undefined}
       className="flex h-full w-64 shrink-0 flex-col border-r border-slate-800 bg-[#0d121b] text-xs"
@@ -282,8 +284,9 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                         key={c}
                         type="button"
                         aria-label={`Color ${c}`}
+                        aria-pressed={newGroupColor === c}
                         onClick={() => setNewGroupColor(c)}
-                        className={`h-4 w-4 rounded-full ${
+                        className={`h-6 w-6 min-h-[24px] min-w-[24px] rounded-full ${
                           newGroupColor === c ? 'ring-2 ring-white' : ''
                         }`}
                         style={{ backgroundColor: c }}
@@ -372,14 +375,16 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                           : 'text-slate-300 hover:bg-slate-800/60'
                       }`}
                     >
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${pj.name} for grouping`}
-                        data-testid={`independent-select-${pj.id}`}
-                        checked={isMulti}
-                        onChange={() => toggleMulti(pj.id)}
-                        className="h-3 w-3 shrink-0 accent-purple-400"
-                      />
+                      <label className="inline-flex min-h-[24px] min-w-[24px] shrink-0 cursor-pointer items-center justify-center">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${pj.name} for grouping`}
+                          data-testid={`independent-select-${pj.id}`}
+                          checked={isMulti}
+                          onChange={() => toggleMulti(pj.id)}
+                          className="h-3.5 w-3.5 shrink-0 accent-purple-400"
+                        />
+                      </label>
                       {renamingId === pj.id ? (
                         <input
                           type="text"
@@ -407,7 +412,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                               setRenameDraft(pj.name);
                             }
                           }}
-                          className="flex min-w-0 flex-1 items-center justify-between text-left"
+                          className="flex min-h-[26px] min-w-0 flex-1 items-center justify-between text-left"
                         >
                           <span className="flex min-w-0 items-center gap-1.5 truncate">
                             <Projector
@@ -444,7 +449,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
               disabled={isSimulate}
               onClick={() => onCreateEmptyGroup(`Group ${project.groups.length + 1}`)}
               title="Create optional empty Projection Group"
-              className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-700 disabled:opacity-40"
+              className="inline-flex min-h-[24px] items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300 hover:bg-slate-700 disabled:opacity-40"
             >
               <FolderPlus className="h-2.5 w-2.5" />
               New
@@ -469,7 +474,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => toggle(grp.id)}
-                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left font-semibold text-slate-200"
+                    className="flex min-h-[24px] min-w-0 flex-1 items-center gap-1.5 text-left font-semibold text-slate-200"
                   >
                     {isCol ? (
                       <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
@@ -490,7 +495,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                       aria-label={`Solo ${grp.name}`}
                       aria-pressed={grp.solo}
                       title="Solo this Group"
-                      className={`min-h-[22px] min-w-[20px] rounded px-1 font-mono text-[9px] font-bold ${
+                      className={`inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded px-1 font-mono text-[9px] font-bold ${
                         grp.solo ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-400 hover:text-white'
                       }`}
                     >
@@ -502,7 +507,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                       aria-label={`Mute ${grp.name}`}
                       aria-pressed={grp.muted}
                       title="Mute/Blackout Group"
-                      className={`min-h-[22px] min-w-[20px] rounded p-0.5 ${
+                      className={`inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded p-0.5 ${
                         grp.muted ? 'bg-rose-500/25 text-rose-300' : 'text-slate-400 hover:text-white'
                       }`}
                     >
@@ -516,7 +521,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                         onClick={() => onUngroupProjectors(allGroupMembers.map((m) => m.id))}
                         aria-label={`Ungroup all in ${grp.name}`}
                         title="Ungroup members back to Independent (keep empty group or delete)"
-                        className="min-h-[22px] min-w-[20px] rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-cyan-200 disabled:opacity-40"
+                        className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-cyan-200 disabled:opacity-40"
                       >
                         <Unlink className="h-3 w-3" />
                       </button>
@@ -528,7 +533,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                       onClick={() => onDeleteGroup(grp.id)}
                       aria-label={`Delete ${grp.name}`}
                       title="Delete Group (returns all members cleanly to Independent)"
-                      className="min-h-[22px] min-w-[20px] rounded p-0.5 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400 disabled:opacity-40"
+                      className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded p-0.5 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400 disabled:opacity-40"
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -550,7 +555,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => onSelect(pj.id)}
-                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                          className="flex min-h-[26px] min-w-0 flex-1 items-center gap-1.5 text-left"
                         >
                           <Projector
                             className={`h-3 w-3 shrink-0 ${
@@ -574,9 +579,9 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                                     onReorderGroupMembers(grp.id, ids);
                                   }
                                 }}
-                                className="rounded p-0.5 text-slate-400 hover:text-white disabled:opacity-30"
+                                className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded p-0.5 text-slate-400 hover:text-white disabled:opacity-30"
                               >
-                                <ArrowUp className="h-2.5 w-2.5" />
+                                <ArrowUp className="h-3 w-3" />
                               </button>
                               <button
                                 type="button"
@@ -590,9 +595,9 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                                     onReorderGroupMembers(grp.id, ids);
                                   }
                                 }}
-                                className="rounded p-0.5 text-slate-400 hover:text-white disabled:opacity-30"
+                                className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded p-0.5 text-slate-400 hover:text-white disabled:opacity-30"
                               >
-                                <ArrowDown className="h-2.5 w-2.5" />
+                                <ArrowDown className="h-3 w-3" />
                               </button>
                             </>
                           )}
@@ -604,9 +609,9 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                               aria-label={`Ungroup ${pj.name}`}
                               title="Return to Independent"
                               onClick={() => onRemoveGroupMembers(grp.id, [pj.id])}
-                              className="rounded p-0.5 text-slate-400 hover:text-cyan-300 disabled:opacity-40"
+                              className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded p-0.5 text-slate-400 hover:text-cyan-300 disabled:opacity-40"
                             >
-                              <Unlink className="h-2.5 w-2.5" />
+                              <Unlink className="h-3 w-3" />
                             </button>
                           )}
                         </div>

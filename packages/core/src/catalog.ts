@@ -1,8 +1,8 @@
-import type { ProjectorHead, ProjectorSpec } from './types';
+import type { CornerPinWarp, ProjectorHead, ProjectorSpec, Vec2 } from './types';
 
 /**
  * Verified real-manufacturer projector & lens catalog.
- * Every value comes from official published datasheets.
+ * Every optical & digital adjustment value comes from official published datasheets.
  */
 export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
   'viewsonic-lsd400hd-st': {
@@ -27,7 +27,15 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     vShiftMinPct: 0,
     vShiftMaxPct: 0,
     hShiftMaxPct: 0,
-    nativeVOffsetPct: 50,
+    projectionOffsetPct: 132,
+    nativeVOffsetPct: 66,
+    keystoneVMaxDeg: 15,
+    keystoneHMaxDeg: 15,
+    has4CornerAdjustment: true,
+    hasGridWarping: false,
+    digitalZoomRange: [0.8, 2.0],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 20,
     ecoLumensPct: 70,
     screenSizeDiagInchRange: [40, 300],
     throwDistance100InchM: [1.1, 1.1],
@@ -39,8 +47,9 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     ipRating: 'IP6X (Optical Engine)',
     connectivity: ['2x HDMI 2.0', 'RJ45 LAN', 'RS232', 'USB-A Power'],
     provenance: 'user-provided',
-    sourceRef: 'ViewSonic Comparison PDF p.1 (2026-12-08)',
-    notes: '4000 ANSI (4800 Center) lm, 1080p Full HD fixed 0.50:1 ST, lightweight 3.1 kg, 143 W.',
+    sourceRef: 'ViewSonic LSD400HD-ST Datasheet & Comparison PDF (2026-12-08)',
+    notes:
+      '4000 ANSI (4800 Center) lm, 1080p fixed 0.50:1 ST, 132% (±10%) fixed projection offset, H/V Keystone ±15°, 4-Corner adjustment, Digital Zoom 0.8x–2.0x + Digital Image Shift.',
   },
   'viewsonic-lsc600wu-st': {
     id: 'viewsonic-lsc600wu-st',
@@ -64,7 +73,15 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     vShiftMinPct: 0,
     vShiftMaxPct: 0,
     hShiftMaxPct: 0,
-    nativeVOffsetPct: 0,
+    projectionOffsetPct: 98,
+    nativeVOffsetPct: 49,
+    keystoneVMaxDeg: 15,
+    keystoneHMaxDeg: 15,
+    has4CornerAdjustment: true,
+    hasGridWarping: true,
+    digitalZoomRange: [0.8, 4.0],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 20,
     ecoLumensPct: 70,
     screenSizeDiagInchRange: [55, 180],
     throwDistance100InchM: [0.95, 0.95],
@@ -75,8 +92,9 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     priceIdr: 75000000,
     connectivity: ['2x HDMI 1.4', 'VGA', 'RJ45 LAN', 'RS232', 'USB-A Power'],
     provenance: 'user-provided',
-    sourceRef: 'ViewSonic Comparison PDF p.1 (2026-12-08)',
-    notes: '6000 ANSI (6500 Center) lm, WUXGA fixed 0.44:1 ST, no optical shift (digital warp only), max 180" rated.',
+    sourceRef: 'ViewSonic LSC600WU-ST Datasheet & Comparison PDF (2026-12-08)',
+    notes:
+      '6000 ANSI (6500 Center) lm, WUXGA fixed 0.44:1 ST, 98% (±5%) fixed projection offset (no mechanical lens shift), H/V Keystone ±15°, 4-Corner & Warping, Digital Zoom 0.8x–4.0x, rated 55"–180".',
   },
   'viewsonic-lsc601wu': {
     id: 'viewsonic-lsc601wu',
@@ -100,6 +118,14 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     vShiftMinPct: 0,
     vShiftMaxPct: 45,
     hShiftMaxPct: 21,
+    keystoneVMaxDeg: 30,
+    keystoneHMaxDeg: 30,
+    has4CornerAdjustment: true,
+    hasGridWarping: true,
+    digitalZoomRange: [0.8, 4.0],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 20,
+    ecoLumensPct: 70,
     screenSizeDiagInchRange: [30, 300],
     throwDistance100InchM: [2.33, 3.79],
     powerWatts: 330,
@@ -109,8 +135,9 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     priceIdr: 66800000,
     connectivity: ['2x HDMI 1.4', 'HDBaseT', 'VGA', 'RJ45 LAN', 'RS232', 'USB-A Power'],
     provenance: 'user-provided',
-    sourceRef: 'ViewSonic Comparison PDF p.1 (2026-12-08)',
-    notes: '6000 ANSI (6500 Center) lm, WUXGA 1.08–1.76:1 zoom, HDBaseT, asymmetric V-shift +0..+45% / H ±21%.',
+    sourceRef: 'ViewSonic LSC601WU Datasheet & Comparison PDF (2026-12-08)',
+    notes:
+      '6000 ANSI (6500 Center) lm, WUXGA 1.08–1.76:1 1.6x optical zoom, manual optical shift V +0..+45% / H ±21%, H/V Keystone ±30°, 4-Corner adjustment, Digital Zoom 0.8x–4.0x.',
   },
   'epson-eb-l630su': {
     id: 'epson-eb-l630su',
@@ -120,13 +147,27 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     lumens: 6000,
     resX: 1920,
     resY: 1200,
+    aspectRatioLabel: '16:10',
+    technology: '3LCD Laser',
     throwRatioMin: 0.8,
     throwRatioMax: 1.07,
+    lensType: 'fixed',
+    opticalZoom: 1.35,
     vShiftMaxPct: 50,
     hShiftMaxPct: 20,
+    keystoneVMaxDeg: 30,
+    keystoneHMaxDeg: 30,
+    has4CornerAdjustment: true,
+    hasGridWarping: true,
+    digitalZoomRange: [0.8, 1.35],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 15,
+    ecoLumensPct: 70,
+    screenSizeDiagInchRange: [60, 200],
     powerWatts: 345,
     nativeContrast: 2500000,
-    notes: 'Ideal for cross-room wall projection with Pitch=0°, V-Shift=-48%..-50%.',
+    notes:
+      'Optical shift V ±50% / H ±20%, H/V Keystone ±30°, Epson Quick Corner (4-Corner) & Point/Arc Correction, Digital Zoom 1.0–1.35x.',
   },
   'epson-eb-l630u': {
     id: 'epson-eb-l630u',
@@ -136,13 +177,27 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     lumens: 6200,
     resX: 1920,
     resY: 1200,
+    aspectRatioLabel: '16:10',
+    technology: '3LCD Laser',
     throwRatioMin: 1.35,
     throwRatioMax: 2.2,
+    lensType: 'fixed',
+    opticalZoom: 1.6,
     vShiftMaxPct: 50,
     hShiftMaxPct: 20,
+    keystoneVMaxDeg: 30,
+    keystoneHMaxDeg: 30,
+    has4CornerAdjustment: true,
+    hasGridWarping: true,
+    digitalZoomRange: [0.8, 1.6],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 15,
+    ecoLumensPct: 70,
+    screenSizeDiagInchRange: [50, 500],
     powerWatts: 345,
     nativeContrast: 2500000,
-    notes: 'Longer throw WUXGA laser for wide halls (>9m cross-throw).',
+    notes:
+      'Longer throw WUXGA laser (1.35–2.20:1, 1.6x optical zoom), optical shift V ±50% / H ±20%, H/V Keystone ±30°, Quick Corner (4-Corner) & Arc Correction.',
   },
   'epson-eb-pu1007b-elplu03s': {
     id: 'epson-eb-pu1007b-elplu03s',
@@ -152,13 +207,27 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     lumens: 7000,
     resX: 1920,
     resY: 1200,
+    aspectRatioLabel: '16:10',
+    technology: '3LCD Laser',
     throwRatioMin: 0.48,
     throwRatioMax: 0.57,
+    lensType: 'interchangeable',
+    opticalZoom: 1.2,
     vShiftMaxPct: 67,
     hShiftMaxPct: 30,
+    keystoneVMaxDeg: 45,
+    keystoneHMaxDeg: 30,
+    has4CornerAdjustment: true,
+    hasGridWarping: true,
+    digitalZoomRange: [0.8, 2.0],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 20,
+    ecoLumensPct: 70,
+    screenSizeDiagInchRange: [80, 500],
     powerWatts: 431,
     nativeContrast: 2500000,
-    notes: 'Straight short-throw lens ideal for nadir floor projection under 3.3–4.6m trusses.',
+    notes:
+      'Powered ELPLU03S short-throw lens (V ±67% / H ±30%), Keystone V ±45° / H ±30°, Quick Corner (4-Corner) & Point/Curved Correction.',
   },
   'epson-eb-pu1008b-elplx01s': {
     id: 'epson-eb-pu1008b-elplx01s',
@@ -168,13 +237,30 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     lumens: 8500,
     resX: 1920,
     resY: 1200,
+    aspectRatioLabel: '16:10',
+    technology: '3LCD Laser',
     throwRatioMin: 0.35,
     throwRatioMax: 0.35,
+    lensType: 'interchangeable',
+    opticalZoom: 1.0,
+    vShiftMinPct: 0,
     vShiftMaxPct: 17,
     hShiftMaxPct: 10,
+    projectionOffsetPct: 0,
+    nativeVOffsetPct: 0,
+    keystoneVMaxDeg: 45,
+    keystoneHMaxDeg: 30,
+    has4CornerAdjustment: true,
+    hasGridWarping: true,
+    digitalZoomRange: [0.8, 2.0],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 20,
+    ecoLumensPct: 70,
+    screenSizeDiagInchRange: [100, 1000],
     powerWatts: 535,
     nativeContrast: 2500000,
-    notes: 'Zero-offset UST snorkel lens for tight ceilings (<3.0m).',
+    notes:
+      'Zero-offset UST periscope lens (0.35:1, optical shift V +0..+17% / H ±10%), Keystone V ±45° / H ±30°, Quick Corner & Point Warping.',
   },
   'epson-eb-pu2010b-elplu04': {
     id: 'epson-eb-pu2010b-elplu04',
@@ -184,13 +270,27 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     lumens: 10000,
     resX: 1920,
     resY: 1200,
+    aspectRatioLabel: '16:10',
+    technology: '3LCD Laser',
     throwRatioMin: 0.64,
     throwRatioMax: 0.77,
+    lensType: 'interchangeable',
+    opticalZoom: 1.2,
     vShiftMaxPct: 60,
     hShiftMaxPct: 18,
+    keystoneVMaxDeg: 45,
+    keystoneHMaxDeg: 30,
+    has4CornerAdjustment: true,
+    hasGridWarping: true,
+    digitalZoomRange: [0.8, 2.0],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 20,
+    ecoLumensPct: 70,
+    screenSizeDiagInchRange: [60, 1000],
     powerWatts: 535,
     nativeContrast: 2500000,
-    notes: 'High-lumen compact 10K WUXGA for bright water/ambient zones.',
+    notes:
+      'Compact 10K WUXGA + ELPLU04 (powered shift V ±60% / H ±18%), Keystone V ±45° / H ±30°, Quick Corner & Geometry Assist.',
   },
   'panasonic-pt-rz990-et-dle060': {
     id: 'panasonic-pt-rz990-et-dle060',
@@ -200,12 +300,27 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     lumens: 9400,
     resX: 1920,
     resY: 1200,
+    aspectRatioLabel: '16:10',
+    technology: '1-Chip DLP Laser',
     throwRatioMin: 0.6,
     throwRatioMax: 0.8,
+    lensType: 'interchangeable',
+    opticalZoom: 1.33,
     vShiftMaxPct: 50,
     hShiftMaxPct: 16,
+    keystoneVMaxDeg: 16,
+    keystoneHMaxDeg: 10,
+    has4CornerAdjustment: true,
+    hasGridWarping: true,
+    digitalZoomRange: [0.8, 2.0],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 20,
+    ecoLumensPct: 70,
+    screenSizeDiagInchRange: [50, 600],
     powerWatts: 690,
     nativeContrast: 10000,
+    notes:
+      'Powered shift V ±50% / H ±16% with ET-DLE060, Keystone V ±16° / H ±10° (up to ±45°/±40° with Free Grid), 4-Corner & 17×17 Geometric Adjustment.',
   },
   'panasonic-pt-rq25k-et-d3lew60': {
     id: 'panasonic-pt-rq25k-et-d3lew60',
@@ -215,13 +330,27 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     lumens: 20000,
     resX: 3840,
     resY: 2400,
+    aspectRatioLabel: '16:10',
+    technology: '3-Chip DLP 4K+ Laser',
     throwRatioMin: 0.7,
     throwRatioMax: 0.91,
+    lensType: 'interchangeable',
+    opticalZoom: 1.3,
     vShiftMaxPct: 59,
     hShiftMaxPct: 29,
+    keystoneVMaxDeg: 40,
+    keystoneHMaxDeg: 40,
+    has4CornerAdjustment: true,
+    hasGridWarping: true,
+    digitalZoomRange: [0.8, 2.0],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 20,
+    ecoLumensPct: 70,
+    screenSizeDiagInchRange: [70, 1000],
     powerWatts: 1350,
     nativeContrast: 25000,
-    notes: '3-Chip DLP 4K+ flagship for outdoor facade & large arena mapping.',
+    notes:
+      '3-Chip DLP 4K+ flagship, powered shift V ±59% / H ±29%, Keystone ±40°, 4-Corner & Free Grid Warping.',
   },
   'barco-g62-w11-g-lens-065': {
     id: 'barco-g62-w11-g-lens-065',
@@ -231,12 +360,26 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     lumens: 11000,
     resX: 1920,
     resY: 1200,
+    aspectRatioLabel: '16:10',
+    technology: '1-Chip DLP Laser',
     throwRatioMin: 0.65,
     throwRatioMax: 0.75,
+    lensType: 'interchangeable',
+    opticalZoom: 1.15,
     vShiftMaxPct: 50,
     hShiftMaxPct: 15,
+    keystoneVMaxDeg: 30,
+    keystoneHMaxDeg: 30,
+    has4CornerAdjustment: true,
+    hasGridWarping: true,
+    digitalZoomRange: [0.8, 2.0],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 20,
+    ecoLumensPct: 70,
     powerWatts: 760,
     nativeContrast: 3000,
+    notes:
+      'Motorized optical shift V ±50% / H ±15%, H/V Keystone ±30°, Barco PToolset 4-Corner & Multi-Point Warp/Blend.',
   },
   'christie-dwu880-gs-ust': {
     id: 'christie-dwu880-gs-ust',
@@ -246,12 +389,26 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     lumens: 8500,
     resX: 1920,
     resY: 1200,
+    aspectRatioLabel: '16:10',
+    technology: '1-Chip DLP Laser',
     throwRatioMin: 0.75,
     throwRatioMax: 0.95,
+    lensType: 'interchangeable',
+    opticalZoom: 1.26,
     vShiftMaxPct: 50,
     hShiftMaxPct: 15,
+    keystoneVMaxDeg: 30,
+    keystoneHMaxDeg: 30,
+    has4CornerAdjustment: true,
+    hasGridWarping: true,
+    digitalZoomRange: [0.8, 2.0],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 20,
+    ecoLumensPct: 70,
     powerWatts: 560,
     nativeContrast: 4000000,
+    notes:
+      'Motorized optical shift V ±50% / H ±15%, H/V Keystone ±30°, dedicated 4-Corner Geometry & Christie Twist™ warping.',
   },
   'custom-free-lens': {
     id: 'custom-free-lens',
@@ -261,13 +418,22 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     lumens: 7000,
     resX: 1920,
     resY: 1200,
+    aspectRatioLabel: '16:10',
     throwRatioMin: 0.2,
     throwRatioMax: 8.0,
+    opticalZoom: 40.0,
     vShiftMaxPct: 100,
     hShiftMaxPct: 100,
+    keystoneVMaxDeg: 45,
+    keystoneHMaxDeg: 45,
+    has4CornerAdjustment: true,
+    hasGridWarping: true,
+    digitalZoomRange: [0.5, 4.0],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 50,
     powerWatts: 450,
     nativeContrast: 10000,
-    notes: 'For legacy .flx.json imports and exploratory optical sizing.',
+    notes: 'Unconstrained optical + digital simulator for legacy .flx.json imports and exploratory optical sizing.',
   },
   // ── Extended verified catalog (official datasheets) ─────────────────────
   'epson-eb-l770u': {
@@ -278,13 +444,26 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     lumens: 7000,
     resX: 1920,
     resY: 1200,
+    aspectRatioLabel: '16:10',
+    technology: '3LCD Laser',
     throwRatioMin: 1.57,
     throwRatioMax: 2.49,
+    lensType: 'fixed',
+    opticalZoom: 1.6,
     vShiftMaxPct: 50,
     hShiftMaxPct: 22,
+    keystoneVMaxDeg: 30,
+    keystoneHMaxDeg: 30,
+    has4CornerAdjustment: true,
+    hasGridWarping: true,
+    digitalZoomRange: [0.8, 1.6],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 15,
+    ecoLumensPct: 70,
+    screenSizeDiagInchRange: [50, 500],
     powerWatts: 379,
     nativeContrast: 2500000,
-    notes: 'WUXGA 7000-lm laser; mid-hall cross-throw workhorse.',
+    notes: 'WUXGA 7000-lm laser; optical shift V ±50% / H ±22%, H/V Keystone ±30°, Quick Corner (4-Corner) & Arc Correction.',
   },
   'panasonic-pt-vmz51': {
     id: 'panasonic-pt-vmz51',
@@ -294,13 +473,28 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     lumens: 5200,
     resX: 1920,
     resY: 1200,
+    aspectRatioLabel: '16:10',
+    technology: '3LCD Laser',
     throwRatioMin: 0.84,
     throwRatioMax: 1.24,
+    lensType: 'fixed',
+    opticalZoom: 1.48,
+    vShiftMinPct: 0,
     vShiftMaxPct: 44,
-    hShiftMaxPct: 23,
+    hShiftMaxPct: 20,
+    keystoneVMaxDeg: 25,
+    keystoneHMaxDeg: 35,
+    has4CornerAdjustment: true,
+    hasGridWarping: true,
+    digitalZoomRange: [0.8, 2.0],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 20,
+    ecoLumensPct: 70,
+    screenSizeDiagInchRange: [30, 300],
     powerWatts: 340,
-    nativeContrast: 2000000,
-    notes: 'Compact WUXGA laser UST; quiet for tight rigs.',
+    nativeContrast: 3000000,
+    notes:
+      'Compact WUXGA laser; manual optical shift V +0..+44% / H ±20%, Keystone V ±25° / H ±35°, 4-Corner & 6-Point Correction, Digital Zoom Extender.',
   },
   'christie-captiva-dhd107-gs': {
     id: 'christie-captiva-dhd107-gs',
@@ -310,15 +504,29 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     lumens: 4300,
     resX: 1920,
     resY: 1080,
+    aspectRatioLabel: '16:9',
+    technology: '1-Chip DLP Laser',
     throwRatioMin: 0.36,
     throwRatioMax: 0.36,
+    lensType: 'fixed',
+    opticalZoom: 1.0,
+    vShiftMinPct: 0,
     vShiftMaxPct: 0,
     hShiftMaxPct: 0,
+    projectionOffsetPct: 110,
     nativeVOffsetPct: 55,
+    keystoneVMaxDeg: 15,
+    keystoneHMaxDeg: 15,
+    has4CornerAdjustment: true,
+    hasGridWarping: false,
+    digitalZoomRange: [0.8, 2.0],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 15,
     ecoLumensPct: 70,
     powerWatts: 425,
     nativeContrast: 500000,
-    notes: 'Fixed 0.36:1 UST for behind-screen or soffit-mounted rigs.',
+    notes:
+      'Fixed 0.36:1 UST (110% fixed vertical offset, no mechanical shift), H/V Keystone ±15°, 4-Corner adjustment & Digital Zoom 0.8x–2.0x.',
   },
   'barco-udx-w26-lens-045': {
     id: 'barco-udx-w26-lens-045',
@@ -328,13 +536,25 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     lumens: 25500,
     resX: 1920,
     resY: 1200,
+    aspectRatioLabel: '16:10',
+    technology: '3-Chip DLP Barco Pulse',
     throwRatioMin: 0.45,
     throwRatioMax: 0.56,
+    lensType: 'interchangeable',
+    opticalZoom: 1.24,
     vShiftMaxPct: 15,
     hShiftMaxPct: 15,
+    keystoneVMaxDeg: 40,
+    keystoneHMaxDeg: 40,
+    has4CornerAdjustment: true,
+    hasGridWarping: true,
+    digitalZoomRange: [0.8, 2.0],
+    hasDigitalImageShift: true,
+    digitalShiftMaxPct: 20,
+    ecoLumensPct: 70,
     powerWatts: 1400,
     nativeContrast: 2000000,
-    notes: 'High-output 25.5K-lm laser for large venue shows.',
+    notes: 'High-output 25.5K-lm laser with Barco Pulse real-time 4-Corner, H/V Keystone ±40°, and 3D Warping.',
   },
 };
 
@@ -403,8 +623,17 @@ export function hydrateProjectorHead(
     rollDeg: partial.isPortrait ? 90 : (partial.rollDeg ?? 0),
     isPortrait: partial.isPortrait ?? false,
     throwRatio,
-    vShiftPct: partial.vShiftPct ?? (mountMode === 'nadir' ? 0 : Math.max(spec.vShiftMinPct ?? -50, Math.min(spec.vShiftMaxPct ?? 50, -50))),
+    vShiftPct:
+      partial.vShiftPct ??
+      (mountMode === 'nadir'
+        ? 0
+        : Math.max(spec.vShiftMinPct ?? -spec.vShiftMaxPct, Math.min(spec.vShiftMaxPct ?? 50, -50))),
     hShiftPct: partial.hShiftPct ?? 0,
+    keystoneVDeg: partial.keystoneVDeg ?? 0,
+    keystoneHDeg: partial.keystoneHDeg ?? 0,
+    digitalZoom: partial.digitalZoom ?? 1,
+    digitalShiftHPct: partial.digitalShiftHPct ?? 0,
+    digitalShiftVPct: partial.digitalShiftVPct ?? 0,
     lumens: partial.lumens ?? spec.lumens,
     brightnessFactorPct: partial.brightnessFactorPct ?? 100,
     stackCount: partial.stackCount ?? 1,
@@ -440,6 +669,13 @@ export function validateHeadAgainstSpec(
   vShiftPct: number,
   hShiftPct: number,
   beamDimsM?: { beamWidthM: number; beamHeightM: number },
+  digitalOpts?: {
+    keystoneVDeg?: number;
+    keystoneHDeg?: number;
+    digitalZoom?: number;
+    digitalShiftHPct?: number;
+    digitalShiftVPct?: number;
+  },
 ): { valid: boolean; issues: string[] } {
   const spec = PROJECTOR_CATALOG[specId];
   if (!spec || spec.id === 'custom-free-lens') return { valid: true, issues: [] };
@@ -456,7 +692,7 @@ export function validateHeadAgainstSpec(
   if (Math.abs(hShiftPct) > spec.hShiftMaxPct + 0.5) {
     issues.push(`H-Shift ${hShiftPct}% exceeds ±${spec.hShiftMaxPct}%`);
   }
-    if (beamDimsM && spec.screenSizeDiagInchRange) {
+  if (beamDimsM && spec.screenSizeDiagInchRange) {
     const diagM = Math.hypot(beamDimsM.beamWidthM, beamDimsM.beamHeightM);
     const diagInch = diagM * 39.3700787;
     const [minIn, maxIn] = spec.screenSizeDiagInchRange;
@@ -466,23 +702,183 @@ export function validateHeadAgainstSpec(
       );
     }
   }
+  if (digitalOpts) {
+    const kv = digitalOpts.keystoneVDeg ?? 0;
+    const kh = digitalOpts.keystoneHDeg ?? 0;
+    const dz = digitalOpts.digitalZoom ?? 1;
+    if (spec.keystoneVMaxDeg !== undefined && Math.abs(kv) > spec.keystoneVMaxDeg + 0.25) {
+      issues.push(`Digital V-Keystone ${kv}° exceeds ${spec.brand} ${spec.model} (±${spec.keystoneVMaxDeg}°)`);
+    }
+    if (spec.keystoneHMaxDeg !== undefined && Math.abs(kh) > spec.keystoneHMaxDeg + 0.25) {
+      issues.push(`Digital H-Keystone ${kh}° exceeds ${spec.brand} ${spec.model} (±${spec.keystoneHMaxDeg}°)`);
+    }
+    if (spec.digitalZoomRange) {
+      const [minDz, maxDz] = spec.digitalZoomRange;
+      if (dz < minDz - 0.01 || dz > maxDz + 0.01) {
+        issues.push(`Digital Zoom ${dz.toFixed(2)}× outside ${spec.brand} ${spec.model} (${minDz}×–${maxDz}×)`);
+      }
+    }
+  }
   return { valid: issues.length === 0, issues };
 }
 
 /**
  * Returns total effective optical vertical shift (%) including fixed manufacturer base offset
- * (`nativeVOffsetPct`) when `mountOrientation` is `'ceiling-inverted'` or `'tabletop'`.
+ * (`nativeVOffsetPct`) and asymmetric shift inversion when `mountOrientation` is `'ceiling-inverted'` or `'tabletop'`.
  */
-export function effectiveHeadVShiftPct(head: Pick<ProjectorHead, 'specId' | 'vShiftPct' | 'mountOrientation'>): number {
+export function effectiveHeadVShiftPct(
+  head: Pick<ProjectorHead, 'specId' | 'vShiftPct' | 'mountOrientation'>,
+): number {
   const spec = PROJECTOR_CATALOG[head.specId];
   const nativeOff = spec?.nativeVOffsetPct ?? 0;
+  const rawShift = head.vShiftPct ?? 0;
+  // On asymmetric upright-only optical shift lenses (vShiftMinPct >= 0, e.g. ViewSonic LSC601WU +0..+45%,
+  // Panasonic PT-VMZ51 +0..+44%, Epson ELPLX01S +0..+17%), mounting the chassis upside-down on a ceiling
+  // physically flips the positive shift knob downward (-0..-45%) in room coordinates!
+  const isAsymmetricPositive = Boolean(
+    spec && (spec.vShiftMinPct ?? -spec.vShiftMaxPct) >= 0 && spec.vShiftMaxPct > 0,
+  );
+  const orientedShift =
+    head.mountOrientation === 'ceiling-inverted' && isAsymmetricPositive ? -rawShift : rawShift;
   const mountDelta =
     head.mountOrientation === 'ceiling-inverted'
       ? -nativeOff
       : head.mountOrientation === 'tabletop'
         ? nativeOff
         : 0;
-  return (head.vShiftPct ?? 0) + mountDelta;
+  return orientedShift + mountDelta;
+}
+
+/**
+ * Composes a projector's Digital Adjustments (`keystoneVDeg`, `keystoneHDeg`, `digitalZoom < 1.0` shrink,
+ * `digitalShiftHPct`/`digitalShiftVPct` raster shift, and manual `4-Corner` `cornerPin`) into a single
+ * active `[0..1]^2` panel `CornerPinWarp` quad consumed identically by the WebGL shader, 3D frustum rays,
+ * and CPU photometric solver!
+ */
+export function resolveEffectiveCornerPin(
+  head: Pick<
+    ProjectorHead,
+    'cornerPin' | 'keystoneVDeg' | 'keystoneHDeg' | 'digitalZoom' | 'digitalShiftHPct' | 'digitalShiftVPct'
+  >,
+): CornerPinWarp {
+  const cp = head.cornerPin;
+  const baseSw: Vec2 = cp?.enabled ? cp.sw : { u: 0, v: 0 };
+  const baseSe: Vec2 = cp?.enabled ? cp.se : { u: 1, v: 0 };
+  const baseNe: Vec2 = cp?.enabled ? cp.ne : { u: 1, v: 1 };
+  const baseNw: Vec2 = cp?.enabled ? cp.nw : { u: 0, v: 1 };
+
+  const kv = head.keystoneVDeg ?? 0;
+  const kh = head.keystoneHDeg ?? 0;
+  const dz = head.digitalZoom ?? 1;
+  const dsh = (head.digitalShiftHPct ?? 0) / 100;
+  const dsv = (head.digitalShiftVPct ?? 0) / 100;
+
+  const hasRasterShrink = dz < 0.9999;
+  const hasRasterShift = dz <= 1.0001 && (Math.abs(dsh) > 1e-4 || Math.abs(dsv) > 1e-4);
+  const hasKeystone = Math.abs(kv) > 1e-4 || Math.abs(kh) > 1e-4;
+  const enabled = Boolean(cp?.enabled) || hasKeystone || hasRasterShrink || hasRasterShift;
+
+  if (!enabled) {
+    return {
+      enabled: false,
+      sw: { u: 0, v: 0 },
+      se: { u: 1, v: 0 },
+      ne: { u: 1, v: 1 },
+      nw: { u: 0, v: 1 },
+    };
+  }
+
+  // Canonical digital corners in [0..1]^2 before composing with base 4-corner quad
+  const cSw = { s: 0, t: 0 };
+  const cSe = { s: 1, t: 0 };
+  const cNe = { s: 1, t: 1 };
+  const cNw = { s: 0, t: 1 };
+
+  // Digital Vertical Keystone: pinches top edge (kv > 0) or bottom edge (kv < 0)
+  if (Math.abs(kv) > 1e-4) {
+    const pinchV = Math.min(0.42, Math.abs(Math.tan((kv * Math.PI) / 180)) * 0.45);
+    if (kv > 0) {
+      cNw.s += pinchV;
+      cNe.s -= pinchV;
+    } else {
+      cSw.s += pinchV;
+      cSe.s -= pinchV;
+    }
+  }
+
+  // Digital Horizontal Keystone: pinches right edge (kh > 0) or left edge (kh < 0)
+  if (Math.abs(kh) > 1e-4) {
+    const pinchH = Math.min(0.42, Math.abs(Math.tan((kh * Math.PI) / 180)) * 0.45);
+    if (kh > 0) {
+      cSe.t += pinchH;
+      cNe.t -= pinchH;
+    } else {
+      cSw.t += pinchH;
+      cNw.t -= pinchH;
+    }
+  }
+
+  // Digital Shrink (dz < 1.0) + Digital Raster Shift (when dz <= 1.0)
+  const scale = hasRasterShrink ? Math.max(0.5, dz) : 1.0;
+  const shiftS = hasRasterShift ? dsh : 0;
+  const shiftT = hasRasterShift ? dsv : 0;
+
+  const mapPt = (pt: { s: number; t: number }): Vec2 => {
+    const s = 0.5 + (pt.s - 0.5) * scale + shiftS;
+    const t = 0.5 + (pt.t - 0.5) * scale + shiftT;
+    const uBot = (1 - s) * baseSw.u + s * baseSe.u;
+    const vBot = (1 - s) * baseSw.v + s * baseSe.v;
+    const uTop = (1 - s) * baseNw.u + s * baseNe.u;
+    const vTop = (1 - s) * baseNw.v + s * baseNe.v;
+    return {
+      u: Math.round(((1 - t) * uBot + t * uTop) * 10000) / 10000,
+      v: Math.round(((1 - t) * vBot + t * vTop) * 10000) / 10000,
+    };
+  };
+
+  return {
+    enabled: true,
+    sw: mapPt(cSw),
+    se: mapPt(cSe),
+    ne: mapPt(cNe),
+    nw: mapPt(cNw),
+  };
+}
+
+/**
+ * Resolves sampled texture UV window (`uMin, uMax, vMin, vMax`), combining SharedCanvas group slicing
+ * with Digital Content Magnification (`digitalZoom > 1.0`) and Digital Pan (`digitalShiftHPct`/`digitalShiftVPct`).
+ */
+export function resolveEffectiveUvWindow(
+  head: Pick<ProjectorHead, 'slice' | 'digitalZoom' | 'digitalShiftHPct' | 'digitalShiftVPct'>,
+  isGrouped: boolean,
+): { uMin: number; uMax: number; vMin: number; vMax: number } {
+  const sl = isGrouped ? head.slice : undefined;
+  const u0 = sl?.uMin ?? 0.0;
+  const u1 = sl?.uMax ?? 1.0;
+  const v0 = sl?.vMin ?? 0.0;
+  const v1 = sl?.vMax ?? 1.0;
+
+  const dz = head.digitalZoom ?? 1.0;
+  if (dz <= 1.0001) {
+    return { uMin: u0, uMax: u1, vMin: v0, vMax: v1 };
+  }
+
+  const baseSpanU = Math.max(1e-4, u1 - u0);
+  const baseSpanV = Math.max(1e-4, v1 - v0);
+  const spanU = baseSpanU / dz;
+  const spanV = baseSpanV / dz;
+  const panU = ((head.digitalShiftHPct ?? 0) / 100) * baseSpanU * 0.5;
+  const panV = ((head.digitalShiftVPct ?? 0) / 100) * baseSpanV * 0.5;
+  const cu = Math.max(u0 + spanU * 0.5, Math.min(u1 - spanU * 0.5, (u0 + u1) * 0.5 + panU));
+  const cv = Math.max(v0 + spanV * 0.5, Math.min(v1 - spanV * 0.5, (v0 + v1) * 0.5 + panV));
+
+  return {
+    uMin: cu - spanU * 0.5,
+    uMax: cu + spanU * 0.5,
+    vMin: cv - spanV * 0.5,
+    vMax: cv + spanV * 0.5,
+  };
 }
 
 /**

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { computeAtmosphereExtinction } from './atmosphere';
 import { applyHomographyUV, evaluatePolygonMasks, evaluateQuadEdgeBlend, solveInverseHomography } from './blending';
-import { effectiveHeadLumens, getProjectorSpec } from './catalog';
+import { effectiveHeadLumens, getProjectorSpec, resolveEffectiveCornerPin } from './catalog';
 import { ensureDefaultMagicSplashMesh, raycastVenue, resolveVenueFloorZones } from './geometry';
 import { computeProjectorMatrices, projectorRasterRay, type ProjectorMatrices } from './optics';
 import type {
@@ -56,7 +56,7 @@ function prepareActiveProjectors(project: VeldLuxProject): PreparedProjector[] {
         head,
         group,
         matrices: computeProjectorMatrices(head),
-        invHomography: solveInverseHomography(head.cornerPin),
+        invHomography: solveInverseHomography(resolveEffectiveCornerPin(head)),
         effLumens,
         nativeContrast: spec.nativeContrast ?? 10000,
         surfNormal,

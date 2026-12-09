@@ -55,6 +55,7 @@ export interface MeasurePoints {
 
 export type ViewportInteractionTool =
   | 'select'
+  | 'edit-3d'
   | 'pick-target'
   | 'place-1click'
   | 'place-2click'
@@ -123,6 +124,8 @@ interface Viewport3DProps {
   onFocusSelected?: () => void;
   onUpdateScaleFigure?: (figure: ScaleFigure) => void;
   onAddScaleFigure?: (kind?: ScaleFigure['kind']) => void;
+  onCycleProjector?: (dir: -1 | 1) => void;
+  onFocusInspector?: () => void;
 }
 
 const SHADOW_ATLAS_FALLBACK = 2048;
@@ -749,6 +752,8 @@ function VenueMeshRenderer({
   ]);
 
   const handleLayerMeshClick = (layerId: string, e: ThreeEvent<MouseEvent>) => {
+    // Ignore orbit camera drags (e.delta > 4px) and lock 3D building clicks in default 'select' (Projectors) mode
+    if (e.delta > 4 || viewportTool === 'select') return;
     e.stopPropagation();
     const worldNormal = new THREE.Vector3(0, 1, 0);
     if (e.face?.normal) {
@@ -774,7 +779,9 @@ function VenueMeshRenderer({
       onPickSurfaceAction?.(pick);
       return;
     }
-    onSelectLayer?.(layerId);
+    if (viewportTool === 'edit-3d') {
+      onSelectLayer?.(layerId);
+    }
   };
 
   const hasIsolated = project.venue.layers.some((l) => l.isolated);
@@ -822,6 +829,8 @@ function VenueMeshRenderer({
     };
   }, [partitionHighlightGeos]);
 
+  const venueRaycast = viewportTool === 'select' ? () => null : undefined;
+
   return (
     <group name="venue-real-meshes">
       {project.venue.layers.map((layer) => {
@@ -841,6 +850,7 @@ function VenueMeshRenderer({
               key={layer.id}
               geometry={geo}
               material={mat}
+              raycast={venueRaycast}
               onClick={(e) => handleLayerMeshClick(layer.id, e)}
             />
           );
@@ -851,6 +861,7 @@ function VenueMeshRenderer({
             <mesh
               key={layer.id}
               geometry={geo}
+              raycast={venueRaycast}
               onClick={(e) => handleLayerMeshClick(layer.id, e)}
             >
               <meshStandardMaterial
@@ -871,6 +882,7 @@ function VenueMeshRenderer({
             key={layer.id}
             geometry={geo}
             material={occMat}
+            raycast={venueRaycast}
             onClick={(e) => handleLayerMeshClick(layer.id, e)}
           />
         );
@@ -960,6 +972,7 @@ function VenueMeshRenderer({
               key={b.layerId}
               geometry={geo}
               material={floorMat}
+              raycast={venueRaycast}
               onClick={(e) => handleLayerMeshClick(b.layerId, e)}
             />
           );
@@ -970,7 +983,7 @@ function VenueMeshRenderer({
         !project.venue.layers.some((l) => l.role === 'truss' && layerGeometries.has(l.id)) &&
         project.venue.trusses.map((tr) => (
           <group key={tr.id} position={[tr.position.x, tr.yBottom + 0.12, tr.position.z]}>
-            <mesh rotation={[0, tr.axis === 'z' ? Math.PI / 2 : 0, 0]}>
+            <mesh raycast={() => null} rotation={[0, tr.axis === 'z' ? Math.PI / 2 : 0, 0]}>
               <boxGeometry args={[tr.spanLength, 0.22, 0.18]} />
               <meshStandardMaterial color="#475569" metalness={0.65} roughness={0.35} />
             </mesh>
@@ -1045,8 +1058,7 @@ function ProjectorBodyVisual({
           : color;
 
   const [sw, se, ne, nw] = frustum.rawCorners3D;
-  const activeCorners =
-    head.cornerPin?.enabled && frustum.activeQuad3D ? frustum.activeQuad3D : frustum.rawCorners3D;
+  const activeCorners = frustum.activeQuad3D ?? frustum.rawCorners3D;
   const [asw, ase, ane, anw] = activeCorners;
 
   return (
@@ -1056,10 +1068,16 @@ function ProjectorBodyVisual({
         position={[head.position.x, head.position.y, head.position.z]}
         quaternion={quat}
         onClick={(e) => {
+          if (e.delta > 6) return;
           e.stopPropagation();
           onSelect();
         }}
       >
+        {/* Invisible enlarged hit-proxy sphere (WCAG 2.5.8 >= 24x24 CSS px target at full-venue zoom while preserving 1:1 0.38m chassis visuals) */}
+        <mesh>
+          <sphereGeometry args={[0.68, 12, 12]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        </mesh>
         <mesh>
           <boxGeometry args={[0.38, 0.13, 0.34]} />
           <meshStandardMaterial
@@ -1151,7 +1169,7 @@ function ProjectorBodyVisual({
                 <sphereGeometry args={[0.09, 12, 12]} />
                 <meshBasicMaterial color="#facc15" />
               </mesh>
-              {head.cornerPin?.enabled && frustum.activeQuad3D && (
+              {frustum.activeQuad3D && (
                 <Line
                   points={[
                     [sw.x, sw.y, sw.z],
@@ -1843,6 +1861,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onFocusSelected,
   onUpdateScaleFigure,
   onAddScaleFigure,
+  onCycleProjector,
+  onFocusInspector,
 }) => {
   const [contextEpoch, setContextEpoch] = useState(0);
   const [dragOver, setDragOver] = useState(false);
@@ -1959,8 +1979,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           toneMappingExposure: visualMode === 'simulation' ? 0.95 : 1.08,
         }}
         onPointerMissed={() => {
-          if (activeTool === 'select' && !gizmoDragging) {
-            onSelect(null);
+          // Sticky Projector Inspector: clicking empty 3D space or orbiting never closes active projector settings.
+          // Only clear a selected 3D mesh layer when actively working in 'edit-3d' mode.
+          if (activeTool === 'edit-3d' && !gizmoDragging) {
             onSelectLayer?.(null);
           }
         }}
@@ -2239,219 +2260,261 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         </div>
       )}
 
-      {/* Selected Projector Real-Time Optical & Physical Dimension HUD */}
-      {selectedProjectorHud && (
-        <div
-          data-testid="selected-projector-hud"
-          className="pointer-events-none absolute bottom-14 left-3 z-20 max-w-xl rounded-lg border border-cyan-500/40 bg-[#090d14]/92 px-3 py-1.5 font-mono text-[10px] text-slate-200 shadow-2xl backdrop-blur"
-        >
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-            <span className="font-sans text-[11px] font-semibold text-cyan-200">
-              {selectedProjectorHud.pj.name}
-            </span>
-            <span className="text-slate-400">
-              {selectedProjectorHud.spec.brand} {selectedProjectorHud.spec.model}
-            </span>
-            <span className="text-cyan-300">
-              TR {selectedProjectorHud.pj.throwRatio.toFixed(2)}:1 ({selectedProjectorHud.frustum.fovHorizDeg}°×{selectedProjectorHud.frustum.fovVertDeg}°)
-            </span>
-            <span className="text-white">
-              Throw <strong>{selectedProjectorHud.frustum.axialThrowM.toFixed(2)}m</strong>
-            </span>
-            <span className="text-emerald-300">
-              Size <strong>{selectedProjectorHud.frustum.nominalWidthM.toFixed(2)}×{selectedProjectorHud.frustum.nominalHeightM.toFixed(2)}m</strong> ({selectedProjectorHud.frustum.diagInches}&quot;)
-            </span>
-            <span className="text-slate-300">
-              Pitch {selectedProjectorHud.frustum.pitchDeg}° · Yaw {selectedProjectorHud.frustum.yawDeg}° · VShift {selectedProjectorHud.frustum.effectiveVShiftPct}%
-            </span>
-            <span className="text-amber-300">
-              {selectedProjectorHud.effLm} lm → <strong>{selectedProjectorHud.frustum.centerLux} lx</strong> · {selectedProjectorHud.frustum.pixelDensityMmPerPx} mm/px
-            </span>
-            {selectedProjectorHud.pj.cornerPin?.enabled && (
-              <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-bold text-cyan-200 ring-1 ring-cyan-400/40">
-                WARP CROP
-              </span>
-            )}
-            <span
-              className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
-                selectedProjectorHud.frustum.clearance === 'ok'
-                  ? 'bg-emerald-500/20 text-emerald-300'
-                  : 'bg-rose-500/25 text-rose-200'
-              }`}
-            >
-              {selectedProjectorHud.frustum.clearance === 'ok'
-                ? 'SPEC OK'
-                : selectedProjectorHud.frustum.clearance.toUpperCase()}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Bottom-Center Interactive 3D Editor, Gizmo Mode & Placement Toolbar */}
-      <div
-        data-testid="viewport-tool-bar"
-        className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 flex-wrap items-center gap-1 rounded-lg border border-slate-700/90 bg-[#0d121b]/95 px-1.5 py-1 text-[11px] shadow-xl backdrop-blur"
-      >
-        {hasTransformableSelection && onGizmoModeChange && (
+      {/* Non-Overlapping Bottom Viewport Stack: Projector HUD / 3D Layer Bar / Tool Hint / 3D Toolbar */}
+      <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex flex-col items-center gap-1.5">
+        {selectedProjectorHud && (
           <div
-            data-testid="gizmo-mode-switcher"
-            className="mr-1 flex items-center gap-0.5 border-r border-slate-700 pr-1.5"
+            data-testid="selected-projector-hud"
+            className="pointer-events-auto max-w-full rounded-lg border border-cyan-500/40 bg-[#090d14]/92 px-3 py-1.5 font-mono text-[10px] text-slate-200 shadow-2xl backdrop-blur"
           >
-            {([
-              ['translate', 'gizmo-mode-translate', 'Move (G)'],
-              ['rotate', 'gizmo-mode-rotate', 'Rotate (R)'],
-              ['aim', 'gizmo-mode-aim', 'Aim (T)'],
-            ] as const).map(([gm, tid, lbl]) => (
-              <button
-                key={gm}
-                type="button"
-                data-testid={tid}
-                onClick={() => onGizmoModeChange(gm)}
-                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
-                  gizmoMode === gm
-                    ? 'bg-amber-500/30 text-amber-200 ring-1 ring-amber-400/60'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              {onCycleProjector && effectiveProject.projectors.length > 1 && (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-testid="hud-prev-projector-btn"
+                    aria-label="Previous projector ([)"
+                    title="Select previous projector ([)"
+                    onClick={() => onCycleProjector(-1)}
+                    className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded border border-slate-700 bg-slate-800/90 px-1.5 font-sans text-[10px] font-semibold text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200"
+                  >
+                    ‹ [
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="hud-next-projector-btn"
+                    aria-label="Next projector (])"
+                    title="Select next projector (])"
+                    onClick={() => onCycleProjector(1)}
+                    className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded border border-slate-700 bg-slate-800/90 px-1.5 font-sans text-[10px] font-semibold text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200"
+                  >
+                    ] ›
+                  </button>
+                </div>
+              )}
+              <span className="font-sans text-[11px] font-semibold text-cyan-200">
+                {selectedProjectorHud.pj.name}
+              </span>
+              <span className="text-slate-400">
+                {selectedProjectorHud.spec.brand} {selectedProjectorHud.spec.model}
+              </span>
+              <span className="text-cyan-300">
+                TR {selectedProjectorHud.pj.throwRatio.toFixed(2)}:1 ({selectedProjectorHud.frustum.fovHorizDeg}°×{selectedProjectorHud.frustum.fovVertDeg}°)
+              </span>
+              <span className="text-white">
+                Throw <strong>{selectedProjectorHud.frustum.axialThrowM.toFixed(2)}m</strong>
+              </span>
+              <span className="text-emerald-300">
+                Size <strong>{selectedProjectorHud.frustum.nominalWidthM.toFixed(2)}×{selectedProjectorHud.frustum.nominalHeightM.toFixed(2)}m</strong> ({selectedProjectorHud.frustum.diagInches}&quot;)
+              </span>
+              <span className="text-slate-300">
+                Pitch {selectedProjectorHud.frustum.pitchDeg}° · Yaw {selectedProjectorHud.frustum.yawDeg}° · VShift {selectedProjectorHud.frustum.effectiveVShiftPct}%
+              </span>
+              <span className="text-amber-300">
+                {selectedProjectorHud.effLm} lm → <strong>{selectedProjectorHud.frustum.centerLux} lx</strong> · {selectedProjectorHud.frustum.pixelDensityMmPerPx} mm/px
+              </span>
+              {(selectedProjectorHud.frustum.activeQuad3D ||
+                (selectedProjectorHud.pj.digitalZoom ?? 1) !== 1) && (
+                <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-bold text-cyan-200 ring-1 ring-cyan-400/40">
+                  DIGITAL WARP
+                </span>
+              )}
+              <span
+                className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                  selectedProjectorHud.frustum.clearance === 'ok'
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-rose-500/25 text-rose-200'
                 }`}
               >
-                {lbl}
-              </button>
-            ))}
+                {selectedProjectorHud.frustum.clearance === 'ok'
+                  ? 'SPEC OK'
+                  : selectedProjectorHud.frustum.clearance.toUpperCase()}
+              </span>
+              {onFocusInspector && (
+                <button
+                  type="button"
+                  data-testid="hud-focus-inspector-btn"
+                  onClick={() => onFocusInspector()}
+                  title="Jump keyboard focus directly to Projector Settings panel (I)"
+                  className="inline-flex min-h-[24px] items-center rounded border border-cyan-500/50 bg-cyan-500/15 px-2 font-sans text-[10px] font-semibold text-cyan-200 hover:bg-cyan-500/30"
+                >
+                  Settings (I)
+                </button>
+              )}
+            </div>
           </div>
         )}
-        {([
-          ['select', 'tool-select-btn', 'Select / Edit 3D'],
-          ['pick-target', 'tool-pick-target-btn', 'Pick Wall / Floor'],
-          ['place-1click', 'tool-place-1click-btn', 'Place PJ (1-Click)'],
-          ['place-2click', 'tool-place-2click-btn', 'Mount → Aim (2-Click)'],
-        ] as const).map(([mode, tid, label]) => (
-          <button
-            key={mode}
-            type="button"
-            data-testid={tid}
-            onClick={() => onViewportToolChange?.(mode)}
-            className={`rounded px-2 py-1 font-medium transition ${
-              activeTool === mode
-                ? 'bg-cyan-600/35 text-cyan-200 ring-1 ring-cyan-400/60'
-                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-        {onAddScaleFigure && project.workspaceMode !== 'simulate' && (
-          <button
-            type="button"
-            data-testid="viewport-add-person-btn"
-            onClick={() => onAddScaleFigure('adult')}
-            title="Place a draggable 1.72m human scale figure onto the venue floor"
-            className="rounded border border-slate-700 bg-slate-800/80 px-2 py-1 text-[10px] font-medium text-cyan-200 hover:border-cyan-500/50 hover:bg-slate-800"
-          >
-            + Person
-          </button>
-        )}
-        {(activeTool === 'place-1click' || activeTool === 'place-2click') && (
-          <select
-            aria-label="Projector model for 3D click placement"
-            data-testid="viewport-place-spec-select"
-            value={placeSpecId}
-            onChange={(e) => onPlaceSpecIdChange?.(e.target.value)}
-            className="ml-1 max-w-[165px] rounded border border-slate-700 bg-[#090d14] px-1.5 py-1 text-[10px] text-cyan-200"
-          >
-            {Object.values(PROJECTOR_CATALOG).map((spec) => (
-              <option key={spec.id} value={spec.id}>
-                {spec.brand} {spec.model}
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
 
-      {/* Contextual 2-Click / Surface Target Hint Pill */}
-      {activeTool !== 'select' && activeTool !== 'measure' && (
-        <div
-          data-testid="viewport-tool-hint"
-          className="pointer-events-none absolute bottom-14 left-1/2 z-20 -translate-x-1/2 rounded-full border border-cyan-500/40 bg-[#090d14]/90 px-3 py-1 text-[11px] text-cyan-200 shadow-lg"
-        >
-          {activeTool === 'pick-target'
-            ? 'Click any 3D wall or floor in the viewport to toggle it as a projection target'
-            : activeTool === 'place-1click'
-              ? 'Click any wall or floor surface to place and aim projector inward'
-              : pendingMountPoint
-                ? 'Step 2/2: Click the target wall or floor to aim the mounted projector'
-                : 'Step 1/2: Click a ceiling/truss mount point in the 3D scene'}
-        </div>
-      )}
+        {selectedLayer && (
+          <div
+            data-testid="selected-3d-object-bar"
+            className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-lg border border-cyan-500/45 bg-[#0d121b]/95 px-3 py-1.5 text-[11px] shadow-2xl backdrop-blur"
+          >
+            <span className="max-w-[150px] truncate font-semibold text-cyan-200">
+              {selectedLayer.name}
+            </span>
+            <span className="font-mono text-[10px] text-slate-400">
+              {(selectedLayer.bounds.max.x - selectedLayer.bounds.min.x).toFixed(1)}×
+              {(selectedLayer.bounds.max.y - selectedLayer.bounds.min.y).toFixed(1)}×
+              {(selectedLayer.bounds.max.z - selectedLayer.bounds.min.z).toFixed(1)}m
+            </span>
+            {onSetLayerRole && (
+              <select
+                aria-label="Selected 3D object role"
+                value={selectedLayer.role}
+                disabled={project.workspaceMode === 'simulate'}
+                onChange={(e) => onSetLayerRole(selectedLayer.id, e.target.value as LayerRole)}
+                className="min-h-[24px] rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 text-[10px] uppercase text-slate-200 disabled:opacity-40"
+              >
+                <option value="receiver">receiver</option>
+                <option value="truss">truss</option>
+                <option value="occluder">occluder</option>
+                <option value="excluded">exclude</option>
+              </select>
+            )}
+            {onSimulateSelectedLayer && (
+              <button
+                type="button"
+                data-testid="simulate-selected-3d-btn"
+                onClick={() => onSimulateSelectedLayer(selectedLayer.id)}
+                className="inline-flex min-h-[24px] items-center rounded border border-cyan-500/50 bg-cyan-500/20 px-2 py-0.5 text-[10px] font-semibold text-cyan-200 hover:bg-cyan-500/35"
+              >
+                Simulasikan Proyektor
+              </button>
+            )}
+            {onToggleLayerTarget && (
+              <button
+                type="button"
+                disabled={project.workspaceMode === 'simulate'}
+                onClick={() => onToggleLayerTarget(selectedLayer.id)}
+                className="inline-flex min-h-[24px] items-center rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+              >
+                Toggle Target
+              </button>
+            )}
+            {onToggleLayerVisibility && (
+              <button
+                type="button"
+                onClick={() => onToggleLayerVisibility(selectedLayer.id, !selectedLayer.visible)}
+                className="inline-flex min-h-[24px] items-center rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+              >
+                {selectedLayer.visible ? 'Hide' : 'Show'}
+              </button>
+            )}
+            {onDeleteLayer && (
+              <button
+                type="button"
+                disabled={project.workspaceMode === 'simulate'}
+                data-testid="delete-selected-3d-btn"
+                onClick={() => onDeleteLayer(selectedLayer.id)}
+                className="inline-flex min-h-[24px] items-center rounded border border-rose-500/50 bg-rose-600/25 px-2 py-0.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-600/45 disabled:opacity-40"
+              >
+                Delete Object
+              </button>
+            )}
+          </div>
+        )}
 
-      {/* Floating 3D Object Action Bar when a Venue mesh layer is clicked */}
-      {selectedLayer && (
+        {activeTool !== 'select' && activeTool !== 'measure' && (
+          <div
+            data-testid="viewport-tool-hint"
+            className="pointer-events-none rounded-full border border-cyan-500/40 bg-[#090d14]/90 px-3 py-1 text-[11px] text-cyan-200 shadow-lg"
+          >
+            {activeTool === 'edit-3d'
+              ? '3D Mesh Edit unlocked — click any building wall, floor, or truss to inspect or hide (press Esc to lock 3D again)'
+              : activeTool === 'pick-target'
+                ? 'Click any 3D wall or floor in the viewport to toggle it as a projection target'
+                : activeTool === 'place-1click'
+                  ? 'Click any wall or floor surface to place and aim projector inward'
+                  : pendingMountPoint
+                    ? 'Step 2/2: Click the target wall or floor to aim the mounted projector'
+                    : 'Step 1/2: Click a ceiling/truss mount point in the 3D scene'}
+          </div>
+        )}
+
         <div
-          data-testid="selected-3d-object-bar"
-          className="pointer-events-auto absolute bottom-12 left-3 z-20 flex flex-wrap items-center gap-2 rounded-lg border border-cyan-500/45 bg-[#0d121b]/95 px-3 py-1.5 text-[11px] shadow-2xl backdrop-blur"
+          role="toolbar"
+          aria-label="3D viewport interaction tools"
+          data-testid="viewport-tool-bar"
+          className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-lg border border-slate-700/90 bg-[#0d121b]/95 px-1.5 py-1 text-[11px] shadow-xl backdrop-blur"
         >
-          <span className="max-w-[150px] truncate font-semibold text-cyan-200">
-            {selectedLayer.name}
-          </span>
-          <span className="font-mono text-[10px] text-slate-400">
-            {(selectedLayer.bounds.max.x - selectedLayer.bounds.min.x).toFixed(1)}×
-            {(selectedLayer.bounds.max.y - selectedLayer.bounds.min.y).toFixed(1)}×
-            {(selectedLayer.bounds.max.z - selectedLayer.bounds.min.z).toFixed(1)}m
-          </span>
-          {onSetLayerRole && (
-            <select
-              aria-label="Selected 3D object role"
-              value={selectedLayer.role}
-              disabled={project.workspaceMode === 'simulate'}
-              onChange={(e) => onSetLayerRole(selectedLayer.id, e.target.value as LayerRole)}
-              className="rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 text-[10px] uppercase text-slate-200 disabled:opacity-40"
+          {hasTransformableSelection && onGizmoModeChange && (
+            <div
+              data-testid="gizmo-mode-switcher"
+              className="mr-1 flex items-center gap-0.5 border-r border-slate-700 pr-1.5"
             >
-              <option value="receiver">receiver</option>
-              <option value="truss">truss</option>
-              <option value="occluder">occluder</option>
-              <option value="excluded">exclude</option>
+              {([
+                ['translate', 'gizmo-mode-translate', 'Move (G)'],
+                ['rotate', 'gizmo-mode-rotate', 'Rotate (R)'],
+                ['aim', 'gizmo-mode-aim', 'Aim (T)'],
+              ] as const).map(([gm, tid, lbl]) => (
+                <button
+                  key={gm}
+                  type="button"
+                  data-testid={tid}
+                  aria-pressed={gizmoMode === gm}
+                  onClick={() => onGizmoModeChange(gm)}
+                  className={`inline-flex min-h-[26px] items-center rounded px-2 py-0.5 text-[10px] font-semibold transition ${
+                    gizmoMode === gm
+                      ? 'bg-amber-500/30 text-amber-200 ring-1 ring-amber-400/60'
+                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          )}
+          {([
+            ['select', 'tool-select-btn', 'Projectors 🔒'],
+            ['edit-3d', 'tool-edit-3d-btn', 'Edit 3D'],
+            ['pick-target', 'tool-pick-target-btn', 'Pick Surface'],
+            ['place-1click', 'tool-place-1click-btn', '1-Click PJ'],
+            ['place-2click', 'tool-place-2click-btn', '2-Click Rig'],
+          ] as const).map(([mode, tid, label]) => (
+            <button
+              key={mode}
+              type="button"
+              data-testid={tid}
+              aria-pressed={activeTool === mode}
+              onClick={() => onViewportToolChange?.(mode)}
+              className={`inline-flex min-h-[26px] items-center whitespace-nowrap rounded px-2 py-0.5 font-medium transition ${
+                activeTool === mode
+                  ? 'bg-cyan-600/35 text-cyan-200 ring-1 ring-cyan-400/60'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+          {onAddScaleFigure && project.workspaceMode !== 'simulate' && (
+            <button
+              type="button"
+              data-testid="viewport-add-person-btn"
+              onClick={() => onAddScaleFigure('adult')}
+              title="Place a draggable 1.72m human scale figure onto the venue floor"
+              className="inline-flex min-h-[26px] items-center rounded border border-slate-700 bg-slate-800/80 px-2 py-1 text-[10px] font-medium text-cyan-200 hover:border-cyan-500/50 hover:bg-slate-800"
+            >
+              + Person
+            </button>
+          )}
+          {(activeTool === 'place-1click' || activeTool === 'place-2click') && (
+            <select
+              aria-label="Projector model for 3D click placement"
+              data-testid="viewport-place-spec-select"
+              value={placeSpecId}
+              onChange={(e) => onPlaceSpecIdChange?.(e.target.value)}
+              className="ml-1 min-h-[26px] max-w-[165px] rounded border border-slate-700 bg-[#090d14] px-1.5 py-1 text-[10px] text-cyan-200"
+            >
+              {Object.values(PROJECTOR_CATALOG).map((spec) => (
+                <option key={spec.id} value={spec.id}>
+                  {spec.brand} {spec.model}
+                </option>
+              ))}
             </select>
           )}
-          {onSimulateSelectedLayer && (
-            <button
-              type="button"
-              data-testid="simulate-selected-3d-btn"
-              onClick={() => onSimulateSelectedLayer(selectedLayer.id)}
-              className="rounded border border-cyan-500/50 bg-cyan-500/20 px-2 py-0.5 text-[10px] font-semibold text-cyan-200 hover:bg-cyan-500/35"
-            >
-              Simulasikan Proyektor
-            </button>
-          )}
-          {onToggleLayerTarget && (
-            <button
-              type="button"
-              disabled={project.workspaceMode === 'simulate'}
-              onClick={() => onToggleLayerTarget(selectedLayer.id)}
-              className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
-            >
-              Toggle Target
-            </button>
-          )}
-          {onToggleLayerVisibility && (
-            <button
-              type="button"
-              onClick={() => onToggleLayerVisibility(selectedLayer.id, !selectedLayer.visible)}
-              className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
-            >
-              {selectedLayer.visible ? 'Hide' : 'Show'}
-            </button>
-          )}
-          {onDeleteLayer && (
-            <button
-              type="button"
-              disabled={project.workspaceMode === 'simulate'}
-              data-testid="delete-selected-3d-btn"
-              onClick={() => onDeleteLayer(selectedLayer.id)}
-              className="rounded border border-rose-500/50 bg-rose-600/25 px-2 py-0.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-600/45 disabled:opacity-40"
-            >
-              Delete Object
-            </button>
-          )}
         </div>
-      )}
+      </div>
 
       {/* Compact Viewport Visual Mode + Brightness + Camera Fit Controls */}
       <div
@@ -2468,8 +2531,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               key={m}
               type="button"
               data-testid={`visual-mode-${m}`}
+              aria-pressed={visualMode === m}
               onClick={() => onVisualModeChange?.(m)}
-              className={`px-2 py-0.5 font-medium transition ${
+              className={`inline-flex min-h-[24px] items-center px-2 py-0.5 font-medium transition ${
                 visualMode === m
                   ? 'bg-cyan-500/25 text-cyan-200'
                   : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
@@ -2479,7 +2543,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             </button>
           ))}
         </div>
-        <label className="flex items-center gap-1 pl-1 text-slate-300" title="Viewport display brightness (does not affect physical lux calibration)">
+        <label className="flex min-h-[24px] items-center gap-1 pl-1 text-slate-300" title="Viewport display brightness (does not affect physical lux calibration)">
           <span className="text-[10px] text-slate-400">Light</span>
           <input
             type="range"
@@ -2498,7 +2562,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           data-testid="viewport-fit-btn"
           onClick={() => onFitCamera?.()}
           title="Fit venue to viewport"
-          className="rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200"
+          className="inline-flex min-h-[24px] items-center rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200"
         >
           Fit
         </button>
@@ -2508,7 +2572,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             data-testid="viewport-focus-btn"
             onClick={() => onFocusSelected()}
             title="Focus selected projector, layer, or person (F)"
-            className="rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-medium text-cyan-200 hover:border-cyan-500/50"
+            className="inline-flex min-h-[24px] items-center rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-medium text-cyan-200 hover:border-cyan-500/50"
           >
             Focus (F)
           </button>
@@ -2519,7 +2583,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       {onCameraModeChange && (
         <div
           data-testid="viewport-camera-presets"
-          className="pointer-events-auto absolute right-3 top-11 z-10 flex flex-wrap items-center gap-0.5 rounded-md border border-slate-800 bg-[#090d14]/90 p-0.5 text-[10px] shadow backdrop-blur"
+          className="pointer-events-auto absolute right-3 top-12 z-10 flex flex-wrap items-center gap-0.5 rounded-md border border-slate-800 bg-[#090d14]/90 p-0.5 text-[10px] shadow backdrop-blur"
         >
           {([
             ['free-3d', 'Orbit [1]'],
@@ -2536,8 +2600,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               key={camMode}
               type="button"
               data-testid={`cam-preset-${camMode}`}
+              aria-pressed={project.cameraMode === camMode}
               onClick={() => onCameraModeChange(camMode)}
-              className={`rounded px-1.5 py-0.5 font-medium transition ${
+              className={`inline-flex min-h-[24px] items-center rounded px-1.5 py-0.5 font-medium transition ${
                 project.cameraMode === camMode
                   ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/50'
                   : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
@@ -2586,8 +2651,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             </div>
             <button
               type="button"
+              aria-label="✕ Dismiss 3D import notice"
               onClick={importBanner.onDismiss}
-              className="rounded px-1.5 py-0.5 text-[10px] opacity-80 hover:bg-white/10"
+              className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded px-1.5 py-0.5 text-[10px] opacity-80 hover:bg-white/10"
             >
               ✕
             </button>

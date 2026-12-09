@@ -20,9 +20,12 @@ import {
   measureHead,
   packProjectorsForGpu,
   parseVenueFrom3DBufferSync,
+  PROJECTOR_CATALOG,
   ProjectStore,
   raycastVenue,
   registerVenueMeshBuffers,
+  resolveEffectiveCornerPin,
+  resolveEffectiveUvWindow,
   sampleLensView13Pt,
   validateHeadAgainstSpec,
 } from '../src/index';
@@ -93,7 +96,8 @@ describe('Overnight Realistic 3D Studio Physics, Optics, Frustum & ScaleFigures'
       hShiftPct: 0,
     });
 
-    expect(effectiveHeadVShiftPct(levelCeilingDlp)).toBe(-50);
+    // ViewSonic LSD400HD-ST datasheet Projection Offset is 132% (±10%) => ±66% center shift relative to image height H
+    expect(effectiveHeadVShiftPct(levelCeilingDlp)).toBe(-66);
     const specCheck = validateHeadAgainstSpec(
       levelCeilingDlp.specId,
       levelCeilingDlp.throwRatio,
@@ -342,5 +346,96 @@ describe('Overnight Realistic 3D Studio Physics, Optics, Frustum & ScaleFigures'
       'cornice-no-phantom-soffit.obj',
     );
     expect(venue.soffits).toHaveLength(0);
+  });
+
+  test('every PROJECTOR_CATALOG model defines complete optical & digital adjustment specs, and Digital Keystone/Zoom/Shift/4-Corner drive 3D frustum + GPU UV packing', () => {
+    const entries = Object.values(PROJECTOR_CATALOG);
+    expect(entries.length).toBeGreaterThanOrEqual(16);
+
+    for (const spec of entries) {
+      expect(spec.keystoneVMaxDeg).toBeGreaterThan(0);
+      expect(spec.keystoneHMaxDeg).toBeGreaterThan(0);
+      expect(typeof spec.has4CornerAdjustment).toBe('boolean');
+      expect(spec.digitalZoomRange).toBeDefined();
+      expect(spec.digitalZoomRange![0]).toBeGreaterThan(0);
+      expect(spec.digitalZoomRange![1]).toBeGreaterThanOrEqual(spec.digitalZoomRange![0]);
+      expect(spec.hasDigitalImageShift).toBe(true);
+      expect(spec.digitalShiftMaxPct).toBeGreaterThan(0);
+    }
+
+    // ViewSonic fixed short-throw offset + digital capabilities audit
+    const lsd400 = PROJECTOR_CATALOG['viewsonic-lsd400hd-st']!;
+    expect(lsd400.projectionOffsetPct).toBe(132);
+    expect(lsd400.nativeVOffsetPct).toBe(66);
+    expect(lsd400.keystoneVMaxDeg).toBe(15);
+    expect(lsd400.keystoneHMaxDeg).toBe(15);
+    expect(lsd400.has4CornerAdjustment).toBe(true);
+    expect(lsd400.digitalZoomRange).toEqual([0.8, 2.0]);
+
+    const lsc600st = PROJECTOR_CATALOG['viewsonic-lsc600wu-st']!;
+    expect(lsc600st.projectionOffsetPct).toBe(98);
+    expect(lsc600st.nativeVOffsetPct).toBe(49);
+    expect(lsc600st.keystoneVMaxDeg).toBe(15);
+    expect(lsc600st.keystoneHMaxDeg).toBe(15);
+    expect(lsc600st.has4CornerAdjustment).toBe(true);
+    expect(
+      effectiveHeadVShiftPct({
+        specId: 'viewsonic-lsc600wu-st',
+        vShiftPct: 0,
+        mountOrientation: 'ceiling-inverted',
+      }),
+    ).toBe(-49);
+
+    // Asymmetric upright optical shift (ViewSonic LSC601WU +0..+45%) flips downward when ceiling-inverted
+    expect(
+      effectiveHeadVShiftPct({
+        specId: 'viewsonic-lsc601wu',
+        vShiftPct: 35,
+        mountOrientation: 'ceiling-inverted',
+      }),
+    ).toBe(-35);
+
+    // Digital Keystone + Digital Shrink (0.85x) + Digital Image Shift (+10% H, -8% V) reshapes activeQuad3D
+    const base = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    const digitalHead = hydrateProjectorHead({
+      id: 'pj-digital-st',
+      name: 'PJ-Digital-ST',
+      specId: 'viewsonic-lsd400hd-st',
+      groupId: '',
+      position: { x: 0, y: 2.4, z: -3.2 },
+      mountMode: 'wall',
+      pitchDeg: -10,
+      yawDeg: 0,
+      throwRatio: 0.5,
+      keystoneVDeg: 10,
+      keystoneHDeg: -5,
+      digitalZoom: 0.85,
+      digitalShiftHPct: 10,
+      digitalShiftVPct: -8,
+    });
+    const effCp = resolveEffectiveCornerPin(digitalHead);
+    expect(effCp.enabled).toBe(true);
+    // Top edge pinched by V-Keystone +10° (nw.u > sw.u) and shifted right by +10%
+    expect(effCp.nw.u).toBeGreaterThan(effCp.sw.u);
+    expect((effCp.sw.u + effCp.se.u) * 0.5).toBeGreaterThan(0.55);
+
+    const frustum = computeProjectorFrustumGeometry(digitalHead, base.venue, 0);
+    expect(frustum.activeQuad3D).not.toBeNull();
+    expect(frustum.specValid).toBe(true);
+
+    // Exceeding ±15° digital keystone on LSD400HD-ST triggers datasheet spec warning
+    const overKeystone = validateHeadAgainstSpec('viewsonic-lsd400hd-st', 0.5, 0, 0, undefined, {
+      keystoneVDeg: 22,
+    });
+    expect(overKeystone.valid).toBe(false);
+
+    // Digital Content Magnification (>1.0x, e.g. 2.0x + pan +20% H) narrows GPU texture UV window
+    const uvWin = resolveEffectiveUvWindow(
+      { slice: undefined, digitalZoom: 2.0, digitalShiftHPct: 20, digitalShiftVPct: -10 },
+      false,
+    );
+    expect(uvWin.uMax - uvWin.uMin).toBeCloseTo(0.5, 4);
+    expect(uvWin.vMax - uvWin.vMin).toBeCloseTo(0.5, 4);
+    expect((uvWin.uMin + uvWin.uMax) * 0.5).toBeCloseTo(0.6, 4);
   });
 });

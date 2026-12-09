@@ -191,19 +191,31 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
       const offset = count > 1 ? (i - (count - 1) / 2) * 1.8 : 0;
       const x = snap(posX + (targetSurface === 'east-wall' || targetSurface === 'west-wall' ? 0 : offset));
       const z = snap(posZ + (targetSurface === 'east-wall' || targetSurface === 'west-wall' ? offset : 0));
+      const specMinV = selectedSpec.vShiftMinPct ?? -selectedSpec.vShiftMaxPct;
+      const defaultVShift =
+        mountMode === 'nadir' || selectedSpec.vShiftMaxPct === 0
+          ? 0
+          : specMinV < 0
+            ? Math.max(specMinV, -Math.min(50, selectedSpec.vShiftMaxPct))
+            : Math.min(35, selectedSpec.vShiftMaxPct);
+      const defaultMountOrientation =
+        mountMode === 'wall' && specMinV >= 0 && selectedSpec.vShiftMaxPct > 0
+          ? ('ceiling-inverted' as const)
+          : undefined;
       heads.push({
         id: `pj-${stamp}-${i + 1}`,
         name: count === 1 ? baseTag : `${baseTag} ${i + 1}`,
         specId: useCustomSpec ? 'custom-free-lens' : selectedSpec.id,
         groupId: '',
         mountMode,
+        mountOrientation: defaultMountOrientation,
         pitchDeg: mountMode === 'nadir' ? -90 : defaultPos.pitchDeg,
         yawDeg: defaultPos.yawDeg,
         rollDeg: 0,
         position: { x, y: snap(posY), z },
         throwRatio: resolvedThrow,
         lumens: resolvedLumens,
-        vShiftPct: mountMode === 'nadir' ? 0 : -Math.min(50, selectedSpec.vShiftMaxPct),
+        vShiftPct: defaultVShift,
         hShiftPct: 0,
         resX: selectedSpec.resX,
         resY: selectedSpec.resY,
@@ -329,12 +341,29 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
                   </option>
                 ))}
               </select>
-              <div className="flex flex-wrap gap-2 text-[10px] text-cyan-300">
-                <span>Throw {selectedSpec.throwRatioMin.toFixed(2)}–{selectedSpec.throwRatioMax.toFixed(2)}:1</span>
+              <div className="flex flex-wrap gap-x-2 gap-y-1 text-[10px] text-cyan-300">
+                <span>
+                  Throw{' '}
+                  {selectedSpec.throwRatioMin === selectedSpec.throwRatioMax
+                    ? `${selectedSpec.throwRatioMin.toFixed(2)}:1 (Fixed)`
+                    : `${selectedSpec.throwRatioMin.toFixed(2)}–${selectedSpec.throwRatioMax.toFixed(2)}:1`}
+                </span>
                 <span>·</span>
                 <span>{selectedSpec.resX}×{selectedSpec.resY}</span>
                 <span>·</span>
-                <span>Max V-Shift ±{selectedSpec.vShiftMaxPct}%</span>
+                <span>
+                  {selectedSpec.vShiftMaxPct > 0
+                    ? `Optical Shift V ${selectedSpec.vShiftMinPct ?? -selectedSpec.vShiftMaxPct}..+${selectedSpec.vShiftMaxPct}% / H ±${selectedSpec.hShiftMaxPct}%`
+                    : `Fixed Offset ${selectedSpec.projectionOffsetPct ?? (selectedSpec.nativeVOffsetPct ? selectedSpec.nativeVOffsetPct * 2 : 0)}% (No Optical Shift)`}
+                </span>
+                <span>·</span>
+                <span className="text-emerald-300">
+                  Keystone ±{selectedSpec.keystoneVMaxDeg ?? 15}°V/±{selectedSpec.keystoneHMaxDeg ?? 15}°H
+                  {selectedSpec.has4CornerAdjustment ? ' · 4-Corner' : ''}
+                  {selectedSpec.digitalZoomRange
+                    ? ` · D-Zoom ${selectedSpec.digitalZoomRange[0]}–${selectedSpec.digitalZoomRange[1]}×`
+                    : ''}
+                </span>
               </div>
             </>
           ) : (
