@@ -1022,6 +1022,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
 
         {/* Real-Time Optical & Physical Frustum Telemetry */}
+        {pj.cornerPin?.enabled && (
+          <div
+            data-testid="inspector-warp-crop-notice"
+            className="flex items-center justify-between gap-2 rounded border border-cyan-500/40 bg-cyan-950/35 px-2.5 py-1.5 text-[10px] text-cyan-100"
+          >
+            <span>
+              <strong>Corner-Pin Warp ON</strong> — image is cropped to warped quad inside frustum.
+            </span>
+            <button
+              type="button"
+              disabled={isSimulate}
+              onClick={() =>
+                onUpdateProjector({
+                  ...pj,
+                  cornerPin: { ...pj.cornerPin!, enabled: false },
+                })
+              }
+              className="shrink-0 rounded bg-cyan-500/25 px-2 py-0.5 font-semibold text-cyan-200 ring-1 ring-cyan-400/50 hover:bg-cyan-500/40 disabled:opacity-40"
+            >
+              Full Frame
+            </button>
+          </div>
+        )}
         <p className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1 text-[10px] leading-snug text-amber-200">
           Telemetry <span className="font-semibold">estimated:simulation</span> — inverse-square 1/d² + Beer-Lambert fog.
         </p>
