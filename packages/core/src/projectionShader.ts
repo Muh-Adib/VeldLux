@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { computeAtmosphereExtinction } from './atmosphere';
 import { evaluatePolygonMasks, solveInverseHomography } from './blending';
+import { computeMediaUvParams } from './mediaTransform';
 import { computeProjectorMatrices } from './optics';
 import type {
   HeatmapMode,
@@ -19,7 +20,8 @@ export const MAX_GPU_STATIC_ATLAS_TILES = STATIC_ATLAS_GRID * STATIC_ATLAS_GRID;
 export const MAX_DIRECT_SLOTS_WITH_ATLAS = MAX_GPU_TEXTURE_SLOTS - 1; // 11 direct dynamic/video slots (0..10)
 export const UNMAPPED_MEDIA_SLOT = -1;
 export const MAX_SHADOW_DIST_M = 90.0;
-const TABLE_WIDTH = 12; // 12 RGBA32F texels per projector row
+export const GPU_PARAM_TEXELS_PER_ROW = 14; // 14 RGBA32F texels per projector row
+const TABLE_WIDTH = GPU_PARAM_TEXELS_PER_ROW;
 const MASK_ATLAS_GRID = 8; // 8x8 tiles = 64 projectors
 export const MASK_TILE_PX = 128; // 1024x1024 RGBA8 mask LUT texture (2.67x sharper mask edges)
 
@@ -270,6 +272,7 @@ export interface PackedProjectorGpuData {
 export function packProjectorsForGpu(
   project: VeldLuxProject,
   existing?: PackedProjectorGpuData,
+  mediaAspects?: ReadonlyMap<string, number>,
 ): PackedProjectorGpuData {
   const paramData =
     existing &&
@@ -383,6 +386,31 @@ export function packProjectorsForGpu(
     paramData[rowBase + 46] = patId;
     paramData[rowBase + 47] = head.resX;
 
+    // Texels 12..13: Canvas Media UV transform (effScaleU, effScaleV, offsetU, offsetV) & (cosR, sinR, customFlag, 0)
+    const activeFitMode = group ? group.fitMode : (head.fitMode ?? 'stretch');
+    const activeTransform = group ? group.mediaTransform : head.mediaTransform;
+    const activeUrl = group
+      ? group.mediaMode === 'custom-media'
+        ? group.mediaUrl
+        : undefined
+      : (head.mediaMode ?? (head.customMediaUrl ? 'custom-media' : 'calibration-1to1')) === 'custom-media'
+        ? head.customMediaUrl
+        : undefined;
+    const liveAspect = activeUrl ? mediaAspects?.get(activeUrl) : undefined;
+    const targetAspect =
+      group?.surface && group.surface.heightM > 0.05
+        ? group.surface.widthM / group.surface.heightM
+        : Math.max(0.25, head.resX / Math.max(1, head.resY));
+    const uvParams = computeMediaUvParams(activeFitMode, targetAspect, activeTransform, liveAspect);
+    paramData[rowBase + 48] = uvParams.effScaleU;
+    paramData[rowBase + 49] = uvParams.effScaleV;
+    paramData[rowBase + 50] = uvParams.offsetU;
+    paramData[rowBase + 51] = uvParams.offsetV;
+    paramData[rowBase + 52] = uvParams.cosR;
+    paramData[rowBase + 53] = uvParams.sinR;
+    paramData[rowBase + 54] = activeUrl ? 1.0 : 0.0;
+    paramData[rowBase + 55] = 0.0;
+
     if (head.masks && head.masks.length > 0) {
       const tileCol = i % MASK_ATLAS_GRID;
       const tileRow = Math.floor(i / MASK_ATLAS_GRID);
@@ -493,7 +521,7 @@ uniform float uHasSourceTex;
 uniform sampler2D uSourceTex;
 
 vec4 fetchParam(int col, int row) {
-  vec2 uv = (vec2(float(col) + 0.5, float(row) + 0.5)) / vec2(12.0, 64.0);
+  vec2 uv = (vec2(float(col) + 0.5, float(row) + 0.5)) / vec2(14.0, 64.0);
   return texture2D(uProjTable, uv);
 }
 
@@ -689,6 +717,15 @@ void main() {
       mix(sliceRect.x, sliceRect.y, warpedUv.x),
       mix(sliceRect.z, sliceRect.w, warpedUv.y)
     );
+    vec4 mediaXform = fetchParam(12, i);
+    vec4 mediaRot = fetchParam(13, i);
+    vec2 mCentered = canvasUv - vec2(0.5) - mediaXform.zw;
+    vec2 mRot = vec2(
+      mCentered.x * mediaRot.x + mCentered.y * mediaRot.y,
+      -mCentered.x * mediaRot.y + mCentered.y * mediaRot.x
+    );
+    vec2 sampleUv = mRot / max(vec2(0.05), mediaXform.xy) + vec2(0.5);
+
     int slotIdx = int(floor(meta.x + 0.5));
     vec3 texRgb;
     if (
@@ -698,8 +735,15 @@ void main() {
     ) {
       float stripe = step(0.5, fract((warpedUv.x + warpedUv.y) * 8.0));
       texRgb = mix(vec3(0.015, 0.012, 0.010), vec3(0.96, 0.58, 0.06), stripe);
+    } else if (
+      sampleUv.x < 0.0 ||
+      sampleUv.x > 1.0 ||
+      sampleUv.y < 0.0 ||
+      sampleUv.y > 1.0
+    ) {
+      texRgb = vec3(0.0);
     } else {
-      texRgb = sampleSlotTexture(slotIdx, canvasUv);
+      texRgb = sampleSlotTexture(slotIdx, sampleUv);
     }
 
     int patId = int(meta.z + 0.5);

@@ -37,6 +37,7 @@ import {
 } from '../lib/calibrationCanvas';
 import ProjectionGizmo from './ProjectionGizmo';
 import {
+  getMediaNaturalAspect,
   getOrLoadMediaTexture,
   releaseUnusedMediaTextures,
   subscribeMediaTextureChanges,
@@ -441,27 +442,75 @@ function VenueMeshRenderer({
     return out;
   }, [directGroupTextures, staticAtlasObj, staticAtlasGrid]);
 
-  // Release cached media textures & object URLs when neither groups nor independent projectors reference them
+  // Release cached media textures & object URLs when neither groups, projectors, sequences, nor cues reference them
   useEffect(() => {
     const activeUrls = new Set<string>();
     for (const g of project.groups) {
       if (g.mediaMode === 'custom-media' && g.mediaUrl) {
         activeUrls.add(g.mediaUrl);
       }
+      if (Array.isArray(g.mediaSequence?.items)) {
+        for (const item of g.mediaSequence.items) {
+          if (item.mediaMode === 'custom-media' && item.mediaUrl) {
+            activeUrls.add(item.mediaUrl);
+          }
+        }
+      }
     }
     for (const p of project.projectors) {
       if (p.mediaMode === 'custom-media' && p.customMediaUrl) {
         activeUrls.add(p.customMediaUrl);
       }
+      if (Array.isArray(p.mediaSequence?.items)) {
+        for (const item of p.mediaSequence.items) {
+          if (item.mediaMode === 'custom-media' && item.mediaUrl) {
+            activeUrls.add(item.mediaUrl);
+          }
+        }
+      }
+    }
+    if (Array.isArray(project.cues)) {
+      for (const cue of project.cues) {
+        if (cue.groupMediaStates) {
+          for (const ms of Object.values(cue.groupMediaStates)) {
+            if (ms?.mediaMode === 'custom-media' && ms.mediaUrl) activeUrls.add(ms.mediaUrl);
+          }
+        }
+        if (cue.projectorMediaStates) {
+          for (const pms of Object.values(cue.projectorMediaStates)) {
+            if (pms?.mediaMode === 'custom-media' && pms.customMediaUrl) {
+              activeUrls.add(pms.customMediaUrl);
+            }
+          }
+        }
+      }
     }
     releaseUnusedMediaTextures(activeUrls);
-  }, [project.groups, project.projectors, project.id]);
+  }, [project.groups, project.projectors, project.cues, project.id]);
 
   useEffect(() => {
     return () => {
       releaseUnusedMediaTextures(new Set());
     };
   }, []);
+
+  const mediaAspects = useMemo(() => {
+    void texTick;
+    const map = new Map<string, number>();
+    for (const g of project.groups) {
+      if (g.mediaMode === 'custom-media' && g.mediaUrl) {
+        const a = getMediaNaturalAspect(g.mediaUrl);
+        if (a) map.set(g.mediaUrl, a);
+      }
+    }
+    for (const p of project.projectors) {
+      if (p.mediaMode === 'custom-media' && p.customMediaUrl) {
+        const a = getMediaNaturalAspect(p.customMediaUrl);
+        if (a) map.set(p.customMediaUrl, a);
+      }
+    }
+    return map;
+  }, [project.groups, project.projectors, texTick]);
 
   // Pack active projectors into GPU DataTextures (reallocate cleanly on WebGL context restore & dispose on unmount)
   const packedRef = useRef<PackedProjectorGpuData | undefined>(undefined);
@@ -474,10 +523,10 @@ function VenueMeshRenderer({
       packedRef.current = undefined;
     }
     packedEpochRef.current = gpuEpoch;
-    const next = packProjectorsForGpu(project, packedRef.current);
+    const next = packProjectorsForGpu(project, packedRef.current, mediaAspects);
     packedRef.current = next;
     return next;
-  }, [project, headSlotMap, gpuEpoch]);
+  }, [project, headSlotMap, mediaAspects, gpuEpoch]);
 
   useEffect(() => {
     return () => {

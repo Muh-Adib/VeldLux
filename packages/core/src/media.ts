@@ -353,10 +353,23 @@ export function collectProjectMediaReferences(
 
   if (Array.isArray(project.groups)) {
     for (const g of project.groups) {
-      if (g && typeof g === 'object' && (g as ScreenGroup).mediaMode === 'custom-media') {
-        const assetId = parseMediaLibraryRef((g as ScreenGroup).mediaUrl);
-        if (assetId) {
-          pushRef(assetId, `Screen Group "${(g as ScreenGroup).name ?? (g as ScreenGroup).id}"`);
+      if (g && typeof g === 'object') {
+        const grpObj = g as ScreenGroup & {
+          mediaSequence?: { items?: Array<{ mediaUrl?: string; mediaMode?: string }> };
+        };
+        if (grpObj.mediaMode === 'custom-media') {
+          const assetId = parseMediaLibraryRef(grpObj.mediaUrl);
+          if (assetId) {
+            pushRef(assetId, `Screen Group "${grpObj.name ?? grpObj.id}"`);
+          }
+        }
+        if (Array.isArray(grpObj.mediaSequence?.items)) {
+          for (const item of grpObj.mediaSequence.items) {
+            const seqId = parseMediaLibraryRef(item?.mediaUrl);
+            if (seqId) {
+              pushRef(seqId, `Screen Group "${grpObj.name ?? grpObj.id}" (sequence)`);
+            }
+          }
         }
       }
     }
@@ -370,6 +383,7 @@ export function collectProjectMediaReferences(
           name?: string;
           customMediaUrl?: string;
           independentBackup?: { customMediaUrl?: string };
+          mediaSequence?: { items?: Array<{ mediaUrl?: string }> };
         };
         const label = `Projector "${pjObj.name ?? pjObj.id ?? 'unknown'}"`;
         const assetId = parseMediaLibraryRef(pjObj.customMediaUrl);
@@ -379,6 +393,38 @@ export function collectProjectMediaReferences(
         const backupId = parseMediaLibraryRef(pjObj.independentBackup?.customMediaUrl);
         if (backupId) {
           pushRef(backupId, `${label} (independent backup)`);
+        }
+        if (Array.isArray(pjObj.mediaSequence?.items)) {
+          for (const item of pjObj.mediaSequence.items) {
+            const seqId = parseMediaLibraryRef(item?.mediaUrl);
+            if (seqId) {
+              pushRef(seqId, `${label} (sequence)`);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(project.cues)) {
+    for (const c of project.cues) {
+      if (!c || typeof c !== 'object') continue;
+      const cueObj = c as {
+        name?: string;
+        groupMediaStates?: Record<string, { mediaUrl?: string }>;
+        projectorMediaStates?: Record<string, { customMediaUrl?: string }>;
+      };
+      const cueLabel = `Show Cue "${cueObj.name ?? 'Cue'}"`;
+      if (cueObj.groupMediaStates && typeof cueObj.groupMediaStates === 'object') {
+        for (const st of Object.values(cueObj.groupMediaStates)) {
+          const aid = parseMediaLibraryRef(st?.mediaUrl);
+          if (aid) pushRef(aid, cueLabel);
+        }
+      }
+      if (cueObj.projectorMediaStates && typeof cueObj.projectorMediaStates === 'object') {
+        for (const st of Object.values(cueObj.projectorMediaStates)) {
+          const aid = parseMediaLibraryRef(st?.customMediaUrl);
+          if (aid) pushRef(aid, cueLabel);
         }
       }
     }

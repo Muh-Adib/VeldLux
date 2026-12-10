@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   createProjectFromPreset,
   getVenueMeshBuffers,
+  GPU_PARAM_TEXELS_PER_ROW,
   importFlxJson,
   MAX_GPU_TEXTURE_SLOTS,
   packProjectorsForGpu,
@@ -48,10 +49,11 @@ describe('Issue #4 & Review P1/P2 — GPU Media Capacity, 6x6 Static Atlas & Liv
 
     const packed = packProjectorsForGpu(project);
     expect(packed.activeCount).toBe(30);
+    const stride = GPU_PARAM_TEXELS_PER_ROW * 4;
     const paramData = packed.paramTexture.image.data as unknown as Float32Array;
-    expect(paramData[10 * 48 + 44]).toBe(10);
-    expect(paramData[11 * 48 + 44]).toBe(12);
-    expect(paramData[29 * 48 + 44]).toBe(30);
+    expect(paramData[10 * stride + 44]).toBe(10);
+    expect(paramData[11 * stride + 44]).toBe(12);
+    expect(paramData[29 * stride + 44]).toBe(30);
   });
 
   test('13 unique independent custom-media VIDEO sources map 0..11 cleanly and mark 13th as UNMAPPED_MEDIA_SLOT (-1) without aliasing', () => {
@@ -89,9 +91,10 @@ describe('Issue #4 & Review P1/P2 — GPU Media Capacity, 6x6 Static Atlas & Liv
     // GPU param DataTexture must write -1 (never idx % 12 or 0) for unmapped head row
     const packed = packProjectorsForGpu(project);
     expect(packed.activeCount).toBe(13);
+    const stride = GPU_PARAM_TEXELS_PER_ROW * 4;
     const paramData = packed.paramTexture.image.data as unknown as Float32Array;
-    expect(paramData[11 * 48 + 44]).toBe(11);
-    expect(paramData[12 * 48 + 44]).toBe(-1);
+    expect(paramData[11 * stride + 44]).toBe(11);
+    expect(paramData[12 * stride + 44]).toBe(-1);
   });
 
   test('mixed 12 live videos + 2 static PNGs uses static atlas (max 11 live videos -> 12th video = -1) while static PNGs fit in atlas', () => {
@@ -466,11 +469,12 @@ describe('Issue #4 & Review P1/P2 — GPU Media Capacity, 6x6 Static Atlas & Liv
     expect(pB.fitMode).toBe('fill');
 
     const packed = packProjectorsForGpu(project);
+    const stride = GPU_PARAM_TEXELS_PER_ROW * 4;
     const paramData = packed.paramTexture.image.data as unknown as Float32Array;
-    expect(paramData[0 * 48 + 44]).toBe(0);
-    expect(paramData[0 * 48 + 46]).toBe(2); // grid
-    expect(paramData[1 * 48 + 44]).toBe(0);
-    expect(paramData[1 * 48 + 46]).toBe(0); // none
-    expect(paramData[2 * 48 + 44]).toBe(1);
+    expect(paramData[0 * stride + 44]).toBe(0);
+    expect(paramData[0 * stride + 46]).toBe(2); // grid
+    expect(paramData[1 * stride + 44]).toBe(0);
+    expect(paramData[1 * stride + 46]).toBe(0); // none
+    expect(paramData[2 * stride + 44]).toBe(1);
   });
 });

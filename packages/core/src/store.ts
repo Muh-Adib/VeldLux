@@ -1,5 +1,13 @@
 import { resolveGroupMediaKind } from './media';
 import {
+  advanceSequenceIndex,
+  applySequenceItemToGroup,
+  applySequenceItemToProjector,
+  normalizeMediaSequence,
+  normalizeMediaTransform,
+  reorderSequenceItems,
+} from './mediaTransform';
+import {
   auditFloorCoverage,
   auditWallCoverage,
   detectSurfacesAndSlices,
@@ -26,6 +34,8 @@ import type {
   HeatmapMode,
   HeatmapScale,
   LedWallGroup,
+  MediaSequence,
+  MediaTransform,
   PlayDockStep,
   PolygonMask,
   ProjectionTargetPartition,
@@ -97,6 +107,16 @@ export type ProjectCommand =
       mediaKind?: ProjectorHead['mediaKind'];
       fitMode?: ProjectorHead['fitMode'];
     }
+  | {
+      type: 'SET_PROJECTOR_MEDIA_TRANSFORM';
+      projectorId: string;
+      transform: Partial<MediaTransform> | null;
+    }
+  | {
+      type: 'SET_PROJECTOR_MEDIA_SEQUENCE';
+      projectorId: string;
+      sequence: MediaSequence | undefined;
+    }
   | { type: 'UNGROUP_PROJECTORS'; projectorIds: string[] }
   | { type: 'ADD_GROUP_MEMBERS'; groupId: string; projectorIds: string[] }
   | { type: 'REMOVE_GROUP_MEMBERS'; groupId: string; projectorIds: string[] }
@@ -124,6 +144,24 @@ export type ProjectCommand =
       mediaKind?: ScreenGroup['mediaKind'];
       fitMode?: ScreenGroup['fitMode'];
     }
+  | {
+      type: 'SET_GROUP_MEDIA_TRANSFORM';
+      groupId: string;
+      transform: Partial<MediaTransform> | null;
+    }
+  | {
+      type: 'SET_GROUP_MEDIA_SEQUENCE';
+      groupId: string;
+      sequence: MediaSequence | undefined;
+    }
+  | {
+      type: 'STEP_MEDIA_SEQUENCE';
+      targetKind: 'projector' | 'group';
+      targetId: string;
+      index?: number;
+      delta?: 1 | -1;
+      recordUndo?: boolean;
+    }
   | { type: 'SET_GROUP_BLEND'; groupId: string; enabled: boolean; curve: SoftEdgeCurve }
   | { type: 'APPLY_SURFACE_AND_BLEND'; curve: SoftEdgeCurve; groupId?: string }
   | { type: 'ENABLE_CALIBRATION_1TO1' }
@@ -140,7 +178,8 @@ export type ProjectCommand =
   | { type: 'SET_STAGE_DATUM'; stageDatum: StageDatum }
   | { type: 'UPSERT_CUE'; cue: ShowCue }
   | { type: 'DELETE_CUE'; id: string }
-  | { type: 'TRIGGER_CUE'; id: string }
+  | { type: 'REORDER_CUES'; fromIndex: number; toIndex: number }
+  | { type: 'TRIGGER_CUE'; id: string; recordUndo?: boolean }
   | { type: 'TOGGLE_LAYER_VISIBILITY'; layerId: string; visible: boolean }
   | { type: 'DELETE_VENUE_LAYER'; layerId: string }
   | { type: 'RESTORE_VENUE_LAYER'; layerId: string }
@@ -219,9 +258,14 @@ export class ProjectStore {
     const prev = this.state;
     const next = reduceProject(prev, cmd);
     if (next !== prev) {
-      this.past.push(prev);
-      if (this.past.length > 60) this.past.shift();
-      this.future = [];
+      const skipUndo =
+        (cmd.type === 'STEP_MEDIA_SEQUENCE' && cmd.recordUndo === false) ||
+        (cmd.type === 'TRIGGER_CUE' && cmd.recordUndo === false);
+      if (!skipUndo) {
+        this.past.push(prev);
+        if (this.past.length > 60) this.past.shift();
+        this.future = [];
+      }
       this.state = { ...next, revision: (prev.revision ?? 1) + 1 };
       this.emit();
     }
@@ -461,6 +505,8 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'UPSERT_PROJECTORS',
   'ADD_PROJECTOR',
   'SET_PROJECTOR_MEDIA',
+  'SET_PROJECTOR_MEDIA_TRANSFORM',
+  'SET_PROJECTOR_MEDIA_SEQUENCE',
   'UNGROUP_PROJECTORS',
   'ADD_GROUP_MEMBERS',
   'REMOVE_GROUP_MEMBERS',
@@ -472,6 +518,8 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'DELETE_GROUP',
   'CREATE_GROUP_FROM_SELECTION',
   'SET_GROUP_MEDIA',
+  'SET_GROUP_MEDIA_TRANSFORM',
+  'SET_GROUP_MEDIA_SEQUENCE',
   'SET_GROUP_BLEND',
   'APPLY_SURFACE_AND_BLEND',
   'ENABLE_CALIBRATION_1TO1',
@@ -483,6 +531,7 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'SET_STAGE_DATUM',
   'UPSERT_CUE',
   'DELETE_CUE',
+  'REORDER_CUES',
   'TOGGLE_LAYER_VISIBILITY',
   'DELETE_VENUE_LAYER',
   'RESTORE_VENUE_LAYER',
@@ -656,6 +705,38 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
         }),
       };
     }
+    case 'SET_PROJECTOR_MEDIA_TRANSFORM': {
+      return {
+        ...state,
+        projectors: state.projectors.map((p) => {
+          if (p.id !== cmd.projectorId) return p;
+          if (cmd.transform === null) {
+            return { ...p, mediaTransform: undefined };
+          }
+          return {
+            ...p,
+            mediaTransform: normalizeMediaTransform({
+              ...p.mediaTransform,
+              ...cmd.transform,
+            }),
+          };
+        }),
+      };
+    }
+    case 'SET_PROJECTOR_MEDIA_SEQUENCE': {
+      const normalized = normalizeMediaSequence(cmd.sequence);
+      return {
+        ...state,
+        projectors: state.projectors.map((p) => {
+          if (p.id !== cmd.projectorId) return p;
+          if (!normalized) return { ...p, mediaSequence: undefined };
+          return applySequenceItemToProjector(
+            { ...p, mediaSequence: normalized },
+            normalized.activeIndex,
+          );
+        }),
+      };
+    }
     case 'SNAP_PROJECTOR_TO_TRUSS': {
       const nextProjectors = state.projectors.map((p) =>
         p.id === cmd.id ? snapHeadToNearestTruss(p, state.venue) : p,
@@ -706,6 +787,7 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
                 mediaName: bkp.mediaName,
                 mediaKind: bkp.mediaKind,
                 fitMode: bkp.fitMode,
+                mediaTransform: bkp.mediaTransform,
                 independentBackup: undefined,
               }
             : {}),
@@ -735,6 +817,7 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
             mediaName: p.mediaName,
             mediaKind: p.mediaKind,
             fitMode: p.fitMode,
+            mediaTransform: p.mediaTransform,
           } as ProjectorHead['independentBackup']);
         return { ...p, groupId: cmd.groupId, independentBackup: backup };
       });
@@ -757,6 +840,7 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
             mediaName: p.mediaName,
             mediaKind: p.mediaKind,
             fitMode: p.fitMode,
+            mediaTransform: p.mediaTransform,
           } as ProjectorHead['independentBackup']);
         return { ...p, groupId: cmd.groupId, independentBackup: backup };
       });
@@ -777,6 +861,7 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
                 mediaName: bkp.mediaName,
                 mediaKind: bkp.mediaKind,
                 fitMode: bkp.fitMode,
+                mediaTransform: bkp.mediaTransform,
                 independentBackup: undefined,
               }
             : {}),
@@ -799,6 +884,7 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
                 mediaName: bkp.mediaName,
                 mediaKind: bkp.mediaKind,
                 fitMode: bkp.fitMode,
+                mediaTransform: bkp.mediaTransform,
                 independentBackup: undefined,
               }
             : {}),
@@ -870,6 +956,73 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
           };
         }),
       };
+    case 'SET_GROUP_MEDIA_TRANSFORM':
+      return {
+        ...state,
+        groups: state.groups.map((g) => {
+          if (g.id !== cmd.groupId) return g;
+          if (cmd.transform === null) {
+            return { ...g, mediaTransform: undefined };
+          }
+          return {
+            ...g,
+            mediaTransform: normalizeMediaTransform({
+              ...g.mediaTransform,
+              ...cmd.transform,
+            }),
+          };
+        }),
+      };
+    case 'SET_GROUP_MEDIA_SEQUENCE': {
+      const normalized = normalizeMediaSequence(cmd.sequence);
+      return {
+        ...state,
+        groups: state.groups.map((g) => {
+          if (g.id !== cmd.groupId) return g;
+          if (!normalized) return { ...g, mediaSequence: undefined };
+          return applySequenceItemToGroup(
+            { ...g, mediaSequence: normalized },
+            normalized.activeIndex,
+          );
+        }),
+      };
+    }
+    case 'STEP_MEDIA_SEQUENCE': {
+      if (cmd.targetKind === 'projector') {
+        let changed = false;
+        const nextProjectors = state.projectors.map((p) => {
+          if (p.id !== cmd.targetId || !p.mediaSequence || p.mediaSequence.items.length === 0) {
+            return p;
+          }
+          changed = true;
+          if (typeof cmd.index === 'number') {
+            return applySequenceItemToProjector(p, cmd.index);
+          }
+          const adv = advanceSequenceIndex(p.mediaSequence, cmd.delta ?? 1);
+          if (adv.stopped) {
+            return { ...p, mediaSequence: { ...p.mediaSequence, autoPlay: false } };
+          }
+          return applySequenceItemToProjector(p, adv.nextIndex);
+        });
+        return changed ? { ...state, projectors: nextProjectors } : state;
+      }
+      let changed = false;
+      const nextGroups = state.groups.map((g) => {
+        if (g.id !== cmd.targetId || !g.mediaSequence || g.mediaSequence.items.length === 0) {
+          return g;
+        }
+        changed = true;
+        if (typeof cmd.index === 'number') {
+          return applySequenceItemToGroup(g, cmd.index);
+        }
+        const adv = advanceSequenceIndex(g.mediaSequence, cmd.delta ?? 1);
+        if (adv.stopped) {
+          return { ...g, mediaSequence: { ...g.mediaSequence, autoPlay: false } };
+        }
+        return applySequenceItemToGroup(g, adv.nextIndex);
+      });
+      return changed ? { ...state, groups: nextGroups } : state;
+    }
     case 'SET_GROUP_BLEND':
       return recomputeSurfacesInState({
         ...state,
@@ -1001,6 +1154,11 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
         activeCueId: state.activeCueId === cmd.id ? null : state.activeCueId,
       };
 
+    case 'REORDER_CUES': {
+      const reordered = reorderSequenceItems(state.cues ?? [], cmd.fromIndex, cmd.toIndex);
+      return { ...state, cues: reordered };
+    }
+
     case 'TRIGGER_CUE': {
       const cue = (state.cues ?? []).find((c) => c.id === cmd.id);
       if (!cue) return state;
@@ -1025,18 +1183,46 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
                 : fx;
             })
           : state.fixtures,
-        projectors: cue.projectorStates
-          ? state.projectors.map((pj) => {
-              const st = cue.projectorStates?.[pj.id];
-              return st
+        groups: cue.groupMediaStates
+          ? state.groups.map((g) => {
+              const ms = cue.groupMediaStates?.[g.id];
+              return ms
                 ? {
-                    ...pj,
-                    power: st.power,
-                    patternOverlay: st.pattern ?? pj.patternOverlay,
+                    ...g,
+                    mediaMode: ms.mediaMode,
+                    mediaUrl: ms.mediaUrl,
+                    mediaName: ms.mediaName,
+                    mediaKind: ms.mediaKind,
+                    fitMode: ms.fitMode,
+                    mediaTransform: ms.mediaTransform,
                   }
-                : pj;
+                : g;
             })
-          : state.projectors,
+          : state.groups,
+        projectors: state.projectors.map((pj) => {
+          const st = cue.projectorStates?.[pj.id];
+          const pms = cue.projectorMediaStates?.[pj.id];
+          if (!st && !pms) return pj;
+          return {
+            ...pj,
+            ...(st
+              ? {
+                  power: st.power,
+                  patternOverlay: st.pattern ?? pj.patternOverlay,
+                }
+              : {}),
+            ...(pms
+              ? {
+                  mediaMode: pms.mediaMode,
+                  customMediaUrl: pms.customMediaUrl,
+                  mediaName: pms.mediaName,
+                  mediaKind: pms.mediaKind,
+                  fitMode: pms.fitMode,
+                  mediaTransform: pms.mediaTransform,
+                }
+              : {}),
+          };
+        }),
       };
     }
     case 'TOGGLE_LAYER_VISIBILITY':
@@ -1403,6 +1589,11 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
         mediaKind: o.mediaKind as ProjectorHead['mediaKind'],
         fitMode: o.fitMode as ProjectorHead['fitMode'],
         targetSurface: typeof o.targetSurface === 'string' ? o.targetSurface : undefined,
+        mediaTransform:
+          o.mediaTransform && typeof o.mediaTransform === 'object'
+            ? normalizeMediaTransform(o.mediaTransform as Partial<MediaTransform>)
+            : undefined,
+        mediaSequence: normalizeMediaSequence(o.mediaSequence as MediaSequence | undefined),
         independentBackup: o.independentBackup as ProjectorHead['independentBackup'],
         masks: Array.isArray(o.masks) ? (o.masks as PolygonMask[]) : [],
         cornerPin: warpRaw
@@ -1448,6 +1639,8 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
               | 'mediaUrl'
               | 'mediaName'
               | 'fitMode'
+              | 'mediaTransform'
+              | 'mediaSequence'
               | 'blendEnabled'
               | 'canvasShape'
               | 'solo'
@@ -1622,6 +1815,8 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
       mediaKind: h.mediaKind,
       fitMode: h.fitMode,
       targetSurface: h.targetSurface,
+      mediaTransform: h.mediaTransform,
+      mediaSequence: h.mediaSequence,
       independentBackup: h.independentBackup,
       masks: h.masks,
     };
@@ -1691,6 +1886,8 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
             mediaUrl: g.mediaUrl,
             mediaName: g.mediaName,
             fitMode: g.fitMode,
+            mediaTransform: g.mediaTransform,
+            mediaSequence: g.mediaSequence,
             blendEnabled: g.blendEnabled,
             canvasShape: g.canvasShape,
             solo: g.solo,

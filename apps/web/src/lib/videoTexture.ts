@@ -119,6 +119,11 @@ function createVideoEntry(
     playbackRate: 1,
   };
 
+  element.addEventListener('loadedmetadata', () => {
+    if (getGeneration(logicalUrl) !== gen) return;
+    state.duration = Number.isFinite(element.duration) ? element.duration : state.duration;
+    notifyLoadCallbacks(logicalUrl);
+  });
   element.addEventListener('loadeddata', () => {
     if (getGeneration(logicalUrl) !== gen) return;
     state.readyState = element.readyState;
@@ -165,8 +170,8 @@ function createVideoEntry(
   element.play().catch((err) => {
     if (getGeneration(logicalUrl) !== gen) return;
     state.playing = false;
-    // NotAllowedError is normal when autoplay is blocked before gesture; keep non-fatal
-    if (err instanceof Error && err.name !== 'NotAllowedError') {
+    // NotAllowedError / AbortError are normal when autoplay is blocked or source switches rapidly
+    if (err instanceof Error && err.name !== 'NotAllowedError' && err.name !== 'AbortError') {
       const isUnsupported = err.name === 'NotSupportedError';
       state.error = `Playback error: ${err.message}`;
       MEDIA_ERRORS.set(logicalUrl, {
@@ -229,6 +234,20 @@ export function getVideoTransport(url: string): VideoTransportState | undefined 
 
 export function getVideoElement(url: string): HTMLVideoElement | undefined {
   return VIDEO_CACHE.get(url)?.element;
+}
+
+export function getMediaNaturalAspect(url: string): number | undefined {
+  const vid = VIDEO_CACHE.get(url)?.element;
+  if (vid && vid.videoWidth > 0 && vid.videoHeight > 0) {
+    return vid.videoWidth / vid.videoHeight;
+  }
+  const imgEntry = IMAGE_TEX_CACHE.get(url);
+  const img = imgEntry?.texture?.image as
+    | { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number }
+    | undefined;
+  const w = img?.naturalWidth ?? img?.width ?? 0;
+  const h = img?.naturalHeight ?? img?.height ?? 0;
+  return w > 0 && h > 0 ? w / h : undefined;
 }
 
 export function getAllVideoTransports(): VideoTransportState[] {

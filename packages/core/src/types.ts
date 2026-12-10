@@ -339,6 +339,33 @@ export interface LockedAxes {
   rz?: boolean;
 }
 
+export interface MediaTransform {
+  offsetX: number; // -1.5..+1.5 normalized canvas pan X (default 0)
+  offsetY: number; // -1.5..+1.5 normalized canvas pan Y (default 0)
+  scaleX: number; // 0.1..4.0 horizontal scale multiplier (default 1)
+  scaleY: number; // 0.1..4.0 vertical scale multiplier (default 1)
+  rotationDeg?: number; // -180..180 degrees inside canvas (default 0)
+  sourceAspect?: number; // natural media width/height if known
+}
+
+export interface MediaSequenceItem {
+  id: string;
+  mediaMode: 'calibration-1to1' | 'custom-media' | 'test-pattern';
+  mediaUrl?: string;
+  mediaName: string;
+  mediaKind?: 'image' | 'video';
+  durationSec: number; // 0.5..3600s
+  fitMode?: 'fill' | 'fit' | 'stretch';
+  mediaTransform?: MediaTransform;
+}
+
+export interface MediaSequence {
+  items: MediaSequenceItem[];
+  loop: boolean;
+  autoPlay: boolean;
+  activeIndex: number;
+}
+
 export interface ProjectorHead {
   id: string;
   name: string;
@@ -378,6 +405,8 @@ export interface ProjectorHead {
   mediaKind?: 'image' | 'video';
   fitMode?: 'fill' | 'fit' | 'stretch';
   targetSurface?: string;
+  mediaTransform?: MediaTransform;
+  mediaSequence?: MediaSequence;
   /** Preserves independent media/fit settings when temporarily joining a ScreenGroup. */
   independentBackup?: {
     mediaMode: 'calibration-1to1' | 'custom-media' | 'test-pattern';
@@ -385,6 +414,7 @@ export interface ProjectorHead {
     mediaName?: string;
     mediaKind?: 'image' | 'video';
     fitMode?: 'fill' | 'fit' | 'stretch';
+    mediaTransform?: MediaTransform;
   };
   masks: PolygonMask[];
 }
@@ -496,6 +526,8 @@ export interface ScreenGroup {
   /** Explicit media kind so video (VideoTexture) and image paths never guess. */
   mediaKind?: 'image' | 'video';
   fitMode: 'fill' | 'fit' | 'stretch';
+  mediaTransform?: MediaTransform;
+  mediaSequence?: MediaSequence;
   surface?: ProjectionSurface;
 }
 
@@ -666,12 +698,35 @@ export interface ShowCue {
   id: string;
   name: string;
   fadeSec: number;
+  holdSec?: number;
   ambientLux: number;
   fogDensity: number;
   layoutBrightness: number;
   walkthroughProgress?: number;
   fixtureStates?: Record<string, { power: boolean; intensity: number; colorHex?: string }>;
   projectorStates?: Record<string, { power: boolean; pattern?: ProjectorPatternOverlay }>;
+  groupMediaStates?: Record<
+    string,
+    {
+      mediaMode: ScreenGroup['mediaMode'];
+      mediaUrl?: string;
+      mediaName?: string;
+      mediaKind?: 'image' | 'video';
+      fitMode: ScreenGroup['fitMode'];
+      mediaTransform?: MediaTransform;
+    }
+  >;
+  projectorMediaStates?: Record<
+    string,
+    {
+      mediaMode: NonNullable<ProjectorHead['mediaMode']>;
+      customMediaUrl?: string;
+      mediaName?: string;
+      mediaKind?: 'image' | 'video';
+      fitMode?: ProjectorHead['fitMode'];
+      mediaTransform?: MediaTransform;
+    }
+  >;
 }
 
 export type FieldProvenance = 'datasheet' | 'user-provided' | 'derived';

@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Eye,
   FolderPlus,
+  ListVideo,
   Maximize2,
   Minimize2,
   Pause,
@@ -16,6 +17,8 @@ import {
   Plus,
   RefreshCw,
   Scissors,
+  SkipBack,
+  SkipForward,
   Sparkles,
   Trash2,
   Unlink,
@@ -27,9 +30,13 @@ import {
   measureHead,
   normalizePlayDockStep,
   parseMediaLibraryRef,
+  reorderSequenceItems,
   solveGroupSeams,
   toMediaLibraryRef,
   type CornerPinWarp,
+  type MediaSequence,
+  type MediaSequenceItem,
+  type MediaTransform,
   type PlayDockStep,
   type PolygonMask,
   type ProjectorHead,
@@ -79,6 +86,32 @@ interface PlayDockProps {
     fitMode?: ProjectorHead['fitMode'],
     mediaKind?: ProjectorHead['mediaKind'],
   ) => void;
+  onSetProjectorMediaTransform?: (
+    projectorId: string,
+    transform: Partial<MediaTransform> | null,
+  ) => void;
+  onSetGroupMediaTransform?: (
+    groupId: string,
+    transform: Partial<MediaTransform> | null,
+  ) => void;
+  onSetProjectorMediaSequence?: (
+    projectorId: string,
+    sequence: MediaSequence | undefined,
+  ) => void;
+  onSetGroupMediaSequence?: (
+    groupId: string,
+    sequence: MediaSequence | undefined,
+  ) => void;
+  onStepMediaSequence?: (
+    targetKind: 'projector' | 'group',
+    targetId: string,
+    opts?: { index?: number; delta?: 1 | -1 },
+  ) => void;
+  onReorderCues?: (fromIndex: number, toIndex: number) => void;
+  cueSequencePlaying?: boolean;
+  cueSequenceLoop?: boolean;
+  onToggleCueSequence?: () => void;
+  onToggleCueLoop?: () => void;
   onOpenAddProjector?: () => void;
   onOpenPlacementTool?: () => void;
   onOpenFeasibilityPlanner?: () => void;
@@ -101,10 +134,207 @@ interface PlayDockProps {
   onApplyAllShowArt: () => void;
   walkthroughProgress: number;
   onWalkthroughProgress: (v: number) => void;
-  onCaptureCue?: (name: string, fadeSec: number) => void;
+  onCaptureCue?: (name: string, fadeSec: number, holdSec?: number) => void;
   onTriggerCue?: (id: string) => void;
   onDeleteCue?: (id: string) => void;
 }
+
+const MediaSequenceBar: React.FC<{
+  ownerKind: 'projector' | 'group';
+  ownerId: string;
+  sequence?: MediaSequence;
+  isSimulate: boolean;
+  currentMedia: Omit<MediaSequenceItem, 'id' | 'durationSec'>;
+  onSetSequence?: (ownerId: string, seq: MediaSequence | undefined) => void;
+  onStepSequence?: (
+    targetKind: 'projector' | 'group',
+    targetId: string,
+    opts?: { index?: number; delta?: 1 | -1 },
+  ) => void;
+}> = ({
+  ownerKind,
+  ownerId,
+  sequence,
+  isSimulate,
+  currentMedia,
+  onSetSequence,
+  onStepSequence,
+}) => {
+  const items = sequence?.items ?? [];
+  const activeIdx = sequence?.activeIndex ?? 0;
+
+  const updateSeq = (nextItems: MediaSequenceItem[], patch?: Partial<MediaSequence>) => {
+    if (nextItems.length === 0) {
+      onSetSequence?.(ownerId, undefined);
+      return;
+    }
+    onSetSequence?.(ownerId, {
+      items: nextItems,
+      loop: patch?.loop ?? sequence?.loop ?? true,
+      autoPlay: patch?.autoPlay ?? sequence?.autoPlay ?? false,
+      activeIndex: Math.min(
+        Math.max(0, patch?.activeIndex ?? activeIdx),
+        nextItems.length - 1,
+      ),
+    });
+  };
+
+  const addCurrentItem = () => {
+    const item: MediaSequenceItem = {
+      id: `seq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      ...currentMedia,
+      durationSec: 6,
+    };
+    const next = [...items, item];
+    updateSeq(next, { activeIndex: items.length === 0 ? 0 : activeIdx });
+  };
+
+  return (
+    <div
+      data-testid={`seq-panel-${ownerKind}-${ownerId}`}
+      className="mt-2 rounded border border-slate-800/80 bg-[#060910] p-1.5 text-[10px]"
+    >
+      <div className="flex items-center justify-between gap-1">
+        <span className="flex items-center gap-1 font-semibold text-slate-300">
+          <ListVideo className="h-3 w-3 text-cyan-400" />
+          Sequence ({items.length})
+        </span>
+        <div className="flex items-center gap-1">
+          {items.length > 0 && (
+            <>
+              <button
+                type="button"
+                data-testid={`seq-prev-${ownerId}`}
+                onClick={() => onStepSequence?.(ownerKind, ownerId, { delta: -1 })}
+                aria-label="Previous sequence item"
+                className="rounded bg-slate-800 p-0.5 text-slate-200 hover:bg-slate-700"
+              >
+                <SkipBack className="h-2.5 w-2.5" />
+              </button>
+              <button
+                type="button"
+                data-testid={`seq-play-${ownerId}`}
+                disabled={isSimulate}
+                onClick={() => updateSeq(items, { autoPlay: !(sequence?.autoPlay ?? false) })}
+                className={`rounded px-1.5 py-0.5 text-[9px] font-semibold disabled:opacity-40 ${
+                  sequence?.autoPlay
+                    ? 'bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-500/40'
+                    : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                }`}
+              >
+                {sequence?.autoPlay ? 'Pause' : 'Play Seq'}
+              </button>
+              <button
+                type="button"
+                data-testid={`seq-next-${ownerId}`}
+                onClick={() => onStepSequence?.(ownerKind, ownerId, { delta: 1 })}
+                aria-label="Next sequence item"
+                className="rounded bg-slate-800 p-0.5 text-slate-200 hover:bg-slate-700"
+              >
+                <SkipForward className="h-2.5 w-2.5" />
+              </button>
+              <label className="flex cursor-pointer items-center gap-0.5 text-[9px] text-slate-400">
+                <input
+                  type="checkbox"
+                  disabled={isSimulate}
+                  checked={sequence?.loop !== false}
+                  onChange={(e) => updateSeq(items, { loop: e.target.checked })}
+                  className="accent-cyan-400"
+                />
+                Loop
+              </label>
+            </>
+          )}
+          <button
+            type="button"
+            disabled={isSimulate}
+            data-testid={`seq-add-${ownerId}`}
+            onClick={addCurrentItem}
+            className="rounded bg-cyan-600/25 px-1.5 py-0.5 text-[9px] font-semibold text-cyan-200 ring-1 ring-cyan-500/40 hover:bg-cyan-600/35 disabled:opacity-40"
+            title="Tambahkan media aktif saat ini ke dalam sequence"
+          >
+            + Add Current
+          </button>
+        </div>
+      </div>
+
+      {items.length > 0 && (
+        <div className="mt-1.5 space-y-1">
+          {items.map((it, idx) => {
+            const active = idx === activeIdx;
+            return (
+              <div
+                key={it.id}
+                data-testid={`seq-item-${ownerId}-${idx}`}
+                className={`flex items-center gap-1 rounded px-1.5 py-0.5 ${
+                  active ? 'bg-cyan-500/15 text-cyan-100 ring-1 ring-cyan-500/30' : 'bg-slate-900/70 text-slate-300'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onStepSequence?.(ownerKind, ownerId, { index: idx })}
+                  className="min-w-0 flex-1 truncate text-left font-mono text-[9px] hover:underline"
+                >
+                  {idx + 1}. {it.mediaName}
+                </button>
+                <input
+                  type="number"
+                  min={0.5}
+                  max={3600}
+                  step={0.5}
+                  disabled={isSimulate}
+                  aria-label={`Duration seconds item ${idx + 1}`}
+                  value={it.durationSec}
+                  onChange={(e) => {
+                    const d = Math.max(0.5, Number(e.target.value) || 1);
+                    updateSeq(items.map((x, j) => (j === idx ? { ...x, durationSec: d } : x)));
+                  }}
+                  className="w-11 rounded border border-slate-700 bg-[#0d121b] px-1 py-0.5 font-mono text-[9px] text-white"
+                />
+                <span className="text-[8px] text-slate-500">s</span>
+                <button
+                  type="button"
+                  disabled={isSimulate || idx === 0}
+                  onClick={() =>
+                    updateSeq(reorderSequenceItems(items, idx, idx - 1), {
+                      activeIndex: active ? idx - 1 : activeIdx,
+                    })
+                  }
+                  aria-label={`Move sequence item ${idx + 1} up`}
+                  className="rounded p-0.5 text-slate-400 hover:text-white disabled:opacity-30"
+                >
+                  <ArrowUp className="h-2.5 w-2.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={isSimulate || idx === items.length - 1}
+                  onClick={() =>
+                    updateSeq(reorderSequenceItems(items, idx, idx + 1), {
+                      activeIndex: active ? idx + 1 : activeIdx,
+                    })
+                  }
+                  aria-label={`Move sequence item ${idx + 1} down`}
+                  className="rounded p-0.5 text-slate-400 hover:text-white disabled:opacity-30"
+                >
+                  <ArrowDown className="h-2.5 w-2.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={isSimulate}
+                  onClick={() => updateSeq(items.filter((_, j) => j !== idx))}
+                  aria-label={`Remove sequence item ${idx + 1}`}
+                  className="rounded p-0.5 text-slate-400 hover:text-rose-300 disabled:opacity-30"
+                >
+                  <Trash2 className="h-2.5 w-2.5" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
 
 const STEPS: Array<{
   id: 'venue' | 'projectors' | 'mapping' | 'refine' | 'groups' | 'show';
@@ -135,6 +365,16 @@ export const PlayDock: React.FC<PlayDockProps> = ({
   onGroupBlend,
   onSetGroupMedia,
   onSetProjectorMedia,
+  onSetProjectorMediaTransform,
+  onSetGroupMediaTransform,
+  onSetProjectorMediaSequence,
+  onSetGroupMediaSequence,
+  onStepMediaSequence,
+  onReorderCues,
+  cueSequencePlaying = false,
+  cueSequenceLoop = true,
+  onToggleCueSequence,
+  onToggleCueLoop,
   onOpenAddProjector,
   onOpenPlacementTool,
   onOpenFeasibilityPlanner,
@@ -158,6 +398,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
 }) => {
   const [playingShow, setPlayingShow] = useState(false);
   const [cueFadeSec, setCueFadeSec] = useState(1.5);
+  const [cueHoldSec, setCueHoldSec] = useState(5);
   const [dragCorner, setDragCorner] = useState<'nw' | 'ne' | 'se' | 'sw' | null>(null);
   const [dragMaskVertex, setDragMaskVertex] = useState<{ maskId: string; idx: number } | null>(null);
   const [libraryAssets, setLibraryAssets] = useState<MediaAssetMeta[]>([]);
@@ -525,10 +766,23 @@ export const PlayDock: React.FC<PlayDockProps> = ({
         )}
 
         {/* ====================================================================
-         * STEP 3: MAPPING (Individual Projector Media + Optional Group Master)
+         * STEP 3: MAPPING (Individual Projector Media, Canvas Pan/Scale & Sequences)
          * ================================================================== */}
         {normalizedStep === 'mapping' && (
-          <>
+          <div className="flex w-full flex-col gap-2.5">
+            {(independentHeads.length > 0 || project.groups.length > 0) && (
+              <OutputMappingPreview
+                project={project}
+                selectedId={selectedId}
+                onSelectHead={onSelectHead}
+                onSetProjectorMedia={onSetProjectorMedia}
+                onSetGroupMedia={onSetGroupMedia}
+                onSetProjectorMediaTransform={onSetProjectorMediaTransform}
+                onSetGroupMediaTransform={onSetGroupMediaTransform}
+                defaultShowSlices={false}
+              />
+            )}
+            <div className="flex flex-wrap items-stretch gap-3">
             {project.projectors.length === 0 && project.groups.length === 0 && (
               <div className="flex w-full items-center justify-center rounded-md border border-slate-800 bg-[#090d14] p-4 text-xs text-slate-400">
                 No projectors yet — add a projector first to assign media or patterns.
@@ -737,6 +991,27 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                         </div>
                       );
                     })()}
+                  <MediaSequenceBar
+                    ownerKind="projector"
+                    ownerId={pj.id}
+                    sequence={pj.mediaSequence}
+                    isSimulate={isSimulate}
+                    currentMedia={{
+                      mediaMode: mode,
+                      mediaUrl: pj.customMediaUrl,
+                      mediaName:
+                        mode === 'calibration-1to1'
+                          ? '1:1 Grid'
+                          : mode === 'test-pattern'
+                            ? 'Technical Pattern'
+                            : pj.mediaName ?? 'Media',
+                      mediaKind: pj.mediaKind,
+                      fitMode: pj.fitMode ?? 'stretch',
+                      mediaTransform: pj.mediaTransform,
+                    }}
+                    onSetSequence={onSetProjectorMediaSequence}
+                    onStepSequence={onStepMediaSequence}
+                  />
                 </div>
               );
             })}
@@ -993,6 +1268,27 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                       </div>
                     );
                   })()}
+                <MediaSequenceBar
+                  ownerKind="group"
+                  ownerId={grp.id}
+                  sequence={grp.mediaSequence}
+                  isSimulate={isSimulate}
+                  currentMedia={{
+                    mediaMode: grp.mediaMode,
+                    mediaUrl: grp.mediaUrl,
+                    mediaName:
+                      grp.mediaMode === 'calibration-1to1'
+                        ? '1:1 Grid'
+                        : grp.mediaMode === 'test-pattern'
+                          ? 'Technical Pattern'
+                          : grp.mediaName ?? 'Group Media',
+                    mediaKind: grp.mediaKind,
+                    fitMode: grp.fitMode,
+                    mediaTransform: grp.mediaTransform,
+                  }}
+                  onSetSequence={onSetGroupMediaSequence}
+                  onStepSequence={onStepMediaSequence}
+                />
               </div>
             );
           })}
@@ -1001,7 +1297,8 @@ export const PlayDock: React.FC<PlayDockProps> = ({
               {uploadError}
             </p>
           )}
-          </>
+            </div>
+          </div>
         )}
 
         {/* ====================================================================
@@ -1231,7 +1528,10 @@ export const PlayDock: React.FC<PlayDockProps> = ({
           <div className="flex w-full items-stretch gap-3">
             {/* Quick Create Group Card from Independent Projectors */}
             {onCreateGroupFromSelection && (
-              <div className="flex w-64 shrink-0 flex-col justify-between rounded-md border border-slate-800 bg-[#090d14] p-2.5">
+              <div
+                data-testid="dock-create-group-card"
+                className="flex w-64 shrink-0 flex-col justify-between rounded-md border border-slate-800 bg-[#090d14] p-2.5"
+              >
                 <div>
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-white">Create Optional Group</span>
@@ -1545,7 +1845,20 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                   data-testid="cue-fade-input"
                   value={cueFadeSec}
                   onChange={(e) => setCueFadeSec(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-14 rounded border border-slate-700 bg-[#0f141e] px-1.5 py-0.5 font-mono text-white"
+                  className="w-12 rounded border border-slate-700 bg-[#0f141e] px-1 py-0.5 font-mono text-white"
+                />
+              </label>
+              <label className="flex items-center gap-1 text-[11px] text-slate-400">
+                Hold(s)
+                <input
+                  type="number"
+                  min={0.5}
+                  max={600}
+                  step={0.5}
+                  data-testid="cue-hold-input"
+                  value={cueHoldSec}
+                  onChange={(e) => setCueHoldSec(Math.max(0.5, Number(e.target.value) || 1))}
+                  className="w-12 rounded border border-slate-700 bg-[#0f141e] px-1 py-0.5 font-mono text-white"
                 />
               </label>
               <button
@@ -1554,12 +1867,40 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                 disabled={project.workspaceMode === 'simulate' || !onCaptureCue}
                 onClick={() => {
                   const num = (project.cues ?? []).length + 1;
-                  onCaptureCue?.(`Cue ${num} (Lux ${project.ambientLux})`, cueFadeSec);
+                  onCaptureCue?.(`Cue ${num} (Lux ${project.ambientLux})`, cueFadeSec, cueHoldSec);
                 }}
                 className="rounded bg-emerald-600/25 px-2 py-0.5 font-medium text-emerald-200 ring-1 ring-emerald-500/40 hover:bg-emerald-600/35 disabled:opacity-40"
               >
                 + Capture Look
               </button>
+              {onToggleCueSequence && (
+                <>
+                  <button
+                    type="button"
+                    data-testid="play-cue-sequence-btn"
+                    disabled={(project.cues ?? []).length === 0}
+                    onClick={onToggleCueSequence}
+                    className={`rounded px-2 py-0.5 text-[11px] font-semibold disabled:opacity-40 ${
+                      cueSequencePlaying
+                        ? 'bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-500/40'
+                        : 'bg-cyan-600/25 text-cyan-200 ring-1 ring-cyan-500/40 hover:bg-cyan-600/35'
+                    }`}
+                  >
+                    {cueSequencePlaying ? 'Stop Sequence' : 'Play Sequence'}
+                  </button>
+                  {onToggleCueLoop && (
+                    <label className="flex cursor-pointer items-center gap-1 text-[10px] text-slate-400">
+                      <input
+                        type="checkbox"
+                        checked={cueSequenceLoop}
+                        onChange={onToggleCueLoop}
+                        className="accent-cyan-400"
+                      />
+                      Loop
+                    </label>
+                  )}
+                </>
+              )}
               <button
                 type="button"
                 disabled={(project.cues ?? []).length === 0}
@@ -1596,8 +1937,9 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                   No cues captured yet. Adjust ambient/fog/fixtures and click + Capture Look.
                 </span>
               ) : (
-                (project.cues ?? []).map((cue) => {
+                (project.cues ?? []).map((cue, idx) => {
                   const active = project.activeCueId === cue.id;
+                  const cueCount = (project.cues ?? []).length;
                   return (
                     <div
                       key={cue.id}
@@ -1613,10 +1955,32 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                         data-testid={`trigger-cue-${cue.id}`}
                         onClick={() => onTriggerCue?.(cue.id)}
                         className="font-medium hover:text-cyan-300"
-                        title={`Go "${cue.name}" (fade ${cue.fadeSec}s)`}
+                        title={`Go "${cue.name}" (fade ${cue.fadeSec}s, hold ${cue.holdSec ?? 5}s)`}
                       >
-                        Go: {cue.name} ({cue.fadeSec}s)
+                        {idx + 1}. Go: {cue.name} ({cue.fadeSec}s / {cue.holdSec ?? 5}s)
                       </button>
+                      {project.workspaceMode !== 'simulate' && onReorderCues && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => onReorderCues(idx, idx - 1)}
+                            aria-label={`Move ${cue.name} earlier`}
+                            className="rounded p-0.5 text-slate-400 hover:text-white disabled:opacity-30"
+                          >
+                            <ArrowUp className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === cueCount - 1}
+                            onClick={() => onReorderCues(idx, idx + 1)}
+                            aria-label={`Move ${cue.name} later`}
+                            className="rounded p-0.5 text-slate-400 hover:text-white disabled:opacity-30"
+                          >
+                            <ArrowDown className="h-3 w-3" />
+                          </button>
+                        </>
+                      )}
                       {project.workspaceMode !== 'simulate' && onDeleteCue && (
                         <button
                           type="button"

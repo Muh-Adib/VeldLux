@@ -161,6 +161,8 @@ export const App: React.FC = () => {
   const resizeCleanupRef = useRef<(() => void) | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [walkthroughProgress, setWalkthroughProgress] = useState(0.28);
+  const [cueSequencePlaying, setCueSequencePlaying] = useState(false);
+  const [cueSequenceLoop, setCueSequenceLoop] = useState(true);
   const syncRef = useRef<LiveSyncClient | null>(null);
   const realWahanaRef = useRef<{ venue: Venue; buffers: LayerMeshBuffer[] } | null>(null);
 
@@ -350,6 +352,100 @@ export const App: React.FC = () => {
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [saveStatus]);
+
+  // Auto-advance active media playlists/sequences on independent projectors & ScreenGroups
+  const mediaSeqScheduleKey = useMemo(
+    () =>
+      [
+        ...project.projectors.map((p) => {
+          const s = p.mediaSequence;
+          if (!s?.autoPlay || s.items.length === 0) return '';
+          const d = (s.items[s.activeIndex] ?? s.items[0])?.durationSec ?? 8;
+          return `p:${p.id}:${s.activeIndex}:${d}:${s.loop}`;
+        }),
+        ...project.groups.map((g) => {
+          const s = g.mediaSequence;
+          if (!s?.autoPlay || s.items.length === 0) return '';
+          const d = (s.items[s.activeIndex] ?? s.items[0])?.durationSec ?? 8;
+          return `g:${g.id}:${s.activeIndex}:${d}:${s.loop}`;
+        }),
+      ]
+        .filter(Boolean)
+        .join('|'),
+    [project.projectors, project.groups],
+  );
+
+  useEffect(() => {
+    if (!mediaSeqScheduleKey) return;
+    const state = store.getState();
+    const timers: number[] = [];
+    for (const pj of state.projectors) {
+      const seq = pj.mediaSequence;
+      if (!seq?.autoPlay || seq.items.length === 0) continue;
+      const curItem = seq.items[seq.activeIndex] ?? seq.items[0];
+      const ms = Math.max(500, Math.round((curItem?.durationSec ?? 8) * 1000));
+      timers.push(
+        window.setTimeout(() => {
+          dispatch({
+            type: 'STEP_MEDIA_SEQUENCE',
+            targetKind: 'projector',
+            targetId: pj.id,
+            delta: 1,
+            recordUndo: false,
+          });
+        }, ms),
+      );
+    }
+    for (const grp of state.groups) {
+      const seq = grp.mediaSequence;
+      if (!seq?.autoPlay || seq.items.length === 0) continue;
+      const curItem = seq.items[seq.activeIndex] ?? seq.items[0];
+      const ms = Math.max(500, Math.round((curItem?.durationSec ?? 8) * 1000));
+      timers.push(
+        window.setTimeout(() => {
+          dispatch({
+            type: 'STEP_MEDIA_SEQUENCE',
+            targetKind: 'group',
+            targetId: grp.id,
+            delta: 1,
+            recordUndo: false,
+          });
+        }, ms),
+      );
+    }
+    return () => {
+      for (const tid of timers) window.clearTimeout(tid);
+    };
+  }, [mediaSeqScheduleKey, store, dispatch]);
+
+  // Auto-advance Show Cue Sequence when playing in Step 6
+  useEffect(() => {
+    if (!cueSequencePlaying) return;
+    const cues = project.cues ?? [];
+    if (cues.length === 0) {
+      setCueSequencePlaying(false);
+      return;
+    }
+    const curIdx = cues.findIndex((c) => c.id === project.activeCueId);
+    const activeCue = curIdx >= 0 ? cues[curIdx]! : cues[0]!;
+    const holdMs = Math.max(500, Math.round((activeCue.holdSec ?? 5) * 1000));
+    const tid = window.setTimeout(() => {
+      if (curIdx < 0) {
+        dispatch({ type: 'TRIGGER_CUE', id: cues[0]!.id, recordUndo: false });
+        return;
+      }
+      if (curIdx + 1 >= cues.length) {
+        if (!cueSequenceLoop) {
+          setCueSequencePlaying(false);
+          return;
+        }
+        dispatch({ type: 'TRIGGER_CUE', id: cues[0]!.id, recordUndo: false });
+      } else {
+        dispatch({ type: 'TRIGGER_CUE', id: cues[curIdx + 1]!.id, recordUndo: false });
+      }
+    }, holdMs);
+    return () => window.clearTimeout(tid);
+  }, [cueSequencePlaying, cueSequenceLoop, project.cues, project.activeCueId, dispatch]);
 
   const handleSaveProject = useCallback(async () => {
     const cur = store.getState();
@@ -1676,6 +1772,12 @@ export const App: React.FC = () => {
                   mediaKind,
                 })
               }
+              onSetProjectorMediaTransform={(projectorId, transform) =>
+                dispatch({ type: 'SET_PROJECTOR_MEDIA_TRANSFORM', projectorId, transform })
+              }
+              onSetGroupMediaTransform={(groupId, transform) =>
+                dispatch({ type: 'SET_GROUP_MEDIA_TRANSFORM', groupId, transform })
+              }
               onUngroupProjectors={(projectorIds) => dispatch({ type: 'UNGROUP_PROJECTORS', projectorIds })}
               onOpenMediaManager={() => setMediaManagerOpen(true)}
               gridSnapM={settings.gridSnapM}
@@ -1727,6 +1829,40 @@ export const App: React.FC = () => {
             mediaKind,
           })
         }
+        onSetProjectorMediaTransform={(projectorId, transform) =>
+          dispatch({ type: 'SET_PROJECTOR_MEDIA_TRANSFORM', projectorId, transform })
+        }
+        onSetGroupMediaTransform={(groupId, transform) =>
+          dispatch({ type: 'SET_GROUP_MEDIA_TRANSFORM', groupId, transform })
+        }
+        onSetProjectorMediaSequence={(projectorId, sequence) =>
+          dispatch({ type: 'SET_PROJECTOR_MEDIA_SEQUENCE', projectorId, sequence })
+        }
+        onSetGroupMediaSequence={(groupId, sequence) =>
+          dispatch({ type: 'SET_GROUP_MEDIA_SEQUENCE', groupId, sequence })
+        }
+        onStepMediaSequence={(targetKind, targetId, opts) =>
+          dispatch({
+            type: 'STEP_MEDIA_SEQUENCE',
+            targetKind,
+            targetId,
+            index: opts?.index,
+            delta: opts?.delta,
+          })
+        }
+        onReorderCues={(fromIndex, toIndex) =>
+          dispatch({ type: 'REORDER_CUES', fromIndex, toIndex })
+        }
+        cueSequencePlaying={cueSequencePlaying}
+        cueSequenceLoop={cueSequenceLoop}
+        onToggleCueSequence={() => {
+          const cues = store.getState().cues ?? [];
+          if (!cueSequencePlaying && cues.length > 0 && !store.getState().activeCueId) {
+            dispatch({ type: 'TRIGGER_CUE', id: cues[0]!.id, recordUndo: false });
+          }
+          setCueSequencePlaying((p) => !p);
+        }}
+        onToggleCueLoop={() => setCueSequenceLoop((l) => !l)}
         onOpenAddProjector={() => setAddProjectorOpen(true)}
         onOpenPlacementTool={() => setPlacementModalOpen(true)}
         onOpenFeasibilityPlanner={() => setFeasibilityOpen(true)}
@@ -1767,7 +1903,7 @@ export const App: React.FC = () => {
             dispatch({ type: 'SET_CAMERA_MODE', mode: 'walkthrough' });
           }
         }}
-        onCaptureCue={(name, fadeSec) => {
+        onCaptureCue={(name, fadeSec, holdSec = 5) => {
           const id = `cue-${Date.now().toString(36)}`;
           dispatch({
             type: 'UPSERT_CUE',
@@ -1775,6 +1911,7 @@ export const App: React.FC = () => {
               id,
               name,
               fadeSec,
+              holdSec,
               ambientLux: project.ambientLux,
               fogDensity: project.fogDensity ?? 0,
               layoutBrightness: project.layoutBrightness,
@@ -1789,6 +1926,32 @@ export const App: React.FC = () => {
                 project.projectors.map((pj) => [
                   pj.id,
                   { power: pj.power, pattern: pj.patternOverlay },
+                ]),
+              ),
+              groupMediaStates: Object.fromEntries(
+                project.groups.map((g) => [
+                  g.id,
+                  {
+                    mediaMode: g.mediaMode,
+                    mediaUrl: g.mediaUrl,
+                    mediaName: g.mediaName,
+                    mediaKind: g.mediaKind,
+                    fitMode: g.fitMode,
+                    mediaTransform: g.mediaTransform,
+                  },
+                ]),
+              ),
+              projectorMediaStates: Object.fromEntries(
+                project.projectors.map((pj) => [
+                  pj.id,
+                  {
+                    mediaMode: pj.mediaMode ?? (pj.customMediaUrl ? 'custom-media' : 'calibration-1to1'),
+                    customMediaUrl: pj.customMediaUrl,
+                    mediaName: pj.mediaName,
+                    mediaKind: pj.mediaKind,
+                    fitMode: pj.fitMode,
+                    mediaTransform: pj.mediaTransform,
+                  },
                 ]),
               ),
             },

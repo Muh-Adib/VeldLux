@@ -6,13 +6,17 @@ import {
   Copy,
   Eye,
   Lock,
+  Pause,
+  Play,
   Power,
+  RotateCcw,
   Trash2,
   Unlock,
 } from 'lucide-react';
 import { EquipmentInventoryPanel } from './EquipmentInventoryPanel';
 import {
   ATMOSPHERE_CATALOG,
+  DEFAULT_MEDIA_TRANSFORM,
   evaluateLedWallGroup,
   formatDatumCoord,
   LED_WALL_CATALOG,
@@ -26,6 +30,7 @@ import {
   type AmbientPreset,
   type EnvironmentPatch,
   type LedWallGroup,
+  type MediaTransform,
   type ProjectorHead,
   type ProjectorPatternOverlay,
   type ScreenGroup,
@@ -35,6 +40,14 @@ import {
 } from '@veldlux/core';
 import { snapToGrid } from '../lib/localSettings';
 import { saveMediaAsset } from '../lib/mediaLibrary';
+import {
+  getMediaLoadErrorInfo,
+  getVideoTransport,
+  isMediaAssetMissing,
+  retryMediaLoad,
+  seekVideoUrl,
+  toggleVideoUrl,
+} from '../lib/videoTexture';
 
 interface InspectorPanelProps {
   project: VeldLuxProject;
@@ -58,6 +71,14 @@ interface InspectorPanelProps {
     mediaName?: string,
     fitMode?: ProjectorHead['fitMode'],
     mediaKind?: ProjectorHead['mediaKind'],
+  ) => void;
+  onSetProjectorMediaTransform?: (
+    projectorId: string,
+    transform: Partial<MediaTransform> | null,
+  ) => void;
+  onSetGroupMediaTransform?: (
+    groupId: string,
+    transform: Partial<MediaTransform> | null,
   ) => void;
   onUngroupProjectors?: (projectorIds: string[]) => void;
   onOpenMediaManager?: () => void;
@@ -88,12 +109,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onUpsertLedWalls,
   onDeleteLedWall,
   onSetProjectorMedia,
+  onSetProjectorMediaTransform,
+  onSetGroupMediaTransform,
   onUngroupProjectors,
   onOpenMediaManager,
   gridSnapM = 0,
   widthPx,
 }) => {
   const [mediaUploadError, setMediaUploadError] = useState<string | null>(null);
+  const [, setTransportTick] = useState(0);
   const isSimulate = project.workspaceMode === 'simulate';
   const maybeSnap = (m: number) => (gridSnapM > 0 ? snapToGrid(m, gridSnapM as 0 | 0.1 | 0.25 | 0.5 | 1.0) : m);
   const asideStyle = widthPx ? { width: `${widthPx}px` } : undefined;
@@ -967,6 +991,155 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 Active: <span className="text-slate-200">{pj.mediaName}</span>
               </div>
             )}
+            {pj.mediaMode === 'custom-media' && pj.customMediaUrl && (() => {
+              const isMiss = isMediaAssetMissing(pj.customMediaUrl);
+              const errInfo = getMediaLoadErrorInfo(pj.customMediaUrl);
+              const vt = pj.mediaKind === 'video' ? getVideoTransport(pj.customMediaUrl) : undefined;
+              const cur = vt?.currentTime ?? 0;
+              const dur = vt && Number.isFinite(vt.duration) && vt.duration > 0 ? vt.duration : 0;
+              return (
+                <div className="space-y-1">
+                  {(isMiss || errInfo) && (
+                    <div className="flex items-center justify-between gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-1 text-[10px] text-amber-200">
+                      <span className="truncate">{errInfo?.message ?? 'Missing asset'}</span>
+                      <div className="flex shrink-0 gap-1">
+                        {errInfo?.kind === 'transient' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              retryMediaLoad(pj.customMediaUrl!, () => setTransportTick((t) => t + 1));
+                              setTransportTick((t) => t + 1);
+                            }}
+                            className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] text-cyan-200"
+                          >
+                            Retry
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onSetProjectorMedia(pj.id, 'calibration-1to1')}
+                          className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px]"
+                        >
+                          Reset 1:1
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {pj.mediaKind === 'video' && !isMiss && !errInfo && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label={vt?.playing ? `Pause ${pj.name} video` : `Play ${pj.name} video`}
+                        onClick={() => {
+                          toggleVideoUrl(pj.customMediaUrl!);
+                          setTransportTick((t) => t + 1);
+                        }}
+                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-slate-800 text-cyan-300"
+                      >
+                        {vt?.playing ? <Pause className="h-2.5 w-2.5" /> : <Play className="h-2.5 w-2.5" />}
+                      </button>
+                      <input
+                        type="range"
+                        min={0}
+                        max={dur}
+                        step={0.1}
+                        value={Math.min(cur, dur || 0)}
+                        disabled={dur <= 0}
+                        onChange={(e) => {
+                          seekVideoUrl(pj.customMediaUrl!, Number(e.target.value));
+                          setTransportTick((t) => t + 1);
+                        }}
+                        className="min-w-0 flex-1 accent-cyan-400"
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+            {onSetProjectorMediaTransform && (() => {
+              const xf = pj.mediaTransform ?? DEFAULT_MEDIA_TRANSFORM;
+              return (
+                <div className="mt-1 space-y-1.5 border-t border-slate-800/80 pt-2">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="font-semibold text-slate-300">Canvas Position & Size</span>
+                    <button
+                      type="button"
+                      disabled={isSimulate}
+                      onClick={() => onSetProjectorMediaTransform(pj.id, null)}
+                      className="inline-flex items-center gap-0.5 text-[9px] text-cyan-300 hover:underline disabled:opacity-40"
+                    >
+                      <RotateCcw className="h-2.5 w-2.5" />
+                      Reset
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                    <label className="block">
+                      <span className="text-slate-400">Offset X ({Math.round(xf.offsetX * 100)}%)</span>
+                      <input
+                        type="range"
+                        min={-1}
+                        max={1}
+                        step={0.01}
+                        disabled={isSimulate}
+                        value={xf.offsetX}
+                        onChange={(e) =>
+                          onSetProjectorMediaTransform(pj.id, { offsetX: Number(e.target.value) })
+                        }
+                        className="w-full accent-cyan-400"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-slate-400">Offset Y ({Math.round(xf.offsetY * 100)}%)</span>
+                      <input
+                        type="range"
+                        min={-1}
+                        max={1}
+                        step={0.01}
+                        disabled={isSimulate}
+                        value={xf.offsetY}
+                        onChange={(e) =>
+                          onSetProjectorMediaTransform(pj.id, { offsetY: Number(e.target.value) })
+                        }
+                        className="w-full accent-cyan-400"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-slate-400">Scale ({Math.round(xf.scaleX * 100)}%)</span>
+                      <input
+                        type="range"
+                        min={0.15}
+                        max={3}
+                        step={0.01}
+                        disabled={isSimulate}
+                        value={xf.scaleX}
+                        onChange={(e) => {
+                          const s = Number(e.target.value);
+                          onSetProjectorMediaTransform(pj.id, { scaleX: s, scaleY: s });
+                        }}
+                        className="w-full accent-cyan-400"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-slate-400">Rot ({Math.round(xf.rotationDeg ?? 0)}°)</span>
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        step={1}
+                        disabled={isSimulate}
+                        value={xf.rotationDeg ?? 0}
+                        onChange={(e) =>
+                          onSetProjectorMediaTransform(pj.id, {
+                            rotationDeg: Number(e.target.value),
+                          })
+                        }
+                        className="w-full accent-cyan-400"
+                      />
+                    </label>
+                  </div>
+                </div>
+              );
+            })()}
             {mediaUploadError && (
               <p role="alert" className="text-[10px] text-rose-400">
                 {mediaUploadError}
@@ -979,11 +1152,75 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         {(() => {
           const grp = project.groups.find((g) => g.id === pj.groupId);
           if (!grp) return null;
+          const gxf = grp.mediaTransform ?? DEFAULT_MEDIA_TRANSFORM;
           return (
             <div className="space-y-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
               <div className="font-semibold uppercase tracking-wider text-slate-300">
-                Surface Definition
+                Surface Definition ({grp.name})
               </div>
+              {onSetGroupMediaTransform && (
+                <div className="space-y-1 border-b border-slate-800/80 pb-2 text-[10px]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-cyan-300">Group Canvas Pan & Scale</span>
+                    <button
+                      type="button"
+                      disabled={isSimulate}
+                      onClick={() => onSetGroupMediaTransform(grp.id, null)}
+                      className="text-[9px] text-slate-300 hover:underline disabled:opacity-40"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <label>
+                      <span className="text-slate-400">X {Math.round(gxf.offsetX * 100)}%</span>
+                      <input
+                        type="range"
+                        min={-1}
+                        max={1}
+                        step={0.01}
+                        disabled={isSimulate}
+                        value={gxf.offsetX}
+                        onChange={(e) =>
+                          onSetGroupMediaTransform(grp.id, { offsetX: Number(e.target.value) })
+                        }
+                        className="w-full accent-emerald-400"
+                      />
+                    </label>
+                    <label>
+                      <span className="text-slate-400">Y {Math.round(gxf.offsetY * 100)}%</span>
+                      <input
+                        type="range"
+                        min={-1}
+                        max={1}
+                        step={0.01}
+                        disabled={isSimulate}
+                        value={gxf.offsetY}
+                        onChange={(e) =>
+                          onSetGroupMediaTransform(grp.id, { offsetY: Number(e.target.value) })
+                        }
+                        className="w-full accent-emerald-400"
+                      />
+                    </label>
+                    <label>
+                      <span className="text-slate-400">Size {Math.round(gxf.scaleX * 100)}%</span>
+                      <input
+                        type="range"
+                        min={0.15}
+                        max={3}
+                        step={0.01}
+                        disabled={isSimulate}
+                        value={gxf.scaleX}
+                        onChange={(e) => {
+                          const s = Number(e.target.value);
+                          onSetGroupMediaTransform(grp.id, { scaleX: s, scaleY: s });
+                        }}
+                        className="w-full accent-emerald-400"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">
                   <span className="text-[10px] text-slate-400">Orientation</span>
