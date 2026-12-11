@@ -5,6 +5,7 @@ import {
   summarizePriceQuotes,
   type PriceSummaryResult,
 } from './catalog';
+import { AUDIO_CATALOG } from './catalogs/audio';
 import {
   AVOIP_CATALOG,
   CABLE_CATALOG,
@@ -183,6 +184,7 @@ const extraCatalogRegistry: EquipmentBase[] = [];
 function getDefaultExtraCatalogItems(): EquipmentBase[] {
   return [
     ...Object.values(SENSOR_CATALOG),
+    ...Object.values(AUDIO_CATALOG),
     ...Object.values(MEDIA_SERVER_CATALOG),
     ...Object.values(DISPLAY_CONTROLLER_CATALOG),
     ...Object.values(AVOIP_CATALOG),

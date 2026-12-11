@@ -94,6 +94,7 @@ export const HeatmapOverlayPanel: React.FC<{
                 ['nit', 'Luminance (nit)'],
                 ['mm-per-px', 'Pitch (mm/px)'],
                 ['contrast-ratio', 'Contrast (CR)'],
+                ['spl', 'Acoustic SPL (dB)'],
               ] as Array<[HeatmapMode, string]>
             ).map(([m, label]) => (
               <button

@@ -5,6 +5,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import {
   assignShowMedia,
   ATMOSPHERE_PRESETS,
+  auditAudioChain,
   auditSignalChain,
   boundsSize,
   buildCalibrationSpec,
@@ -28,6 +29,7 @@ import {
   resolveDefaultAtmosphereSettings,
   resolveProjectorSpec,
   resolveVenueFloorZones,
+  sampleAcousticSplGrid,
   sampleLensView13Pt,
   searchCatalog,
   solveFloorGrid,
@@ -43,7 +45,7 @@ import {
 import { z } from 'zod';
 import { registerLoadedVenueAsset, startLiveSyncBridge } from './bridge';
 
-export const MCP_TOOL_COUNT = 34;
+export const MCP_TOOL_COUNT = 36;
 
 export function registerVeldLuxTools(server: McpServer, store: ProjectStore): McpServer {
 
@@ -1720,6 +1722,54 @@ server.tool(
     const project = store.getState();
     const rig = method ? synthesizeAvRigForProject(project, method) : project.avRig;
     const report = auditSignalChain(project, rig);
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(report, null, 2),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'simulate_acoustics',
+  'Simulate direct-field SPL coverage across the venue audience zone (with off-axis HxV rolloff and incoherent multi-speaker summation) plus explicit physical limitations.',
+  {
+    earHeightM: z.number().optional(),
+    stepM: z.number().optional(),
+    targetSplDb: z.number().optional(),
+  },
+  async ({ earHeightM, stepM, targetSplDb }) => {
+    const report = sampleAcousticSplGrid(store.getState(), { earHeightM, stepM, targetSplDb });
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(report, null, 2),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'audit_audio_chain',
+  'Audit loudspeakers and external amplifier headroom, low-Z parallel impedance, 70V/100V transformer tap sum, time-alignment delays (343 m/s), and A/V lip-sync budget.',
+  {
+    amplifierSpecId: z.string().optional(),
+    speakersPerAmpChannel: z.number().int().min(1).optional(),
+    tapWattsPerSpeaker: z.number().positive().optional(),
+    videoChainLatencyMs: z.number().min(0).optional(),
+  },
+  async ({ amplifierSpecId, speakersPerAmpChannel, tapWattsPerSpeaker, videoChainLatencyMs }) => {
+    const report = auditAudioChain(store.getState(), {
+      amplifierSpecId,
+      speakersPerAmpChannel,
+      tapWattsPerSpeaker,
+      videoChainLatencyMs,
+    });
     return {
       content: [
         {

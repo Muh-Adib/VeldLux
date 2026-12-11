@@ -1,5 +1,6 @@
 import {
   ATMOSPHERE_CATALOG,
+  AUDIO_CATALOG,
   AVOIP_CATALOG,
   CABLE_CATALOG,
   DISPLAY_CONTROLLER_CATALOG,
@@ -28,6 +29,7 @@ const infraCount =
 const stats = {
   projectors: Object.keys(PROJECTOR_CATALOG).length,
   sensors: Object.keys(SENSOR_CATALOG).length,
+  audio: Object.keys(AUDIO_CATALOG).length,
   infra: infraCount,
   lighting: Object.keys(LIGHTING_CATALOG).length,
   ledWalls: Object.keys(LED_WALL_CATALOG).length,
@@ -42,6 +44,7 @@ let wideSpreadCount = 0;
 for (const spec of [
   ...Object.values(PROJECTOR_CATALOG),
   ...Object.values(SENSOR_CATALOG),
+  ...Object.values(AUDIO_CATALOG),
   ...Object.values(CABLE_CATALOG),
 ]) {
   if (spec.id === 'custom-free-lens') continue;
@@ -61,5 +64,5 @@ if (!audit.valid) {
 }
 
 console.log(
-  `✅ catalog:audit passed (strict=${strict}) — projectors=${stats.projectors} sensors=${stats.sensors} infra=${stats.infra} lighting=${stats.lighting} ledWalls=${stats.ledWalls} atmosphere=${stats.atmosphere} | verifiedIdr=${verifiedPriceCount} unverifiedIdr=${unverifiedPriceCount} staleQuotes=${stalePriceCount} wideSpread=${wideSpreadCount}`,
+  `✅ catalog:audit passed (strict=${strict}) — projectors=${stats.projectors} sensors=${stats.sensors} audio=${stats.audio} infra=${stats.infra} lighting=${stats.lighting} ledWalls=${stats.ledWalls} atmosphere=${stats.atmosphere} | verifiedIdr=${verifiedPriceCount} unverifiedIdr=${unverifiedPriceCount} staleQuotes=${stalePriceCount} wideSpread=${wideSpreadCount}`,
 );

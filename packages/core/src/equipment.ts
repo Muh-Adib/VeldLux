@@ -1,4 +1,5 @@
 import { PROJECTOR_CATALOG, summarizePriceQuotes } from './catalog';
+import { AUDIO_CATALOG } from './catalogs/audio';
 import {
   AVOIP_CATALOG,
   CABLE_CATALOG,
@@ -118,6 +119,7 @@ function buildPriceFields(prices: PriceQuote[] | undefined, count: number): Pick
 function findEquipmentSpec(specId: string): EquipmentBase | undefined {
   return (
     SENSOR_CATALOG[specId] ??
+    AUDIO_CATALOG[specId] ??
     MEDIA_SERVER_CATALOG[specId] ??
     DISPLAY_CONTROLLER_CATALOG[specId] ??
     AVOIP_CATALOG[specId] ??
@@ -179,21 +181,66 @@ export function computeEquipmentInventory(
   }
 
   for (const [kind, fxs] of groupFixtures(fixtures)) {
+    const audioCataloged =
+      kind === 'audio-speaker'
+        ? fxs.filter((f) => Boolean(f.specId && AUDIO_CATALOG[f.specId]))
+        : [];
+    const genericFxs =
+      kind === 'audio-speaker'
+        ? fxs.filter((f) => !(f.specId && AUDIO_CATALOG[f.specId]))
+        : fxs;
+
+    if (audioCataloged.length > 0) {
+      const byAudioSpec = new Map<string, StageFixture[]>();
+      for (const fx of audioCataloged) {
+        const arr = byAudioSpec.get(fx.specId!) ?? [];
+        arr.push(fx);
+        byAudioSpec.set(fx.specId!, arr);
+      }
+      for (const [specId, group] of byAudioSpec) {
+        const spec = AUDIO_CATALOG[specId]!;
+        const powered = group.filter((f) => f.power).length;
+        const unitWatts = spec.powerW?.value ?? group[0]?.powerWatts ?? 0;
+        lines.push({
+          key: `audio:${specId}`,
+          label: `${spec.brand} ${spec.model}`,
+          category: 'audio',
+          kind: specId,
+          count: group.length,
+          unitPowerWatts: unitWatts,
+          totalPowerWatts: Math.round(powered * unitWatts),
+          totalLumens: null,
+          provenance: 'estimated:catalog',
+          source: `packages/core/src/catalogs/audio.ts#${specId}`,
+          notes:
+            powered < group.length
+              ? `${group.length - powered} unit(s) powered OFF`
+              : spec.driverConfig,
+          ...buildPriceFields(spec.prices, group.length),
+        });
+      }
+    }
+
+    if (genericFxs.length === 0) continue;
+
     const defaults = FIXTURE_DEFAULTS[kind];
-    const powered = fxs.filter((f) => f.power).length;
+    const powered = genericFxs.filter((f) => f.power).length;
     const unitWatts = defaults?.powerWatts ?? 0;
     lines.push({
       key: `fixture:${kind}`,
       label: FIXTURE_LABELS[kind],
       category: 'fixture',
       kind,
-      count: fxs.length,
+      count: genericFxs.length,
       unitPowerWatts: unitWatts,
       totalPowerWatts: Math.round(powered * unitWatts),
       totalLumens: null,
       provenance: fixtureProvenance(kind),
       source: 'packages/core/src/lighting.ts#FIXTURE_DEFAULTS',
-      notes: powered < fxs.length ? `${fxs.length - powered} unit(s) powered OFF (excluded from power draw)` : undefined,
+      notes:
+        powered < genericFxs.length
+          ? `${genericFxs.length - powered} unit(s) powered OFF (excluded from power draw)`
+          : undefined,
       unitPriceIdr: null,
       totalPriceIdr: null,
       priceLabel: 'Check IDR',

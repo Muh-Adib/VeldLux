@@ -9,6 +9,7 @@
  */
 import React from 'react';
 import {
+  auditAudioChain,
   auditSignalChain,
   buildHandoffZip,
   computeBomQc,
@@ -17,6 +18,7 @@ import {
   INFRASTRUCTURE_METHOD_LABELS,
   inventoryToCsv,
   POWER_CONTROL_LABELS,
+  sampleAcousticSplGrid,
   simulateStageLightingScenario,
   validateDmxPatch,
   type EquipmentInventoryLine,
@@ -71,6 +73,11 @@ export const EquipmentInventoryPanel: React.FC<{
   );
   const lightSim = simulateStageLightingScenario(project.fixtures, project.venue);
   const signalAudit = auditSignalChain(project);
+  const hasAudioSpeakers = project.fixtures.some((f) => f.kind === 'audio-speaker');
+  const acousticReport =
+    hasAudioSpeakers || project.heatmapMode === 'spl' ? sampleAcousticSplGrid(project) : null;
+  const audioAudit =
+    hasAudioSpeakers || project.heatmapMode === 'spl' ? auditAudioChain(project) : null;
   const activeMethod: InfrastructureMethod = project.avRig?.method ?? signalAudit.method;
   const activePowerControl: PowerControlMethod = project.avRig?.powerControl ?? signalAudit.powerControl;
 
@@ -325,6 +332,37 @@ export const EquipmentInventoryPanel: React.FC<{
           </div>
         ))}
       </div>
+
+      {acousticReport && audioAudit && (
+        <div
+          data-testid="acoustic-spl-section"
+          className="space-y-1 rounded-xl border border-white/[0.08] bg-[#15171C]/90 px-2.5 py-2 text-[10px] text-[#F5F6FA]"
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-semibold uppercase tracking-wider text-[#A6ABB8]">
+              Acoustics & SPL
+            </span>
+            <span className="font-mono text-[9px] text-[#2EE6A6]">
+              {acousticReport.activeSpeakerCount} spk · {audioAudit.totalAudioPowerWatts} W
+            </span>
+          </div>
+          {acousticReport.avgSplDb !== null ? (
+            <div className="flex justify-between font-mono text-[10px] text-[#F5F6FA]">
+              <span>
+                {acousticReport.minSplDb}–{acousticReport.maxSplDb} dB (avg {acousticReport.avgSplDb})
+              </span>
+              <span className="text-[#67E8F9]">{acousticReport.targetCoveragePct}% ≥85dB</span>
+            </div>
+          ) : (
+            <div className="text-[9px] text-[#707584]">
+              Add powered audio speakers to simulate direct-field SPL.
+            </div>
+          )}
+          <div className="text-[9px] text-[#707584]">
+            {acousticReport.limitations[0]}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-1.5">
         <button

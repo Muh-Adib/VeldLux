@@ -1,4 +1,5 @@
 import { PROJECTOR_CATALOG } from './catalog';
+import { AUDIO_CATALOG } from './catalogs/audio';
 import {
   AVOIP_CATALOG,
   CABLE_CATALOG,
@@ -397,6 +398,7 @@ export function validateCatalogProvenance(
   auditEquipmentCatalogMap('SWITCH_CATALOG', SWITCH_CATALOG, requireStrict, isHttpUrl, errors);
   auditEquipmentCatalogMap('CABLE_CATALOG', CABLE_CATALOG, requireStrict, isHttpUrl, errors);
   auditEquipmentCatalogMap('POWER_CATALOG', POWER_CATALOG, requireStrict, isHttpUrl, errors);
+  auditEquipmentCatalogMap('AUDIO_CATALOG', AUDIO_CATALOG, requireStrict, isHttpUrl, errors);
 
   return { valid: errors.length === 0, errors };
 }
@@ -765,16 +767,19 @@ export function computePowerAndNetworkSummary(
   for (const fx of fixtures) {
     const lightSpec = fx.specId ? LIGHTING_CATALOG[fx.specId] : undefined;
     const atmoSpec = fx.specId ? ATMOSPHERE_CATALOG[fx.specId] : undefined;
+    const audioSpec = fx.specId ? AUDIO_CATALOG[fx.specId] : undefined;
     // Never mask an explicit catalog null (`Unknown`) with hydrated fallback defaults
     const resolvedWatts = lightSpec
       ? lightSpec.powerWattsMax.value
       : atmoSpec
         ? atmoSpec.powerWattsMax.value
-        : fx.specId
-          ? null
-          : fx.powerWatts > 0
-            ? fx.powerWatts
-            : null;
+        : audioSpec
+          ? (audioSpec.powerW?.value ?? null)
+          : fx.specId
+            ? null
+            : fx.powerWatts > 0
+              ? fx.powerWatts
+              : null;
 
     if (resolvedWatts === null || !Number.isFinite(resolvedWatts) || resolvedWatts <= 0) {
       unknownLoadCount += 1;

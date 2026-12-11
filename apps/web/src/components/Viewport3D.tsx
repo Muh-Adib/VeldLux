@@ -23,6 +23,7 @@ import {
   resolveProjectorMediaSlots,
   resolveStageDatum,
   resolveVenueFloorZones,
+  sampleAcousticSplGrid,
   updateVenueReceiverUniforms,
   type CameraMode,
   type LayerMeshBuffer,
@@ -1272,6 +1273,49 @@ function StageFixtureVisual({
       </mesh>
     );
   }
+  if (fixture.kind === 'audio-speaker') {
+    const dir = new THREE.Vector3(
+      fixture.target.x - fixture.position.x,
+      fixture.target.y - fixture.position.y,
+      fixture.target.z - fixture.position.z,
+    );
+    const len = Math.max(0.8, Math.min(4.5, dir.length()));
+    const quat = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, -1, 0),
+      dir.lengthSq() > 1e-5 ? dir.normalize() : new THREE.Vector3(0, 0, 1),
+    );
+    const halfRad = (Math.min(140, Math.max(20, fixture.coverageAngleDeg ?? fixture.beamAngleDeg ?? 90)) * 0.5 * Math.PI) / 180;
+    const radius = Math.tan(halfRad) * len * 0.45;
+    return (
+      <group
+        position={[fixture.position.x, fixture.position.y, fixture.position.z]}
+        quaternion={quat}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelect();
+        }}
+      >
+        <mesh>
+          <boxGeometry args={[0.36, 0.52, 0.34]} />
+          <meshStandardMaterial
+            color="#15171C"
+            emissive={selected ? '#FF7849' : '#2EE6A6'}
+            emissiveIntensity={selected ? 0.85 : 0.35}
+          />
+        </mesh>
+        <mesh position={[0, -len * 0.5, 0]}>
+          <coneGeometry args={[radius, len, 18, 1, true]} />
+          <meshBasicMaterial
+            color={selected ? '#FF7849' : '#2EE6A6'}
+            transparent
+            opacity={0.14}
+            depthWrite={false}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      </group>
+    );
+  }
   return (
     <group
       position={[fixture.position.x, fixture.position.y, fixture.position.z]}
@@ -1953,11 +1997,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
   const probeReport = useMemo(() => {
     if (!effectiveProject.showHeatmapValues) return null;
+    if (effectiveProject.heatmapMode === 'spl') return null;
     const m =
       effectiveProject.heatmapMode === 'off' || !effectiveProject.heatmapMode
         ? 'lux'
         : effectiveProject.heatmapMode;
     return evaluateSurfacePhotometrics(effectiveProject, m, 6.0);
+  }, [effectiveProject]);
+
+  const splReport = useMemo(() => {
+    if (effectiveProject.heatmapMode !== 'spl') return null;
+    return sampleAcousticSplGrid(effectiveProject);
   }, [effectiveProject]);
 
   const b = effectiveProject.venue.bounds;
@@ -2274,6 +2324,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           Surface {probeReport.mode.toUpperCase()} · Min {probeReport.minVal} · Avg{' '}
           {probeReport.avgVal} · Max {probeReport.maxVal} · U={Math.round(probeReport.uniformity * 100)}% · CR{' '}
           {probeReport.avgContrastRatio}:1 · estimated:simulation
+        </div>
+      )}
+
+      {splReport && (
+        <div
+          data-testid="acoustic-spl-hud"
+          className="pointer-events-none absolute bottom-3 left-3 rounded-full border border-[#2EE6A6]/45 bg-[#15171C]/95 px-3 py-1 font-mono text-[11px] text-[#2EE6A6] shadow-xl backdrop-blur-md"
+        >
+          {splReport.activeSpeakerCount > 0
+            ? `Acoustic SPL · Min ${splReport.minSplDb} · Avg ${splReport.avgSplDb} · Max ${splReport.maxSplDb} dB · ≥${splReport.targetSplDb}dB ${splReport.targetCoveragePct}% · direct-field`
+            : 'Acoustic SPL · Place powered audio speakers to simulate direct-field SPL'}
         </div>
       )}
 
