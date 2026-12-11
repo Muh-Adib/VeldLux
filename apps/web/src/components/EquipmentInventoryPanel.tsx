@@ -116,7 +116,7 @@ export const EquipmentInventoryPanel: React.FC<{
   return (
     <div
       data-testid={EQUIP_TESTIDS.root}
-      className="space-y-1.5 rounded-md border border-slate-800 bg-[#090d14] p-2.5 text-[11px]"
+      className="space-y-1.5 rounded-xl border border-white/[0.08] bg-[#0C0D10]/85 p-2.5 text-[11px]"
     >
       <div className="flex items-center justify-between">
         <div className="font-semibold uppercase tracking-wider text-slate-300">
@@ -148,12 +148,12 @@ export const EquipmentInventoryPanel: React.FC<{
         </thead>
         <tbody>
           {inv.lines.map((l: EquipmentInventoryLine) => (
-            <tr key={l.key} data-testid={EQUIP_TESTIDS.line(l.key)} className="border-t border-slate-800/60">
+            <tr key={l.key} data-testid={EQUIP_TESTIDS.line(l.key)} className="border-t border-white/[0.07]">
               <td className="py-1 pr-2">
                 <div className="text-slate-200">{l.label}</div>
                 <span
                   className={`inline-block rounded px-1 py-px text-[9px] ring-1 ${
-                    PROVENANCE_STYLES[l.provenance] ?? 'bg-slate-800 text-slate-400 ring-slate-700'
+                    PROVENANCE_STYLES[l.provenance] ?? 'bg-[#1F222A] text-slate-400 ring-slate-700'
                   }`}
                 >
                   {l.provenance}
@@ -172,25 +172,25 @@ export const EquipmentInventoryPanel: React.FC<{
 
       <div
         data-testid={EQUIP_TESTIDS.p0Summary}
-        className="space-y-0.5 rounded border border-slate-800 bg-slate-950/60 px-2 py-1 text-[10px] text-slate-300"
+        className="space-y-0.5 rounded-xl border border-white/[0.08] bg-[#15171C]/80 px-2.5 py-1.5 text-[10px] text-[#F5F6FA]"
       >
         <div className="flex justify-between">
           <span>Installed / Operating:</span>
-          <span className="font-mono text-amber-300">
+          <span className="font-mono text-[#FACC15]">
             {fmtPower(powerNet.installedLoadW)} / {fmtPower(powerNet.operatingLoadW)}
           </span>
         </div>
-        <div className="flex justify-between text-slate-400">
+        <div className="flex justify-between text-[#A6ABB8]">
           <span>+{powerNet.headroomPct}% headroom / Unknown:</span>
           <span className="font-mono">
             {fmtPower(powerNet.recommendedWithHeadroomW)} · {powerNet.unknownLoadCount} unk
           </span>
         </div>
-        <div className="flex justify-between text-slate-400">
+        <div className="flex justify-between text-[#A6ABB8]">
           <span>DMX / IP / Cones:</span>
           <span className="font-mono">
             {dmx.errors.length > 0 ? (
-              <span className="text-rose-400">{dmx.errors.length} DMX err</span>
+              <span className="text-[#FB7185]">{dmx.errors.length} DMX err</span>
             ) : (
               `${dmx.entries.length} patched`
             )}{' '}
@@ -204,7 +204,7 @@ export const EquipmentInventoryPanel: React.FC<{
           type="button"
           data-testid={EQUIP_TESTIDS.exportCsv}
           onClick={handleExportCsv}
-          className="w-full rounded border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 text-[10px] font-medium text-cyan-200 hover:bg-cyan-500/20"
+          className="w-full rounded-xl border border-[#2EE6A6]/35 bg-[#2EE6A6]/12 px-2 py-1 text-[10px] font-medium text-[#2EE6A6] transition hover:bg-[#2EE6A6]/22"
         >
           Export BOM CSV
         </button>
@@ -213,7 +213,7 @@ export const EquipmentInventoryPanel: React.FC<{
           type="button"
           data-testid={EQUIP_TESTIDS.exportXlsx}
           onClick={handleExportXlsx}
-          className="w-full rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/20"
+          className="w-full rounded-xl border border-[#C084FC]/35 bg-[#C084FC]/12 px-2 py-1 text-[10px] font-medium text-[#E9D5FF] transition hover:bg-[#C084FC]/22"
         >
           Export BOM XLSX
         </button>
@@ -223,14 +223,14 @@ export const EquipmentInventoryPanel: React.FC<{
         type="button"
         data-testid={EQUIP_TESTIDS.exportHandoffZip}
         onClick={handleExportHandoffZip}
-        className="w-full rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-medium text-amber-200 hover:bg-amber-500/20"
+        className="w-full rounded-xl border border-[#FF7849]/40 bg-[#FF7849]/14 px-2 py-1 text-[10px] font-semibold text-[#FF7849] transition hover:bg-[#FF7849]/24"
       >
         Export Handoff ZIP
       </button>
 
       <p
         data-testid={EQUIP_TESTIDS.disclaimer}
-        className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1 text-[10px] leading-snug text-amber-200"
+        className="rounded-xl border border-[#FACC15]/30 bg-[#FACC15]/10 px-2 py-1 text-[10px] leading-snug text-[#FEF08A]"
       >
         {inv.disclaimer}
       </p>

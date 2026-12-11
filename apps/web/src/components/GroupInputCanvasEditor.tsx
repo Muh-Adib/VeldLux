@@ -185,14 +185,14 @@ export const GroupInputCanvasEditor: React.FC<GroupInputCanvasEditorProps> = ({
   return (
     <div
       data-testid={`group-input-canvas-${group.id}`}
-      className="space-y-2 rounded-md border border-slate-800 bg-[#0b101b] p-2.5"
+      className="space-y-2 rounded-md border border-white/[0.08] bg-[#0b101b] p-2.5"
     >
       {/* Header: Free Aspect Ratio + Auto-Distribute */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-white">
           <Layers className="h-3.5 w-3.5 text-cyan-400" />
           <span>Input Selection &amp; Blending Canvas — {group.name}</span>
-          <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9.5px] text-cyan-300">
+          <span className="rounded bg-[#1F222A] px-1.5 py-0.5 font-mono text-[9.5px] text-cyan-300">
             {canvasAspect.toFixed(2)}:1
           </span>
         </div>
@@ -210,7 +210,7 @@ export const GroupInputCanvasEditor: React.FC<GroupInputCanvasEditorProps> = ({
                   canvasAspectMode: e.target.value as CanvasAspectPreset,
                 })
               }
-              className="rounded border border-slate-700 bg-[#0f141e] px-1.5 py-0.5 text-[10px] text-white"
+              className="rounded border border-white/[0.1] bg-[#1F222A] px-1.5 py-0.5 text-[10px] text-white"
             >
               {ASPECT_PRESETS.map((p) => (
                 <option key={p.value} value={p.value}>
@@ -231,7 +231,7 @@ export const GroupInputCanvasEditor: React.FC<GroupInputCanvasEditorProps> = ({
                 onChange={(e) =>
                   onUpdateGroup(group.id, { canvasWidthPx: Number(e.target.value) || 3840 })
                 }
-                className="w-14 rounded border border-slate-700 bg-[#0f141e] px-1 py-0.5 font-mono text-[10px] text-white"
+                className="w-14 rounded border border-white/[0.1] bg-[#1F222A] px-1 py-0.5 font-mono text-[10px] text-white"
                 title="Composition Width (px)"
               />
               <span className="text-slate-500">×</span>
@@ -244,7 +244,7 @@ export const GroupInputCanvasEditor: React.FC<GroupInputCanvasEditorProps> = ({
                 onChange={(e) =>
                   onUpdateGroup(group.id, { canvasHeightPx: Number(e.target.value) || 1080 })
                 }
-                className="w-14 rounded border border-slate-700 bg-[#0f141e] px-1 py-0.5 font-mono text-[10px] text-white"
+                className="w-14 rounded border border-white/[0.1] bg-[#1F222A] px-1 py-0.5 font-mono text-[10px] text-white"
                 title="Composition Height (px)"
               />
             </div>
@@ -258,7 +258,7 @@ export const GroupInputCanvasEditor: React.FC<GroupInputCanvasEditorProps> = ({
               disabled={disabled}
               value={autoOverlapPct}
               onChange={(e) => setAutoOverlapPct(Number(e.target.value))}
-              className="w-11 rounded border border-slate-700 bg-[#0f141e] px-1 py-0.5 text-center font-mono text-[10px] text-emerald-300"
+              className="w-11 rounded border border-white/[0.1] bg-[#1F222A] px-1 py-0.5 text-center font-mono text-[10px] text-emerald-300"
               title="Overlap %"
             />
             <button
@@ -281,7 +281,7 @@ export const GroupInputCanvasEditor: React.FC<GroupInputCanvasEditorProps> = ({
       </div>
 
       {/* Interactive Master Canvas with Draggable / Resizable Projector Input Slices */}
-      <div className="flex justify-center rounded border border-slate-800 bg-[#05080e] p-2">
+      <div className="flex justify-center rounded border border-white/[0.08] bg-[#0C0D10] p-2">
         <div
           ref={stageRef}
           onPointerMove={handlePointerMove}
@@ -293,7 +293,7 @@ export const GroupInputCanvasEditor: React.FC<GroupInputCanvasEditorProps> = ({
             maxWidth: '720px',
             maxHeight: '190px',
           }}
-          className="relative overflow-hidden rounded border border-slate-700 bg-slate-950 select-none"
+          className="relative overflow-hidden rounded border border-white/[0.1] bg-[#0C0D10] select-none"
         >
           {/* Background media or calibration grid */}
           {bgUrl ? (
@@ -421,7 +421,7 @@ export const GroupInputCanvasEditor: React.FC<GroupInputCanvasEditorProps> = ({
       </div>
 
       {/* Resolume Arena / MadMapper Soft-Edge Blending & Per-Slice Fine Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-[#090d14] px-2 py-1.5 text-[10px] text-slate-300">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-white/[0.08] bg-[#0C0D10] px-2 py-1.5 text-[10px] text-slate-300">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1 font-semibold text-cyan-300">
             <SlidersHorizontal className="h-3 w-3" /> Soft Edge:
@@ -506,7 +506,7 @@ export const GroupInputCanvasEditor: React.FC<GroupInputCanvasEditorProps> = ({
                     edgeBlendLeft: Math.max(0, Math.min(0.45, Number(e.target.value) / 100)),
                   })
                 }
-                className="w-10 rounded border border-slate-700 bg-slate-900 px-1 text-center text-white"
+                className="w-10 rounded border border-white/[0.1] bg-[#0C0D10] px-1 text-center text-white"
               />
               %
             </label>
@@ -524,7 +524,7 @@ export const GroupInputCanvasEditor: React.FC<GroupInputCanvasEditorProps> = ({
                     edgeBlendRight: Math.max(0, Math.min(0.45, Number(e.target.value) / 100)),
                   })
                 }
-                className="w-10 rounded border border-slate-700 bg-slate-900 px-1 text-center text-white"
+                className="w-10 rounded border border-white/[0.1] bg-[#0C0D10] px-1 text-center text-white"
               />
               %
             </label>

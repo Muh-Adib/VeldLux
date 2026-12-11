@@ -386,15 +386,15 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-lg rounded-xl border border-slate-700 bg-[#0d121b] p-4 text-xs text-slate-200 shadow-2xl space-y-3"
+        className="w-full max-w-lg space-y-3 rounded-2xl border border-white/[0.1] bg-[#15171C] p-4 text-xs text-[#F5F6FA] shadow-2xl"
       >
-        <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-2.5">
           <div>
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-              <Plus className="h-4 w-4 text-cyan-400" />
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-[#F5F6FA]">
+              <Plus className="h-4 w-4 text-[#FF7849]" />
               Add Independent Projector
             </h2>
-            <p className="mt-0.5 text-[11px] text-slate-400">
+            <p className="mt-0.5 text-[11px] text-[#A6ABB8]">
               Adds standalone calibrated projector(s) — zero mandatory Screen Group required.
             </p>
           </div>
@@ -402,7 +402,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close Add Projector"
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-lg p-1 text-[#A6ABB8] hover:bg-white/[0.08] hover:text-[#F5F6FA]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -429,7 +429,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
                     className={`rounded-md border px-2 py-1 text-[11px] transition ${
                       !useCustomSpec && specId === id
                         ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                        : 'border-slate-700 bg-[#090d14] text-slate-300 hover:border-slate-500'
+                        : 'border-white/[0.1] bg-[#0C0D10] text-slate-300 hover:border-slate-500'
                     }`}
                   >
                     {s.brand} {s.model}
@@ -441,7 +441,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
         )}
 
         {/* Searchable Catalog + Compatible Spec Readout */}
-        <div className="space-y-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
+        <div className="space-y-2 rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
               Catalog Model & Lens
@@ -451,7 +451,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
                 type="checkbox"
                 checked={useCustomSpec}
                 onChange={(e) => setUseCustomSpec(e.target.checked)}
-                className="accent-cyan-400"
+                className="accent-[#2EE6A6]"
               />
               Custom / Unknown Specs
             </label>
@@ -467,7 +467,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search Epson, Barco, Christie, UST lens…"
                   aria-label="Search projector catalog"
-                  className="w-full rounded border border-slate-700 bg-[#0d121b] py-1 pl-7 pr-2 text-xs text-white placeholder:text-slate-500"
+                  className="w-full rounded border border-white/[0.1] bg-[#15171C] py-1 pl-7 pr-2 text-xs text-white placeholder:text-slate-500"
                 />
               </div>
               <select
@@ -475,7 +475,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
                 data-testid="add-projector-model-select"
                 value={specId}
                 onChange={(e) => setSpecId(e.target.value)}
-                className="w-full rounded border border-slate-700 bg-[#0d121b] px-2 py-1.5 text-slate-100"
+                className="w-full rounded border border-white/[0.1] bg-[#15171C] px-2 py-1.5 text-slate-100"
               >
                 {filteredSpecs.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -517,7 +517,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
                   value={customThrowInput}
                   onChange={(e) => setCustomThrowInput(e.target.value)}
                   placeholder="Unknown (defaults 0.80:1)"
-                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#0d121b] px-2 py-1 font-mono text-white"
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#15171C] px-2 py-1 font-mono text-white"
                 />
               </label>
               <label className="block">
@@ -527,7 +527,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
                   value={customLumensInput}
                   onChange={(e) => setCustomLumensInput(e.target.value)}
                   placeholder="Unknown (defaults 6000 lm)"
-                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#0d121b] px-2 py-1 font-mono text-white"
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#15171C] px-2 py-1 font-mono text-white"
                 />
               </label>
               {unknownSpecFlag && (
@@ -568,7 +568,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
                   }
                 }
               }}
-              className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+              className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-white"
             >
               <option value="wall">Wall Cross-Throw (0° Pitch)</option>
               <option value="nadir">Ceiling Nadir (-90° Floor)</option>
@@ -596,7 +596,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
                   setMountMode('wall');
                 }
               }}
-              className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+              className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-white"
             >
               {detectedPartitions.length > 0 ? (
                 <>
@@ -633,7 +633,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
         {selectedPartition && (
           <div
             data-testid="add-projector-partition-info"
-            className="flex flex-wrap items-center justify-between gap-1 rounded border border-slate-800 bg-[#090d14] px-2 py-1 font-mono text-[10px] text-slate-300"
+            className="flex flex-wrap items-center justify-between gap-1 rounded border border-white/[0.08] bg-[#0C0D10] px-2 py-1 font-mono text-[10px] text-slate-300"
           >
             <span>
               {selectedPartition.widthM.toFixed(2)}×{selectedPartition.heightM.toFixed(2)} m (
@@ -658,7 +658,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
               value={nameInput}
               onChange={(e) => setNameInput(e.target.value)}
               placeholder="Auto-named"
-              className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 text-white"
+              className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 text-white"
             />
           </label>
           <label className="block">
@@ -670,7 +670,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
               data-testid="add-projector-qty-input"
               value={quantity}
               onChange={(e) => setQuantity(Math.max(1, Math.min(8, Number(e.target.value) || 1)))}
-              className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+              className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
             />
           </label>
           <label className="block">
@@ -680,7 +680,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
               step={gridSnapM > 0 ? gridSnapM : 0.1}
               value={posX}
               onChange={(e) => setPosX(Number(e.target.value))}
-              className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+              className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
             />
           </label>
           <label className="block">
@@ -690,7 +690,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
               step={gridSnapM > 0 ? gridSnapM : 0.1}
               value={posY}
               onChange={(e) => setPosY(Number(e.target.value))}
-              className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+              className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
             />
           </label>
           <label className="block">
@@ -700,7 +700,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
               step={gridSnapM > 0 ? gridSnapM : 0.1}
               value={posZ}
               onChange={(e) => setPosZ(Number(e.target.value))}
-              className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+              className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
             />
           </label>
         </div>
@@ -709,7 +709,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
           type="submit"
           disabled={disabled}
           data-testid="confirm-add-projector-btn"
-          className="flex w-full items-center justify-center gap-1.5 rounded-md bg-cyan-600 py-2 font-semibold text-white hover:bg-cyan-500 disabled:opacity-40"
+          className="flex w-full items-center justify-center gap-1.5 rounded-md bg-[#FF7849] py-2 font-semibold text-[#0C0D10] hover:bg-[#ff8a61] disabled:opacity-40"
         >
           <Plus className="h-4 w-4" />
           Add {quantity} Independent Projector{quantity > 1 ? 's' : ''}

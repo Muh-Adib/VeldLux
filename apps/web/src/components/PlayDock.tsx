@@ -541,27 +541,40 @@ export const PlayDock: React.FC<PlayDockProps> = ({
     <section
       aria-label="Play Dock mapping pipeline"
       style={dockStyle}
-      className={`flex shrink-0 flex-col border-t border-slate-800 bg-[#0d121b] text-xs transition-all ${
+      className={`flex shrink-0 flex-col rounded-2xl border border-white/[0.09] bg-[#15171C]/92 text-xs shadow-[0_12px_32px_rgba(0,0,0,0.45)] backdrop-blur-md transition-all ${
         !dockStyle ? (expanded ? 'h-72' : 'h-48') : ''
       }`}
     >
       {/* 6-Step Header Bar */}
-      <div className="flex items-center justify-between border-b border-slate-800 px-3 py-1.5">
+      <div className="flex items-center justify-between border-b border-white/[0.08] px-2.5 py-1.5">
         <nav aria-label="Projection mapping workflow" className="flex items-center gap-1 overflow-x-auto">
           {STEPS.map((s) => {
             const active = normalizedStep === s.id;
+            const StepIcon =
+              s.id === 'venue'
+                ? Box
+                : s.id === 'projectors'
+                  ? Sparkles
+                  : s.id === 'mapping'
+                    ? PenTool
+                    : s.id === 'refine'
+                      ? Sliders
+                      : s.id === 'groups'
+                        ? FolderPlus
+                        : Play;
             return (
               <button
                 key={s.id}
                 type="button"
                 data-testid={`playdock-step-${s.id}`}
                 onClick={() => onStep(s.id)}
-                className={`flex shrink-0 items-center gap-1.5 rounded px-2.5 py-1 font-medium transition ${
+                className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 font-medium transition ${
                   active
-                    ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40'
-                    : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                    ? 'bg-[#FF7849]/18 text-[#FF7849] ring-1 ring-[#FF7849]/50'
+                    : 'text-[#A6ABB8] hover:bg-white/[0.06] hover:text-[#F5F6FA]'
                 }`}
               >
+                <StepIcon className="h-3 w-3 shrink-0 opacity-85" aria-hidden="true" />
                 <span className="font-mono text-[10px] opacity-75">{s.num}</span>
                 <span>{s.label}</span>
                 {renderStepStatusBadge(s.id)}
@@ -570,28 +583,28 @@ export const PlayDock: React.FC<PlayDockProps> = ({
           })}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-3 text-[11px] text-slate-300">
+        <div className="flex shrink-0 items-center gap-2.5 text-[11px] text-[#A6ABB8]">
           <span>
-            Heads: <strong className="font-mono text-cyan-300">{project.projectors.length}</strong>
+            Heads: <strong className="font-mono text-[#2EE6A6]">{project.projectors.length}</strong>
             {project.groups.length > 0 && (
               <>
                 {' '}
                 · Seams{' '}
-                <strong className="font-mono text-emerald-300">
+                <strong className="font-mono text-[#2EE6A6]">
                   {healthyCount}/{allSeams.length}
                 </strong>
               </>
             )}
           </span>
           <span>
-            Floor: <strong className="font-mono text-cyan-300">{qc.floorCoveragePct}%</strong>
+            Floor: <strong className="font-mono text-[#FF7849]">{qc.floorCoveragePct}%</strong>
           </span>
           <button
             type="button"
             onClick={onDetectSurfaces}
-            className="flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700"
+            className="flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#1F222A] px-2.5 py-1 text-[#F5F6FA] transition hover:border-[#2EE6A6]/50"
           >
-            <RefreshCw className="h-3 w-3" />
+            <RefreshCw className="h-3 w-3 text-[#2EE6A6]" />
             Refresh Optics
           </button>
           <button
@@ -599,7 +612,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
             onClick={onToggleExpand}
             aria-label={expanded ? 'Collapse Play Dock' : 'Expand Play Dock'}
             title="Toggle Play Dock height (Shift+`)"
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-full p-1 text-[#A6ABB8] transition hover:bg-white/[0.08] hover:text-[#F5F6FA]"
           >
             {expanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           </button>
@@ -610,7 +623,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
               onClick={onToggleCollapse}
               aria-label={collapsed ? 'Show Play Dock content' : 'Hide Play Dock content'}
               title={collapsed ? 'Expand Play Dock' : 'Collapse Play Dock'}
-              className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              className="rounded-full p-1 text-[#A6ABB8] transition hover:bg-white/[0.08] hover:text-[#F5F6FA]"
             >
               {collapsed ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
             </button>
@@ -620,14 +633,14 @@ export const PlayDock: React.FC<PlayDockProps> = ({
 
       {/* Stage-Specific Body */}
       {!collapsed && (
-        <div className="flex flex-1 items-stretch gap-3 overflow-x-auto px-3 py-2">
+        <div className="flex flex-1 items-stretch gap-2.5 overflow-x-auto px-2.5 py-2">
           {/* ====================================================================
            * STEP 1: VENUE (3D/CAD Import, 2-Point 1:1 Scale Verification, Cutaway & Figures)
            * ================================================================== */}
           {normalizedStep === 'venue' && (
-            <div className="flex w-full items-stretch gap-3">
+            <div className="flex w-full items-stretch gap-2.5">
               {/* Card A: Venue Geometry & Import Actions */}
-              <div className="flex min-w-[360px] flex-1 flex-col justify-between gap-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
+              <div className="flex min-w-[360px] flex-1 flex-col justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#0C0D10]/85 p-2.5">
                 <div>
                   <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-white">
                     <Box className="h-4 w-4 text-violet-400" />
@@ -680,7 +693,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                       type="button"
                       disabled={isSimulate}
                       onClick={onOpenFloorPlanStudio}
-                      className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1.5 font-medium text-slate-200 hover:border-cyan-500/40 disabled:opacity-40"
+                      className="rounded-md border border-white/[0.1] bg-[#1F222A] px-2.5 py-1.5 font-medium text-slate-200 hover:border-[#2EE6A6]/40 disabled:opacity-40"
                     >
                       2D Floor Plan
                     </button>
@@ -689,7 +702,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                     <button
                       type="button"
                       onClick={onFitCamera}
-                      className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1.5 font-medium text-slate-200 hover:border-cyan-500/40"
+                      className="rounded-md border border-white/[0.1] bg-[#1F222A] px-2.5 py-1.5 font-medium text-slate-200 hover:border-[#2EE6A6]/40"
                     >
                       Fit Camera
                     </button>
@@ -709,7 +722,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                       type="button"
                       disabled={isSimulate}
                       onClick={onOpenAddProjector}
-                      className="rounded-md bg-cyan-600 px-2.5 py-1.5 font-semibold text-white hover:bg-cyan-500 disabled:opacity-40"
+                      className="rounded-md bg-[#FF7849] px-2.5 py-1.5 font-semibold text-[#0C0D10] hover:bg-[#ff8a61] disabled:opacity-40"
                     >
                       Next: Add Projectors →
                     </button>
@@ -720,7 +733,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
               {/* Card B: 2-Point 3D Scale Verification */}
               <div
                 data-testid="venue-scale-calibrator"
-                className="flex min-w-[310px] flex-col justify-between gap-1.5 rounded-md border border-slate-800 bg-[#090d14] p-2.5"
+                className="flex min-w-[310px] flex-col justify-between gap-1.5 rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5"
               >
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 font-semibold text-slate-200">
@@ -733,7 +746,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                     className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
                       measureMode
                         ? 'bg-rose-500/25 text-rose-200 ring-1 ring-rose-400/50'
-                        : 'bg-slate-800 text-cyan-200 hover:bg-slate-700'
+                        : 'bg-[#1F222A] text-cyan-200 hover:bg-white/[0.1]'
                     }`}
                   >
                     {measureMode ? 'Measuring in 3D…' : 'Pick 2 Points in 3D'}
@@ -757,7 +770,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                       disabled={isSimulate}
                       value={refRealDistM}
                       onChange={(e) => setRefRealDistM(e.target.value)}
-                      className="w-16 rounded border border-slate-700 bg-[#0f141e] px-1.5 py-0.5 font-mono text-white"
+                      className="w-16 rounded border border-white/[0.1] bg-[#1F222A] px-1.5 py-0.5 font-mono text-white"
                     />
                   </label>
                 </div>
@@ -769,7 +782,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                     value={refScaleNote}
                     onChange={(e) => setRefScaleNote(e.target.value)}
                     placeholder="Reference dimension note"
-                    className="min-w-0 flex-1 rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-[10px] text-slate-200"
+                    className="min-w-0 flex-1 rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-[10px] text-slate-200"
                   />
                   <button
                     type="button"
@@ -794,7 +807,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                     onClick={() =>
                       onVerifyVenueScale?.(true, refScaleNote.trim() || '1:1 CAD Verified')
                     }
-                    className="rounded bg-slate-800 px-2 py-1 text-[10px] text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                    className="rounded bg-[#1F222A] px-2 py-1 text-[10px] text-slate-200 hover:bg-white/[0.1] disabled:opacity-40"
                   >
                     Mark Verified
                   </button>
@@ -802,7 +815,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
               </div>
 
               {/* Card C: Roof Cutaway, Surface Reflectance & Placeable Human Figures */}
-              <div className="flex min-w-[290px] flex-col justify-between gap-1.5 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
+              <div className="flex min-w-[290px] flex-col justify-between gap-1.5 rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <label className="flex cursor-pointer items-center gap-1.5 font-semibold text-slate-200">
                     <input
@@ -811,7 +824,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                       onChange={(e) =>
                         onPatchEnvironment?.({ ceilingLidHidden: e.target.checked })
                       }
-                      className="accent-cyan-400"
+                      className="accent-[#2EE6A6]"
                     />
                     Roof Cutaway
                   </label>
@@ -839,7 +852,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                   onChange={(e) =>
                     onPatchEnvironment?.({ ceilingClipY: Number(e.target.value) })
                   }
-                  className="w-full accent-cyan-400 disabled:opacity-35"
+                  className="w-full accent-[#2EE6A6] disabled:opacity-35"
                 />
 
                 <div className="flex items-center justify-between gap-1.5">
@@ -850,7 +863,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                     onChange={(e) =>
                       onPatchEnvironment?.({ reflectance: Number(e.target.value) / 100 })
                     }
-                    className="rounded border border-slate-700 bg-[#0f141e] px-1.5 py-1 text-[10px] text-slate-200"
+                    className="rounded border border-white/[0.1] bg-[#1F222A] px-1.5 py-1 text-[10px] text-slate-200"
                   >
                     <option value="85">Projection Paint (85%)</option>
                     <option value="72">Matte White Wall (72%)</option>
@@ -874,7 +887,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                         type="button"
                         disabled={isSimulate}
                         onClick={() => onAddScaleFigure('child')}
-                        className="rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-[10px] text-slate-200 hover:border-emerald-500/40 disabled:opacity-40"
+                        className="rounded border border-white/[0.1] bg-[#1F222A] px-1.5 py-1 text-[10px] text-slate-200 hover:border-emerald-500/40 disabled:opacity-40"
                       >
                         + Child
                       </button>
@@ -907,7 +920,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                       type="button"
                       disabled={isSimulate}
                       onClick={onOpenAddProjector}
-                      className="inline-flex items-center gap-1 rounded bg-cyan-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-cyan-500 disabled:opacity-40"
+                      className="inline-flex items-center gap-1 rounded bg-[#FF7849] px-2.5 py-1 text-[11px] font-semibold text-[#0C0D10] hover:bg-[#ff8a61] disabled:opacity-40"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       Add Projector
@@ -919,7 +932,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                         type="button"
                         disabled={isSimulate}
                         onClick={() => onViewportToolChange('place-1click')}
-                        className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:border-cyan-500/40 disabled:opacity-40"
+                        className="rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-[11px] text-slate-200 hover:border-[#2EE6A6]/40 disabled:opacity-40"
                       >
                         1-Click Surface
                       </button>
@@ -927,7 +940,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                         type="button"
                         disabled={isSimulate}
                         onClick={() => onViewportToolChange('place-2click')}
-                        className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:border-cyan-500/40 disabled:opacity-40"
+                        className="rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-[11px] text-slate-200 hover:border-[#2EE6A6]/40 disabled:opacity-40"
                       >
                         2-Click Mount→Aim
                       </button>
@@ -938,7 +951,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                       type="button"
                       disabled={isSimulate}
                       onClick={onOpenPlacementTool}
-                      className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-200 hover:border-cyan-500/40 disabled:opacity-40"
+                      className="rounded border border-white/[0.1] bg-[#1F222A] px-2.5 py-1 text-[11px] text-slate-200 hover:border-[#2EE6A6]/40 disabled:opacity-40"
                     >
                       + Array Solver
                     </button>
@@ -956,7 +969,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                     <button
                       type="button"
                       onClick={onFocusSelected}
-                      className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-cyan-200 hover:border-cyan-500/40"
+                      className="inline-flex items-center gap-1 rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-[11px] text-cyan-200 hover:border-[#2EE6A6]/40"
                     >
                       <Crosshair className="h-3 w-3" />
                       Focus (F)
@@ -966,7 +979,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                     <button
                       type="button"
                       onClick={() => onCameraMode('lens-pov')}
-                      className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:border-cyan-500/40"
+                      className="rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-[11px] text-slate-200 hover:border-[#2EE6A6]/40"
                     >
                       Lens POV (P)
                     </button>
@@ -975,9 +988,9 @@ export const PlayDock: React.FC<PlayDockProps> = ({
               </div>
               <OutputMappingPreview project={project} onSelectHead={onSelectHead} />
               {project.projectors.length > 0 && (
-                <div className="w-full overflow-x-auto overflow-y-auto rounded border border-slate-800 bg-[#090d14]">
+                <div className="w-full overflow-x-auto overflow-y-auto rounded border border-white/[0.08] bg-[#0C0D10]">
                   <table className="w-full border-collapse text-left text-[11px]">
-                    <thead className="sticky top-0 bg-[#0f141e] text-slate-400">
+                    <thead className="sticky top-0 bg-[#1F222A] text-slate-400">
                       <tr>
                         <th className="px-2 py-1.5">Head</th>
                         <th className="px-2 py-1.5">Model / Lens</th>
@@ -1004,7 +1017,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                           <tr
                             key={pj.id}
                             onClick={() => onSelectHead(pj.id)}
-                            className={`cursor-pointer border-t border-slate-800/70 hover:bg-slate-800/50 ${
+                            className={`cursor-pointer border-t border-white/[0.07] hover:bg-[#1F222A]/50 ${
                               selectedId === pj.id
                                 ? 'bg-cyan-500/15 text-cyan-100'
                                 : 'text-slate-200'
@@ -1106,7 +1119,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                                     className={`rounded p-1 disabled:opacity-40 ${
                                       pj.power
                                         ? 'bg-emerald-500/20 text-emerald-300'
-                                        : 'bg-slate-800 text-slate-500'
+                                        : 'bg-[#1F222A] text-slate-500'
                                     }`}
                                   >
                                     <Power className="h-3 w-3" />
@@ -1118,7 +1131,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                                     disabled={isSimulate}
                                     title="Snap to nearest truss"
                                     onClick={() => onSnapProjectorToTruss(pj.id)}
-                                    className="rounded bg-slate-800 p-1 text-cyan-300 hover:bg-slate-700 disabled:opacity-40"
+                                    className="rounded bg-[#1F222A] p-1 text-cyan-300 hover:bg-white/[0.1] disabled:opacity-40"
                                   >
                                     <Anchor className="h-3 w-3" />
                                   </button>
@@ -1128,7 +1141,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                                     type="button"
                                     title="13-Point Lens View Telemetry"
                                     onClick={() => onOpenLensView(pj)}
-                                    className="rounded bg-slate-800 p-1 text-slate-200 hover:text-cyan-300"
+                                    className="rounded bg-[#1F222A] p-1 text-slate-200 hover:text-cyan-300"
                                   >
                                     <Eye className="h-3 w-3" />
                                   </button>
@@ -1151,7 +1164,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
           {normalizedStep === 'mapping' && (
             <div className="flex w-full flex-col gap-2">
               {/* Master Output Routing & Calibration Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-800 bg-[#090d14] px-2.5 py-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/[0.08] bg-[#0C0D10] px-2.5 py-1.5">
                 <div className="flex items-center gap-2 text-[11px] text-slate-300">
                   <span className="font-semibold text-white">Signal Routing</span>
                   <span className="text-slate-500">|</span>
@@ -1181,7 +1194,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                         onSetGroupMedia(g.id, 'test-pattern');
                       }
                     }}
-                    className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:border-cyan-500/40 disabled:opacity-40"
+                    className="rounded border border-white/[0.1] bg-[#1F222A] px-2 py-0.5 text-[10px] text-slate-200 hover:border-[#2EE6A6]/40 disabled:opacity-40"
                   >
                     All → Alignment Pattern
                   </button>
@@ -1207,7 +1220,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                         for (const u of urls) seekVideoUrl(u, 0);
                         setTransportTick((t) => t + 1);
                       }}
-                      className="rounded bg-slate-800 px-2 py-0.5 text-[10px] text-cyan-200 hover:bg-slate-700"
+                      className="rounded bg-[#1F222A] px-2 py-0.5 text-[10px] text-cyan-200 hover:bg-white/[0.1]"
                     >
                       Sync Videos 0:00
                     </button>
@@ -1216,7 +1229,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                     <button
                       type="button"
                       onClick={onOpenMediaManager}
-                      className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:border-cyan-500/40"
+                      className="rounded border border-white/[0.1] bg-[#1F222A] px-2 py-0.5 text-[10px] text-slate-200 hover:border-[#2EE6A6]/40"
                     >
                       Media Library ({libraryAssets.length})
                     </button>
@@ -1228,7 +1241,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
 
               <div className="flex w-full items-stretch gap-3 overflow-x-auto">
                 {project.projectors.length === 0 && project.groups.length === 0 && (
-                  <div className="flex w-full items-center justify-center rounded-md border border-slate-800 bg-[#090d14] p-4 text-xs text-slate-400">
+                  <div className="flex w-full items-center justify-center rounded-md border border-white/[0.08] bg-[#0C0D10] p-4 text-xs text-slate-400">
                     No projectors yet — add a projector in Step 2 to assign calibration grids, test patterns, or show media.
                   </div>
                 )}
@@ -1252,7 +1265,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                   return (
                     <div
                       key={pj.id}
-                      className="flex min-w-[295px] flex-1 flex-col justify-between rounded-md border border-cyan-500/30 bg-[#090d14] p-2.5"
+                      className="flex min-w-[295px] flex-1 flex-col justify-between rounded-md border border-cyan-500/30 bg-[#0C0D10] p-2.5"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <button
@@ -1282,7 +1295,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                               className={`rounded px-1.5 py-0.5 text-[10px] uppercase disabled:opacity-40 ${
                                 (pj.fitMode ?? 'stretch') === fm
                                   ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/40'
-                                  : 'bg-slate-800 text-slate-400'
+                                  : 'bg-[#1F222A] text-slate-400'
                               }`}
                             >
                               {fm}
@@ -1337,7 +1350,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                               }
                             }
                           }}
-                          className="min-w-0 flex-1 rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-[11px] text-white"
+                          className="min-w-0 flex-1 rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-[11px] text-white"
                         >
                           <option value="cal-1to1">1:1 Metric Calibration Grid</option>
                           <option value="tech-pattern">Technical Alignment Pattern</option>
@@ -1364,7 +1377,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                         </select>
                         <label
                           title="Upload custom video or image for this projector"
-                          className="flex cursor-pointer items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+                          className="flex cursor-pointer items-center gap-1 rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-[11px] text-slate-200 hover:bg-white/[0.1]"
                         >
                           <Upload className="h-3 w-3" />
                           File
@@ -1425,7 +1438,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                                 patternOverlay: e.target.value as ProjectorPatternOverlay,
                               })
                             }
-                            className="rounded border border-slate-800 bg-[#0d131f] px-1 py-0.5 text-[9px] text-slate-300"
+                            className="rounded border border-white/[0.08] bg-[#0d131f] px-1 py-0.5 text-[9px] text-slate-300"
                           >
                             <option value="none">Overlay: Off</option>
                             <option value="border">Border</option>
@@ -1467,7 +1480,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                                   toggleVideoUrl(pj.customMediaUrl!);
                                   setTransportTick((t) => t + 1);
                                 }}
-                                className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-slate-800 text-cyan-300"
+                                className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[#1F222A] text-cyan-300"
                               >
                                 {vt?.playing ? (
                                   <Pause className="h-2.5 w-2.5" />
@@ -1486,7 +1499,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                                   seekVideoUrl(pj.customMediaUrl!, Number(e.target.value));
                                   setTransportTick((t) => t + 1);
                                 }}
-                                className="min-w-0 flex-1 accent-cyan-400"
+                                className="min-w-0 flex-1 accent-[#2EE6A6]"
                               />
                             </div>
                           );
@@ -1515,7 +1528,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                   return (
                     <div
                       key={grp.id}
-                      className="flex min-w-[295px] flex-1 flex-col justify-between rounded-md border border-slate-800 bg-[#090d14] p-2.5"
+                      className="flex min-w-[295px] flex-1 flex-col justify-between rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5"
                     >
                       <div className="flex items-center justify-between">
                         <span className="flex items-center gap-1.5 font-semibold text-white">
@@ -1543,7 +1556,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                               className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${
                                 grp.fitMode === fm
                                   ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/40'
-                                  : 'bg-slate-800 text-slate-400'
+                                  : 'bg-[#1F222A] text-slate-400'
                               }`}
                             >
                               {fm}
@@ -1606,7 +1619,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                               );
                             }
                           }}
-                          className="min-w-0 flex-1 rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-[11px] text-white"
+                          className="min-w-0 flex-1 rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-[11px] text-white"
                         >
                           <option value="cal-1to1">1:1 Metric Calibration Grid (Square)</option>
                           <option value="tech-pattern">WUXGA Technical Alignment Pattern</option>
@@ -1636,7 +1649,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
 
                         <label
                           title="Upload custom video (MP4/WebM) or image (PNG/JPG/WebP) to Media Library"
-                          className="flex cursor-pointer items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+                          className="flex cursor-pointer items-center gap-1 rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-[11px] text-slate-200 hover:bg-white/[0.1]"
                         >
                           <Upload className="h-3 w-3" />
                           {uploadingGroupId === grp.id ? 'Saving…' : 'File'}
@@ -1749,7 +1762,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                                   toggleVideoUrl(grp.mediaUrl!);
                                   setTransportTick((t) => t + 1);
                                 }}
-                                className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-slate-800 text-cyan-300 hover:bg-slate-700"
+                                className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[#1F222A] text-cyan-300 hover:bg-white/[0.1]"
                               >
                                 {vt?.playing ? (
                                   <Pause className="h-2.5 w-2.5" />
@@ -1769,7 +1782,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                                   seekVideoUrl(grp.mediaUrl!, Number(e.target.value));
                                   setTransportTick((t) => t + 1);
                                 }}
-                                className="min-w-0 flex-1 accent-cyan-400"
+                                className="min-w-0 flex-1 accent-[#2EE6A6]"
                               />
                               <span className="shrink-0 font-mono text-[9px] text-slate-400">
                                 {fmt(cur)}/{fmt(dur)}
@@ -1794,7 +1807,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
            * ================================================================== */}
           {normalizedStep === 'refine' &&
             (!activeHead ? (
-              <div className="flex w-full items-center justify-center rounded-md border border-slate-800 bg-[#090d14] p-4 text-xs text-slate-400">
+              <div className="flex w-full items-center justify-center rounded-md border border-white/[0.08] bg-[#0C0D10] p-4 text-xs text-slate-400">
                 Select or add a projector to adjust Multi-Point Poly / Bezier Mesh Warp, custom polygon cutout masks, and Resolume/MadMapper output controls.
               </div>
             ) : (
@@ -1823,7 +1836,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
             <div className="flex w-full items-stretch gap-3">
               {/* Quick Create Group Card from Independent Projectors */}
               {onCreateGroupFromSelection && (
-                <div className="flex w-64 shrink-0 flex-col justify-between rounded-md border border-slate-800 bg-[#090d14] p-2.5">
+                <div className="flex w-64 shrink-0 flex-col justify-between rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5">
                   <div>
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-white">Create Optional Group</span>
@@ -1865,7 +1878,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                         onChange={(e) =>
                           setGroupDraftOrientation(e.target.value as ScreenGroup['orientation'])
                         }
-                        className="rounded border border-slate-700 bg-[#0f141e] px-1.5 py-1 text-[10px] text-slate-200"
+                        className="rounded border border-white/[0.1] bg-[#1F222A] px-1.5 py-1 text-[10px] text-slate-200"
                       >
                         <option value="custom">Auto Surface</option>
                         <option value="floor">Floor</option>
@@ -1877,7 +1890,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                         value={groupDraftName}
                         onChange={(e) => setGroupDraftName(e.target.value)}
                         placeholder={`Group ${project.groups.length + 1}`}
-                        className="min-w-0 flex-1 rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-[11px] text-white"
+                        className="min-w-0 flex-1 rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-[11px] text-white"
                       />
                     </div>
                     <button
@@ -1903,7 +1916,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
               )}
 
               {project.groups.length === 0 ? (
-                <div className="flex flex-1 items-center justify-center rounded-md border border-slate-800 bg-[#090d14] p-4 text-xs text-slate-400">
+                <div className="flex flex-1 items-center justify-center rounded-md border border-white/[0.08] bg-[#0C0D10] p-4 text-xs text-slate-400">
                   No optional groups active — every projector renders independently with full 1:1 frames.
                 </div>
               ) : (
@@ -1914,7 +1927,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                   return (
                     <div
                       key={grp.id}
-                      className="flex min-w-[330px] flex-1 flex-col justify-between rounded-md border border-slate-800 bg-[#090d14] p-2.5"
+                      className="flex min-w-[330px] flex-1 flex-col justify-between rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 font-semibold text-white">
@@ -1937,12 +1950,12 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                             className={`rounded px-1.5 py-0.5 text-[10px] ${
                               grp.muted
                                 ? 'bg-rose-500/25 text-rose-200'
-                                : 'bg-slate-800 text-slate-300'
+                                : 'bg-[#1F222A] text-slate-300'
                             }`}
                           >
                             {grp.muted ? 'Muted' : 'Live'}
                           </button>
-                          <label className="flex cursor-pointer items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200">
+                          <label className="flex cursor-pointer items-center gap-1 rounded bg-[#1F222A] px-1.5 py-0.5 text-[10px] text-slate-200">
                             <input
                               type="checkbox"
                               disabled={isSimulate}
@@ -1951,7 +1964,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                               onChange={(e) =>
                                 onGroupBlend(grp.id, e.target.checked, grp.blendCurve)
                               }
-                              className="accent-cyan-400"
+                              className="accent-[#2EE6A6]"
                             />
                             Blend
                           </label>
@@ -1966,7 +1979,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                                 e.target.value as SoftEdgeCurve,
                               )
                             }
-                            className="rounded border border-slate-700 bg-[#0f141e] px-1.5 py-0.5 text-[10px] text-slate-200"
+                            className="rounded border border-white/[0.1] bg-[#1F222A] px-1.5 py-0.5 text-[10px] text-slate-200"
                           >
                             <option value="s-curve">S-Curve</option>
                             <option value="gamma22">Gamma 2.2</option>
@@ -1998,7 +2011,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                             className={`rounded p-1 ${
                               showSlices
                                 ? 'bg-cyan-500/25 text-cyan-200'
-                                : 'bg-slate-800 text-slate-300 hover:text-cyan-200'
+                                : 'bg-[#1F222A] text-slate-300 hover:text-cyan-200'
                             }`}
                           >
                             <Sliders className="h-3 w-3" />
@@ -2009,7 +2022,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                               disabled={isSimulate}
                               onClick={() => onUngroupProjectors(members.map((m) => m.id))}
                               title="Ungroup members"
-                              className="rounded bg-slate-800 p-1 text-slate-300 hover:text-cyan-200 disabled:opacity-40"
+                              className="rounded bg-[#1F222A] p-1 text-slate-300 hover:text-cyan-200 disabled:opacity-40"
                             >
                               <Unlink className="h-3 w-3" />
                             </button>
@@ -2021,7 +2034,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                               data-testid={`dock-delete-group-${grp.id}`}
                               onClick={() => onDeleteGroup(grp.id)}
                               title="Delete group cleanly (returns members to independent)"
-                              className="rounded bg-slate-800 p-1 text-slate-400 hover:text-rose-300 disabled:opacity-40"
+                              className="rounded bg-[#1F222A] p-1 text-slate-400 hover:text-rose-300 disabled:opacity-40"
                             >
                               <Trash2 className="h-3 w-3" />
                             </button>
@@ -2034,7 +2047,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                         {members.map((m, idx) => (
                           <span
                             key={m.id}
-                            className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800/70 px-1.5 py-0.5 text-[10px] text-slate-200"
+                            className="inline-flex items-center gap-1 rounded border border-white/[0.1] bg-[#1F222A] px-1.5 py-0.5 text-[10px] text-slate-200"
                           >
                             <button
                               type="button"
@@ -2097,7 +2110,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                             onChange={(e) => {
                               if (e.target.value) onAddGroupMembers(grp.id, [e.target.value]);
                             }}
-                            className="rounded border border-slate-700 bg-[#0f141e] px-1.5 py-0.5 text-[10px] text-cyan-300"
+                            className="rounded border border-white/[0.1] bg-[#1F222A] px-1.5 py-0.5 text-[10px] text-cyan-300"
                           >
                             <option value="">+ Add Head…</option>
                             {independentHeads.map((ih) => (
@@ -2164,19 +2177,19 @@ export const PlayDock: React.FC<PlayDockProps> = ({
            * ================================================================== */}
           {normalizedStep === 'show' && (
             <div className="w-full space-y-2">
-              <div className="flex w-full flex-wrap items-center justify-between gap-3 rounded-md border border-slate-800 bg-[#090d14] px-3 py-2">
+              <div className="flex w-full flex-wrap items-center justify-between gap-3 rounded-md border border-white/[0.08] bg-[#0C0D10] px-3 py-2">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setPlayingShow((p) => !p)}
                     aria-label={playingShow ? 'Pause walkthrough' : 'Play walkthrough'}
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-cyan-600 text-white hover:bg-cyan-500"
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FF7849] text-[#0C0D10] hover:bg-[#ff8a61]"
                   >
                     {playingShow ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                   </button>
                   <Sparkles className="h-4 w-4 text-cyan-400" />
                   {onCameraMode && (
-                    <div className="flex items-center gap-1 rounded border border-slate-800 bg-[#0d131f] p-0.5">
+                    <div className="flex items-center gap-1 rounded border border-white/[0.08] bg-[#0d131f] p-0.5">
                       {(
                         [
                           ['walkthrough', 'Walk 1.65m'],
@@ -2219,7 +2232,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                     step={0.005}
                     value={walkthroughProgress}
                     onChange={(e) => onWalkthroughProgress(Number(e.target.value))}
-                    className="mt-1 w-full accent-cyan-400"
+                    className="mt-1 w-full accent-[#2EE6A6]"
                   />
                 </div>
 
@@ -2229,7 +2242,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                       key={`${wp.label}-${wp.pos}`}
                       type="button"
                       onClick={() => onWalkthroughProgress(wp.pos)}
-                      className="rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+                      className="rounded bg-[#1F222A] px-2 py-1 text-[11px] text-slate-200 hover:bg-white/[0.1]"
                     >
                       {wp.label}
                     </button>
@@ -2251,7 +2264,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                     <button
                       type="button"
                       onClick={onApplyAllShowArt}
-                      className="rounded bg-cyan-600/25 px-2.5 py-1 font-medium text-cyan-200 ring-1 ring-cyan-500/40 hover:bg-cyan-600/35"
+                      className="rounded bg-[#FF7849]/25 px-2.5 py-1 font-medium text-cyan-200 ring-1 ring-cyan-500/40 hover:bg-[#FF7849]/35"
                     >
                       Load Magic Splash Show Art
                     </button>
@@ -2262,7 +2275,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
               {/* F-10 Production Show Cue Stack (Step 6) */}
               <div
                 data-testid="show-cue-panel"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-800 bg-[#090d14] px-3 py-1.5"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/[0.08] bg-[#0C0D10] px-3 py-1.5"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold uppercase tracking-wider text-slate-300">
@@ -2278,7 +2291,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                       data-testid="cue-fade-input"
                       value={cueFadeSec}
                       onChange={(e) => setCueFadeSec(Math.max(0, Number(e.target.value) || 0))}
-                      className="w-14 rounded border border-slate-700 bg-[#0f141e] px-1.5 py-0.5 font-mono text-white"
+                      className="w-14 rounded border border-white/[0.1] bg-[#1F222A] px-1.5 py-0.5 font-mono text-white"
                     />
                   </label>
                   <button
@@ -2303,7 +2316,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                       const prevIdx = curIdx <= 0 ? cues.length - 1 : curIdx - 1;
                       onTriggerCue?.(cues[prevIdx]!.id);
                     }}
-                    className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                    className="rounded bg-[#1F222A] px-2 py-0.5 text-[11px] text-slate-200 hover:bg-white/[0.1] disabled:opacity-40"
                   >
                     Prev
                   </button>
@@ -2317,7 +2330,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                       const nextIdx = curIdx < 0 || curIdx >= cues.length - 1 ? 0 : curIdx + 1;
                       onTriggerCue?.(cues[nextIdx]!.id);
                     }}
-                    className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                    className="rounded bg-[#1F222A] px-2 py-0.5 text-[11px] text-slate-200 hover:bg-white/[0.1] disabled:opacity-40"
                   >
                     Next
                   </button>
@@ -2332,7 +2345,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                             project.ambientLux === 0 ? 'dark-ride' : 'full-blackout',
                         })
                       }
-                      className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:border-cyan-500/40 disabled:opacity-40"
+                      className="rounded border border-white/[0.1] bg-[#1F222A] px-2 py-0.5 text-[10px] text-slate-200 hover:border-[#2EE6A6]/40 disabled:opacity-40"
                     >
                       {project.ambientLux === 0 ? 'Dark Ride 15 lx' : 'Full Blackout 0 lx'}
                     </button>
@@ -2350,10 +2363,10 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                       return (
                         <span
                           key={cue.id}
-                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] ${
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] ${
                             active
-                              ? 'bg-cyan-500/25 font-semibold text-cyan-200 ring-1 ring-cyan-400/50'
-                              : 'bg-slate-800 text-slate-200'
+                              ? 'bg-[#FF7849]/22 font-semibold text-[#FF7849] ring-1 ring-[#FF7849]/50'
+                              : 'bg-[#1F222A] text-[#F5F6FA]'
                           }`}
                         >
                           <button

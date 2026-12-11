@@ -286,18 +286,18 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
     <div
       role="dialog"
       aria-label="Media Manager"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-700 bg-[#0b0e14] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+      <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-[#15171C] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
           <div>
-            <h2 className="text-sm font-semibold text-white">Media Manager</h2>
-            <p className="text-[11px] text-slate-400">
+            <h2 className="text-sm font-semibold text-[#F5F6FA]">Media Manager</h2>
+            <p className="text-[11px] text-[#A6ABB8]">
               Media tersimpan lokal di IndexedDB. Soft delete di Sampah belum mengurangi ruang penyimpanan.
               {quota && (
-                <span className="ml-2 inline-flex items-center gap-1 text-slate-300">
-                  <HardDrive className="inline h-3 w-3" /> {quota}
+                <span className="ml-2 inline-flex items-center gap-1 text-[#F5F6FA]">
+                  <HardDrive className="inline h-3 w-3 text-[#2EE6A6]" /> {quota}
                 </span>
               )}
             </p>
@@ -306,16 +306,16 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
             type="button"
             aria-label="Close media manager"
             onClick={onClose}
-            className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-lg p-1.5 text-[#A6ABB8] hover:bg-white/[0.08] hover:text-[#F5F6FA]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="border-b border-slate-800 px-4 py-3">
+        <div className="border-b border-white/[0.08] px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-cyan-600/90 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-500">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#FF7849] px-3 py-2 text-xs font-semibold text-[#0C0D10] hover:bg-[#ff8a61]">
                 <Film className="h-4 w-4" />
                 {busy ? 'Menyimpan…' : 'Upload Media (video/gambar)'}
                 <input
@@ -329,7 +329,7 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
                   }}
                 />
               </label>
-              <div className="flex rounded-md border border-slate-800 bg-[#090d14] p-0.5 text-xs">
+              <div className="flex rounded-md border border-white/[0.08] bg-[#0C0D10] p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setTab('active')}
@@ -363,7 +363,7 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari aset…"
                 aria-label="Search media assets"
-                className="w-44 rounded-md border border-slate-700 bg-[#090d14] py-1.5 pl-7 pr-2 text-xs text-white placeholder:text-slate-500"
+                className="w-44 rounded-md border border-white/[0.1] bg-[#0C0D10] py-1.5 pl-7 pr-2 text-xs text-white placeholder:text-slate-500"
               />
             </div>
           </div>
@@ -456,11 +456,11 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
               return (
                 <li
                   key={a.id}
-                  className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#0f1420] px-3 py-2"
+                  className="flex items-center justify-between rounded-lg border border-white/[0.08] bg-[#1F222A] px-3 py-2"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     {/* Mandatory visual thumbnail for every media asset (all aspect ratios) */}
-                    <div className="relative flex h-10 w-16 shrink-0 items-center justify-center overflow-hidden rounded border border-slate-700 bg-[#05080e]">
+                    <div className="relative flex h-10 w-16 shrink-0 items-center justify-center overflow-hidden rounded border border-white/[0.1] bg-[#0C0D10]">
                       {a.thumbnailDataUrl ? (
                         <img
                           src={a.thumbnailDataUrl}
@@ -475,7 +475,7 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
                         <ImageIcon className="h-5 w-5 text-emerald-400" aria-hidden="true" />
                       )}
                       {a.aspectRatioLabel && (
-                        <span className="absolute right-0.5 bottom-0.5 rounded bg-slate-950/85 px-1 font-mono text-[8px] font-bold text-cyan-300">
+                        <span className="absolute right-0.5 bottom-0.5 rounded bg-[#0C0D10]/85 px-1 font-mono text-[8px] font-bold text-cyan-300">
                           {a.aspectRatioLabel}
                         </span>
                       )}
@@ -506,7 +506,7 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
                             type="button"
                             disabled={deletingId !== null}
                             aria-label={`Assign ${a.name} to screen group`}
-                            className="rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-cyan-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                            className="rounded bg-[#1F222A] px-2 py-1 text-[11px] font-medium text-cyan-300 hover:bg-white/[0.1] disabled:cursor-not-allowed disabled:opacity-40"
                             onClick={() => {
                               if (mutatingRef.current) return;
                               setAssigning(assigning === a.id ? null : a.id);
@@ -527,7 +527,7 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
                             <button
                               type="button"
                               onClick={() => setConfirmTrashId(null)}
-                              className="rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-300"
+                              className="rounded bg-[#1F222A] px-2 py-1 text-[11px] text-slate-300"
                             >
                               Batal
                             </button>
@@ -597,7 +597,7 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
                         key={pj.id}
                         type="button"
                         disabled={deletingId !== null}
-                        className="rounded-md bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-cyan-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                        className="rounded-md bg-[#1F222A] px-2.5 py-1.5 text-xs text-slate-200 hover:bg-[#FF7849] hover:text-[#0C0D10] disabled:cursor-not-allowed disabled:opacity-40"
                         onClick={() => {
                           if (mutatingRef.current) return;
                           const a = assets.find((x) => x.id === assigning);
@@ -624,7 +624,7 @@ export const MediaManagerPanel: React.FC<MediaManagerPanelProps> = ({
                         key={g.id}
                         type="button"
                         disabled={deletingId !== null}
-                        className="rounded-md bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-purple-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                        className="rounded-md bg-[#1F222A] px-2.5 py-1.5 text-xs text-slate-200 hover:bg-purple-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
                         onClick={() => {
                           if (mutatingRef.current) return;
                           const a = assets.find((x) => x.id === assigning);

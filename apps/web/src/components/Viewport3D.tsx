@@ -2259,7 +2259,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
       {/* Pure React 19 DOM Overlays (Zero R3F portal race conditions!) */}
       {measureDistM !== null && (
-        <div className="pointer-events-none absolute left-3 top-12 rounded-md border border-rose-400/60 bg-[#090d14]/95 px-2.5 py-1 font-mono text-xs font-semibold text-rose-200 shadow-xl">
+        <div className="pointer-events-none absolute left-3 top-12 rounded-full border border-[#2EE6A6]/55 bg-[#15171C]/95 px-3 py-1 font-mono text-xs font-semibold text-[#2EE6A6] shadow-xl backdrop-blur-md">
           Measured Distance:{' '}
           {project.displayUnit === 'mm'
             ? `${Math.round(measureDistM * 1000)} mm`
@@ -2270,7 +2270,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       )}
 
       {probeReport && (
-        <div className="pointer-events-none absolute bottom-3 left-3 rounded-md border border-amber-500/40 bg-[#090d14]/95 px-2.5 py-1.5 font-mono text-[11px] text-amber-200 shadow-xl">
+        <div className="pointer-events-none absolute bottom-3 left-3 rounded-full border border-[#FF7849]/45 bg-[#15171C]/95 px-3 py-1 font-mono text-[11px] text-[#FF7849] shadow-xl backdrop-blur-md">
           Surface {probeReport.mode.toUpperCase()} · Min {probeReport.minVal} · Avg{' '}
           {probeReport.avgVal} · Max {probeReport.maxVal} · U={Math.round(probeReport.uniformity * 100)}% · CR{' '}
           {probeReport.avgContrastRatio}:1 · estimated:simulation
@@ -2281,7 +2281,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         <div
           data-testid="gpu-capacity-warning"
           role="alert"
-          className="pointer-events-auto absolute left-3 top-12 z-20 max-w-sm rounded-lg border border-amber-500/60 bg-amber-950/95 px-3 py-2 text-xs text-amber-100 shadow-xl backdrop-blur"
+          className="pointer-events-auto absolute left-3 top-12 z-20 max-w-sm rounded-2xl border border-[#FACC15]/55 bg-[#15171C]/95 px-3 py-2 text-xs text-[#FEF08A] shadow-2xl backdrop-blur-md"
         >
           <div className="font-semibold text-amber-200">
             GPU Media Capacity Exceeded ({mediaSlotState.uniqueSourcesRequired}/{mediaSlotState.maxSlots} unique slots
@@ -2303,7 +2303,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         {selectedProjectorHud && (
           <div
             data-testid="selected-projector-hud"
-            className="pointer-events-auto max-w-full rounded-lg border border-cyan-500/40 bg-[#090d14]/92 px-3 py-1.5 font-mono text-[10px] text-slate-200 shadow-2xl backdrop-blur"
+            className="pointer-events-auto max-w-full rounded-2xl border border-[#FF7849]/45 bg-[#15171C]/92 px-3 py-1.5 font-mono text-[10px] text-[#F5F6FA] shadow-2xl backdrop-blur-md"
           >
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               {onCycleProjector && effectiveProject.projectors.length > 1 && (
@@ -2314,7 +2314,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                     aria-label="Previous projector ([)"
                     title="Select previous projector ([)"
                     onClick={() => onCycleProjector(-1)}
-                    className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded border border-slate-700 bg-slate-800/90 px-1.5 font-sans text-[10px] font-semibold text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200"
+                    className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-full border border-white/[0.1] bg-[#1F222A] px-2 font-sans text-[10px] font-semibold text-[#F5F6FA] hover:border-[#FF7849]/60 hover:text-[#FF7849]"
                   >
                     ‹ [
                   </button>
@@ -2324,44 +2324,44 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                     aria-label="Next projector (])"
                     title="Select next projector (])"
                     onClick={() => onCycleProjector(1)}
-                    className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded border border-slate-700 bg-slate-800/90 px-1.5 font-sans text-[10px] font-semibold text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200"
+                    className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-full border border-white/[0.1] bg-[#1F222A] px-2 font-sans text-[10px] font-semibold text-[#F5F6FA] hover:border-[#FF7849]/60 hover:text-[#FF7849]"
                   >
                     ] ›
                   </button>
                 </div>
               )}
-              <span className="font-sans text-[11px] font-semibold text-cyan-200">
+              <span className="font-sans text-[11px] font-semibold text-[#FF7849]">
                 {selectedProjectorHud.pj.name}
               </span>
-              <span className="text-slate-400">
+              <span className="text-[#A6ABB8]">
                 {selectedProjectorHud.spec.brand} {selectedProjectorHud.spec.model}
               </span>
-              <span className="text-cyan-300">
+              <span className="text-[#2EE6A6]">
                 TR {selectedProjectorHud.pj.throwRatio.toFixed(2)}:1 ({selectedProjectorHud.frustum.fovHorizDeg}°×{selectedProjectorHud.frustum.fovVertDeg}°)
               </span>
-              <span className="text-white">
+              <span className="text-[#F5F6FA]">
                 Throw <strong>{selectedProjectorHud.frustum.axialThrowM.toFixed(2)}m</strong>
               </span>
-              <span className="text-emerald-300">
+              <span className="text-[#2EE6A6]">
                 Size <strong>{selectedProjectorHud.frustum.nominalWidthM.toFixed(2)}×{selectedProjectorHud.frustum.nominalHeightM.toFixed(2)}m</strong> ({selectedProjectorHud.frustum.diagInches}&quot;)
               </span>
-              <span className="text-slate-300">
+              <span className="text-[#A6ABB8]">
                 Pitch {selectedProjectorHud.frustum.pitchDeg}° · Yaw {selectedProjectorHud.frustum.yawDeg}° · VShift {selectedProjectorHud.frustum.effectiveVShiftPct}%
               </span>
-              <span className="text-amber-300">
+              <span className="text-[#FACC15]">
                 {selectedProjectorHud.effLm} lm → <strong>{selectedProjectorHud.frustum.centerLux} lx</strong> · {selectedProjectorHud.frustum.pixelDensityMmPerPx} mm/px
               </span>
               {(selectedProjectorHud.frustum.activeQuad3D ||
                 (selectedProjectorHud.pj.digitalZoom ?? 1) !== 1) && (
-                <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-bold text-cyan-200 ring-1 ring-cyan-400/40">
+                <span className="rounded-full bg-[#C084FC]/20 px-2 py-0.5 text-[9px] font-bold text-[#E9D5FF] ring-1 ring-[#C084FC]/45">
                   DIGITAL WARP
                 </span>
               )}
               <span
-                className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${
                   selectedProjectorHud.frustum.clearance === 'ok'
-                    ? 'bg-emerald-500/20 text-emerald-300'
-                    : 'bg-rose-500/25 text-rose-200'
+                    ? 'bg-[#2EE6A6]/18 text-[#2EE6A6]'
+                    : 'bg-[#FB7185]/22 text-[#FB7185]'
                 }`}
               >
                 {selectedProjectorHud.frustum.clearance === 'ok'
@@ -2374,7 +2374,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   data-testid="hud-focus-inspector-btn"
                   onClick={() => onFocusInspector()}
                   title="Jump keyboard focus directly to Projector Settings panel (I)"
-                  className="inline-flex min-h-[24px] items-center rounded border border-cyan-500/50 bg-cyan-500/15 px-2 font-sans text-[10px] font-semibold text-cyan-200 hover:bg-cyan-500/30"
+                  className="inline-flex min-h-[24px] items-center rounded-full border border-[#2EE6A6]/45 bg-[#2EE6A6]/14 px-2.5 font-sans text-[10px] font-semibold text-[#2EE6A6] hover:bg-[#2EE6A6]/25"
                 >
                   Settings (I)
                 </button>
@@ -2386,7 +2386,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         {selectedLayer && (
           <div
             data-testid="selected-3d-object-bar"
-            className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-lg border border-cyan-500/45 bg-[#0d121b]/95 px-3 py-1.5 text-[11px] shadow-2xl backdrop-blur"
+            className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-full border border-[#FF7849]/45 bg-[#15171C]/94 px-3 py-1 text-[11px] shadow-2xl backdrop-blur-md"
           >
             <span className="max-w-[150px] truncate font-semibold text-cyan-200">
               {selectedLayer.name}
@@ -2402,7 +2402,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 value={selectedLayer.role}
                 disabled={project.workspaceMode === 'simulate'}
                 onChange={(e) => onSetLayerRole(selectedLayer.id, e.target.value as LayerRole)}
-                className="min-h-[24px] rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 text-[10px] uppercase text-slate-200 disabled:opacity-40"
+                className="min-h-[24px] rounded-full border border-white/[0.1] bg-[#0C0D10] px-2 py-0.5 text-[10px] uppercase text-[#F5F6FA] disabled:opacity-40"
               >
                 <option value="receiver">receiver</option>
                 <option value="truss">truss</option>
@@ -2456,7 +2456,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         {activeTool !== 'select' && activeTool !== 'measure' && (
           <div
             data-testid="viewport-tool-hint"
-            className="pointer-events-none rounded-full border border-cyan-500/40 bg-[#090d14]/90 px-3 py-1 text-[11px] text-cyan-200 shadow-lg"
+            className="pointer-events-none rounded-full border border-[#2EE6A6]/45 bg-[#15171C]/95 px-3 py-1 text-[11px] text-[#2EE6A6] shadow-lg backdrop-blur-md"
           >
             {activeTool === 'edit-3d'
               ? '3D Mesh Edit unlocked — click any building wall, floor, or truss to inspect or hide (press Esc to lock 3D again)'
@@ -2474,12 +2474,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           role="toolbar"
           aria-label="3D viewport interaction tools"
           data-testid="viewport-tool-bar"
-          className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-lg border border-slate-700/90 bg-[#0d121b]/95 px-1.5 py-1 text-[11px] shadow-xl backdrop-blur"
+          className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-full border border-white/[0.09] bg-[#15171C]/92 px-2 py-1 text-[11px] shadow-2xl backdrop-blur-md"
         >
           {hasTransformableSelection && onGizmoModeChange && (
             <div
               data-testid="gizmo-mode-switcher"
-              className="mr-1 flex items-center gap-0.5 border-r border-slate-700 pr-1.5"
+              className="mr-1 flex items-center gap-0.5 border-r border-white/[0.08] pr-1.5"
             >
               {([
                 ['translate', 'gizmo-mode-translate', 'Move (G)'],
@@ -2492,10 +2492,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   data-testid={tid}
                   aria-pressed={gizmoMode === gm}
                   onClick={() => onGizmoModeChange(gm)}
-                  className={`inline-flex min-h-[26px] items-center rounded px-2 py-0.5 text-[10px] font-semibold transition ${
+                  className={`inline-flex min-h-[26px] items-center rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
                     gizmoMode === gm
-                      ? 'bg-amber-500/30 text-amber-200 ring-1 ring-amber-400/60'
-                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                      ? 'bg-amber-500/25 text-[#FF7849] ring-1 ring-[#FF7849]/60'
+                      : 'text-[#A6ABB8] hover:bg-white/[0.06] hover:text-[#F5F6FA]'
                   }`}
                 >
                   {lbl}
@@ -2516,10 +2516,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               data-testid={tid}
               aria-pressed={activeTool === mode}
               onClick={() => onViewportToolChange?.(mode)}
-              className={`inline-flex min-h-[26px] items-center whitespace-nowrap rounded px-2 py-0.5 font-medium transition ${
+              className={`inline-flex min-h-[26px] items-center whitespace-nowrap rounded-full px-2.5 py-0.5 font-medium transition ${
                 activeTool === mode
-                  ? 'bg-cyan-600/35 text-cyan-200 ring-1 ring-cyan-400/60'
-                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                  ? 'bg-[#FF7849]/22 text-[#FF7849] ring-1 ring-[#FF7849]/55'
+                  : 'text-[#A6ABB8] hover:bg-white/[0.06] hover:text-[#F5F6FA]'
               }`}
             >
               {label}
@@ -2531,7 +2531,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               data-testid="viewport-add-person-btn"
               onClick={() => onAddScaleFigure('adult')}
               title="Place a draggable 1.72m human scale figure onto the venue floor"
-              className="inline-flex min-h-[26px] items-center rounded border border-slate-700 bg-slate-800/80 px-2 py-1 text-[10px] font-medium text-cyan-200 hover:border-cyan-500/50 hover:bg-slate-800"
+              className="inline-flex min-h-[26px] items-center rounded-full border border-white/[0.09] bg-[#1F222A] px-2.5 py-1 text-[10px] font-medium text-[#2EE6A6] transition hover:border-[#2EE6A6]/50"
             >
               + Person
             </button>
@@ -2542,7 +2542,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               data-testid="viewport-place-spec-select"
               value={placeSpecId}
               onChange={(e) => onPlaceSpecIdChange?.(e.target.value)}
-              className="ml-1 min-h-[26px] max-w-[165px] rounded border border-slate-700 bg-[#090d14] px-1.5 py-1 text-[10px] text-cyan-200"
+              className="ml-1 min-h-[26px] max-w-[165px] rounded-full border border-white/[0.1] bg-[#0C0D10] px-2 py-1 text-[10px] text-[#F5F6FA]"
             >
               {Object.values(PROJECTOR_CATALOG).map((spec) => (
                 <option key={spec.id} value={spec.id}>
@@ -2557,9 +2557,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       {/* Compact Viewport Visual Mode + Brightness + Camera Fit Controls */}
       <div
         data-testid="viewport-visual-controls"
-        className="pointer-events-auto absolute right-3 top-3 z-10 flex flex-wrap items-center gap-1.5 rounded-md border border-slate-700/80 bg-[#0d121b]/92 px-2 py-1 text-[11px] shadow-lg backdrop-blur"
+        className="pointer-events-auto absolute right-3 top-3 z-10 flex flex-wrap items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#15171C]/92 px-2.5 py-1 text-[11px] shadow-lg backdrop-blur-md"
       >
-        <div className="flex overflow-hidden rounded border border-slate-700">
+        <div className="flex overflow-hidden rounded-full border border-white/[0.08] bg-[#0C0D10]/80 p-0.5">
           {([
             ['studio', 'Studio'],
             ['original', 'Original'],
@@ -2571,18 +2571,18 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               data-testid={`visual-mode-${m}`}
               aria-pressed={visualMode === m}
               onClick={() => onVisualModeChange?.(m)}
-              className={`inline-flex min-h-[24px] items-center px-2 py-0.5 font-medium transition ${
+              className={`inline-flex min-h-[24px] items-center rounded-full px-2 py-0.5 font-medium transition ${
                 visualMode === m
-                  ? 'bg-cyan-500/25 text-cyan-200'
-                  : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                  ? 'bg-[#FF7849]/22 text-[#FF7849]'
+                  : 'text-[#A6ABB8] hover:text-[#F5F6FA]'
               }`}
             >
               {label}
             </button>
           ))}
         </div>
-        <label className="flex min-h-[24px] items-center gap-1 pl-1 text-slate-300" title="Viewport display brightness (does not affect physical lux calibration)">
-          <span className="text-[10px] text-slate-400">Light</span>
+        <label className="flex min-h-[24px] items-center gap-1 pl-1 text-[#A6ABB8]" title="Viewport display brightness (does not affect physical lux calibration)">
+          <span className="text-[10px] text-[#A6ABB8]">Light</span>
           <input
             type="range"
             aria-label="Viewport brightness"
@@ -2592,7 +2592,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             step={0.05}
             value={viewportBrightness}
             onChange={(e) => onViewportBrightnessChange?.(Number(e.target.value))}
-            className="h-1 w-16 accent-cyan-400"
+            className="h-1 w-16 accent-[#2EE6A6]"
           />
         </label>
         <button
@@ -2600,7 +2600,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           data-testid="viewport-fit-btn"
           onClick={() => onFitCamera?.()}
           title="Fit venue to viewport"
-          className="inline-flex min-h-[24px] items-center rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200"
+          className="inline-flex min-h-[24px] items-center rounded-full border border-white/[0.09] bg-[#1F222A] px-2.5 py-0.5 font-medium text-[#F5F6FA] transition hover:border-[#2EE6A6]/50 hover:text-[#2EE6A6]"
         >
           Fit
         </button>
@@ -2610,7 +2610,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             data-testid="viewport-focus-btn"
             onClick={() => onFocusSelected()}
             title="Focus selected projector, layer, or person (F)"
-            className="inline-flex min-h-[24px] items-center rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-medium text-cyan-200 hover:border-cyan-500/50"
+            className="inline-flex min-h-[24px] items-center rounded-full border border-white/[0.09] bg-[#1F222A] px-2.5 py-0.5 font-medium text-[#2EE6A6] transition hover:border-[#2EE6A6]/50"
           >
             Focus (F)
           </button>
@@ -2621,7 +2621,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       {onCameraModeChange && (
         <div
           data-testid="viewport-camera-presets"
-          className="pointer-events-auto absolute right-3 top-12 z-10 flex flex-wrap items-center gap-0.5 rounded-md border border-slate-800 bg-[#090d14]/90 p-0.5 text-[10px] shadow backdrop-blur"
+          className="pointer-events-auto absolute right-3 top-12 z-10 flex flex-wrap items-center gap-0.5 rounded-full border border-white/[0.09] bg-[#15171C]/92 p-1 text-[10px] shadow-lg backdrop-blur-md"
         >
           {([
             ['free-3d', 'Orbit [1]'],
@@ -2640,10 +2640,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               data-testid={`cam-preset-${camMode}`}
               aria-pressed={project.cameraMode === camMode}
               onClick={() => onCameraModeChange(camMode)}
-              className={`inline-flex min-h-[24px] items-center rounded px-1.5 py-0.5 font-medium transition ${
+              className={`inline-flex min-h-[24px] items-center rounded-full px-2 py-0.5 font-medium transition ${
                 project.cameraMode === camMode
-                  ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/50'
-                  : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                  ? 'bg-cyan-500/20 text-[#2EE6A6] ring-1 ring-[#2EE6A6]/50'
+                  : 'text-[#A6ABB8] hover:bg-white/[0.06] hover:text-[#F5F6FA]'
               }`}
             >
               {lbl}
@@ -2656,12 +2656,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       {dragOver && (
         <div
           data-testid="drop-3d-overlay"
-          className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-cyan-400 bg-cyan-950/60 text-center backdrop-blur-sm"
+          className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#FF7849] bg-[#15171C]/80 text-center backdrop-blur-sm"
         >
-          <div className="text-sm font-semibold text-cyan-100">
+          <div className="text-sm font-semibold text-[#F5F6FA]">
             Drop 3D Model to Import Venue
           </div>
-          <div className="mt-1 text-xs text-cyan-300">
+          <div className="mt-1 text-xs text-[#2EE6A6]">
             Supports .fbx · .glb · .gltf · .obj · .dxf (Y-up 1:1 m auto-scaled)
           </div>
         </div>
@@ -2672,12 +2672,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         <div
           data-testid="import-3d-banner"
           role="status"
-          className={`pointer-events-auto absolute right-3 top-20 z-20 max-w-sm rounded-lg border px-3 py-2 text-xs shadow-xl backdrop-blur ${
+          className={`pointer-events-auto absolute right-3 top-20 z-20 max-w-sm rounded-2xl border px-3 py-2 text-xs shadow-2xl backdrop-blur-md ${
             importBanner.status === 'error'
-              ? 'border-rose-500/50 bg-rose-950/90 text-rose-100'
+              ? 'border-[#FB7185]/50 bg-[#15171C]/95 text-[#FECDD3]'
               : importBanner.status === 'warning'
-                ? 'border-amber-500/50 bg-amber-950/90 text-amber-100'
-                : 'border-cyan-500/50 bg-[#0d121b]/95 text-slate-100'
+                ? 'border-[#FACC15]/50 bg-[#15171C]/95 text-[#FEF08A]'
+                : 'border-[#2EE6A6]/45 bg-[#15171C]/95 text-[#F5F6FA]'
           }`}
         >
           <div className="flex items-start justify-between gap-2">
