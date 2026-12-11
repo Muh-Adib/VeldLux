@@ -15,8 +15,21 @@ import {
   POWER_CATALOG,
   SWITCH_CATALOG,
 } from './catalogs/infrastructure';
+import {
+  ATMOSPHERE_CATALOG,
+  LED_WALL_CATALOG,
+  LIGHTING_CATALOG,
+} from './equipmentP0';
 import { SENSOR_CATALOG } from './catalogs/sensors';
-import type { EquipmentBase, EquipmentCategory, PortSpec, ProjectorSpec } from './types';
+import type {
+  AtmosphereDeviceSpec,
+  EquipmentBase,
+  EquipmentCategory,
+  LedWallSpec,
+  LightingSpec,
+  PortSpec,
+  ProjectorSpec,
+} from './types';
 
 export type CatalogSortMode = 'brand' | 'lumens' | 'throw' | 'price' | 'recent';
 
@@ -180,10 +193,92 @@ export function equipmentToSearchItem(spec: EquipmentBase): CatalogSearchItem {
   };
 }
 
-const extraCatalogRegistry: EquipmentBase[] = [];
+function lightingToSearchItem(spec: LightingSpec): CatalogSearchItem {
+  const isOfficial = /^https?:\/\//i.test(spec.datasheetUrl);
+  const ports: PortSpec[] = spec.dmxModes?.length
+    ? [{ connector: spec.ipRequired ? 'DMX512 + RJ45 (sACN/Art-Net)' : 'DMX512 XLR', direction: 'in', count: 1, signal: 'control' }]
+    : [];
+  const priceSummary = summarizePriceQuotes([]);
+  return {
+    id: spec.id,
+    category: 'lighting',
+    brand: spec.brand,
+    model: spec.model,
+    subtitle: `${spec.category} (${spec.colorSystem.toUpperCase()})`,
+    skus: [],
+    aliases: [],
+    status: 'active',
+    provenance: isOfficial ? 'manufacturer-verified' : 'estimated',
+    verified: isOfficial,
+    lumens: spec.lumens.value ?? undefined,
+    hasOpticalShift: false,
+    hasLan: Boolean(spec.ipRequired),
+    hasRs232: false,
+    hasPjlink: false,
+    ports,
+    powerWatts: spec.powerWattsMax.value ?? null,
+    priceSummary,
+    specSources: spec.datasheetUrl ? [{ url: spec.datasheetUrl, kind: isOfficial ? 'official' : 'in-repo', checkedAt: '2026-12-11' }] : [],
+    searchTokens: [spec.id, spec.brand, spec.model, `${spec.brand}${spec.model}`, 'lighting', spec.category].map(normalizeModelToken),
+  };
+}
 
-function getDefaultExtraCatalogItems(): EquipmentBase[] {
-  return [
+function ledWallToSearchItem(spec: LedWallSpec): CatalogSearchItem {
+  const isOfficial = /^https?:\/\//i.test(spec.datasheetUrl);
+  const priceSummary = summarizePriceQuotes([]);
+  const resLabel = `${spec.nativeRes.w}x${spec.nativeRes.h}`;
+  return {
+    id: spec.id,
+    category: 'led-wall',
+    brand: spec.brand,
+    model: spec.model,
+    subtitle: `${spec.cabinetSizeMm.w}x${spec.cabinetSizeMm.h}mm pitch ${spec.pixelPitchMm.value ?? '?'}mm`,
+    skus: [],
+    aliases: [],
+    status: 'active',
+    provenance: isOfficial ? 'manufacturer-verified' : 'estimated',
+    verified: isOfficial,
+    resolutionLabel: resLabel,
+    hasOpticalShift: false,
+    hasLan: true,
+    hasRs232: false,
+    hasPjlink: false,
+    ports: [{ connector: 'RJ45', direction: 'in', count: 1, signal: 'data', max: spec.processorModel }],
+    powerWatts: spec.powerWPerCabinetMax.value ?? null,
+    priceSummary,
+    specSources: spec.datasheetUrl ? [{ url: spec.datasheetUrl, kind: isOfficial ? 'official' : 'in-repo', checkedAt: '2026-12-11' }] : [],
+    searchTokens: [spec.id, spec.brand, spec.model, `${spec.brand}${spec.model}`, 'ledwall', spec.processorModel, resLabel].map(normalizeModelToken),
+  };
+}
+
+function atmosphereToSearchItem(spec: AtmosphereDeviceSpec): CatalogSearchItem {
+  const isOfficial = /^https?:\/\//i.test(spec.datasheetUrl);
+  const priceSummary = summarizePriceQuotes([]);
+  return {
+    id: spec.id,
+    category: 'atmosphere',
+    brand: spec.brand,
+    model: spec.model,
+    subtitle: `${spec.fluidType ?? 'haze'} (radius ${spec.coverageRadiusM} m)`,
+    skus: [],
+    aliases: [],
+    status: 'active',
+    provenance: isOfficial ? 'manufacturer-verified' : 'estimated',
+    verified: isOfficial,
+    hasOpticalShift: false,
+    hasLan: false,
+    hasRs232: false,
+    hasPjlink: false,
+    ports: [{ connector: 'DMX512 XLR', direction: 'in', count: 1, signal: 'control' }],
+    powerWatts: spec.powerWattsMax.value ?? null,
+    priceSummary,
+    specSources: spec.datasheetUrl ? [{ url: spec.datasheetUrl, kind: isOfficial ? 'official' : 'in-repo', checkedAt: '2026-12-11' }] : [],
+    searchTokens: [spec.id, spec.brand, spec.model, `${spec.brand}${spec.model}`, 'atmosphere', 'hazer', 'fog'].map(normalizeModelToken),
+  };
+}
+
+function getDefaultExtraSearchItems(): CatalogSearchItem[] {
+  const equip: EquipmentBase[] = [
     ...Object.values(SENSOR_CATALOG),
     ...Object.values(AUDIO_CATALOG),
     ...Object.values(MEDIA_SERVER_CATALOG),
@@ -194,33 +289,30 @@ function getDefaultExtraCatalogItems(): EquipmentBase[] {
     ...Object.values(CABLE_CATALOG),
     ...Object.values(POWER_CATALOG),
   ];
-}
-
-function resolveAllExtraItems(extraItems?: EquipmentBase[]): EquipmentBase[] {
-  if (extraItems && extraItems !== extraCatalogRegistry) {
-    return extraItems;
-  }
-  const merged = new Map<string, EquipmentBase>();
-  for (const item of getDefaultExtraCatalogItems()) merged.set(item.id, item);
-  for (const item of extraCatalogRegistry) merged.set(item.id, item);
-  return [...merged.values()];
-}
-
-export function registerSearchableCatalog(specs: EquipmentBase[]): void {
-  for (const s of specs) {
-    const idx = extraCatalogRegistry.findIndex((x) => x.id === s.id);
-    if (idx >= 0) {
-      extraCatalogRegistry[idx] = s;
-    } else {
-      extraCatalogRegistry.push(s);
-    }
-  }
+  return [
+    ...equip.map(equipmentToSearchItem),
+    ...Object.values(LIGHTING_CATALOG).map(lightingToSearchItem),
+    ...Object.values(LED_WALL_CATALOG).map(ledWallToSearchItem),
+    ...Object.values(ATMOSPHERE_CATALOG).map(atmosphereToSearchItem),
+  ];
 }
 
 export function listAllCatalogItems(extraItems?: EquipmentBase[]): CatalogSearchItem[] {
-  const projectors = Object.values(PROJECTOR_CATALOG).map(projectorToSearchItem);
-  const extras = resolveAllExtraItems(extraItems).map(equipmentToSearchItem);
-  return [...projectors, ...extras];
+  const merged = new Map<string, CatalogSearchItem>();
+  for (const p of Object.values(PROJECTOR_CATALOG)) {
+    const item = projectorToSearchItem(p);
+    merged.set(item.id, item);
+  }
+  for (const item of getDefaultExtraSearchItems()) {
+    merged.set(item.id, item);
+  }
+  if (extraItems) {
+    for (const e of extraItems) {
+      const item = equipmentToSearchItem(e);
+      merged.set(item.id, item);
+    }
+  }
+  return [...merged.values()];
 }
 
 function matchesNonBrandFilters(
@@ -359,7 +451,5 @@ export function getEquipmentSpecById(
   id: string,
   extraItems?: EquipmentBase[],
 ): CatalogSearchItem | null {
-  if (PROJECTOR_CATALOG[id]) return projectorToSearchItem(PROJECTOR_CATALOG[id]);
-  const found = resolveAllExtraItems(extraItems).find((e) => e.id === id);
-  return found ? equipmentToSearchItem(found) : null;
+  return listAllCatalogItems(extraItems).find((item) => item.id === id) ?? null;
 }

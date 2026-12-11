@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import * as core from '../src';
 import { getEquipmentSpecById, projectorToSearchItem, PROJECTOR_CATALOG, searchCatalog, summarizePriceQuotes } from '../src';
 
 describe('Phase 3 — Pure-core catalogSearch & Brand Mode facets', () => {
@@ -50,5 +51,20 @@ describe('Phase 3 — Pure-core catalogSearch & Brand Mode facets', () => {
     const ls711 = projectorToSearchItem(PROJECTOR_CATALOG['viewsonic-ls711hd']!);
     expect(ls711.priceSummary.label).toBe('Harga belum terverifikasi');
     expect(ls711.hasLan).toBe(false);
+  });
+
+  test('A11: indexes lighting, LED wall, atmosphere, and control-device catalogs without global mutable state', () => {
+    const wash = getEquipmentSpecById('chauvet-rogue-r2x-wash');
+    expect(wash).not.toBeNull();
+    expect(wash!.category).toBe('lighting');
+    expect(wash!.brand).toBe('Chauvet Professional');
+    expect(wash!.verified).toBe(true);
+
+    expect(searchCatalog('', { categories: ['lighting'] }).totalCount).toBeGreaterThanOrEqual(7);
+    expect(searchCatalog('', { categories: ['led-wall'] }).totalCount).toBeGreaterThanOrEqual(3);
+    expect(searchCatalog('', { categories: ['atmosphere'] }).totalCount).toBeGreaterThanOrEqual(4);
+    expect(searchCatalog('', { categories: ['control-device'] }).totalCount).toBeGreaterThanOrEqual(2);
+
+    expect('registerSearchableCatalog' in core).toBe(false);
   });
 });
