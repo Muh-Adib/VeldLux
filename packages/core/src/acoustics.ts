@@ -6,6 +6,8 @@ export interface AcousticGridPoint {
   y: number;
   z: number;
   splDb: number;
+  peakMaxSplDb?: number;
+  headroomDb?: number;
 }
 
 export interface AcousticSimulationReport {
@@ -13,10 +15,14 @@ export interface AcousticSimulationReport {
   activeSpeakerCount: number;
   earHeightM: number;
   targetSplDb: number;
+  crestFactorDb?: number;
+  operatingLevelDb?: number;
   points: AcousticGridPoint[];
   minSplDb: number | null;
   avgSplDb: number | null;
   maxSplDb: number | null;
+  minHeadroomDb?: number | null;
+  avgHeadroomDb?: number | null;
   uniformityDb: number | null;
   targetCoveragePct: number;
   hotSpotCount: number;
@@ -75,17 +81,61 @@ export function resolveAudioSpecForFixture(fixture: StageFixture): AudioEquipmen
   return fixture.specId ? AUDIO_CATALOG[fixture.specId] : undefined;
 }
 
-function getContinuous1mSplDb(fixture: StageFixture, spec?: AudioEquipmentSpec): number {
+export interface SpeakerSplOptions {
+  operatingLevelDb?: number;
+  ampWattsAvailable?: number;
+}
+
+function getContinuous1mSplDb(
+  fixture: StageFixture,
+  spec?: AudioEquipmentSpec,
+  options: SpeakerSplOptions = {},
+): number {
+  const opOffset = typeof options.operatingLevelDb === 'number' && Number.isFinite(options.operatingLevelDb)
+    ? Math.min(0, options.operatingLevelDb)
+    : 0;
+  let base1m: number;
   if (spec) {
     if (!spec.activePowered && spec.sensitivityDb1W1M?.value != null && spec.powerRatingRmsW?.value != null) {
-      const calc = spec.sensitivityDb1W1M.value + 10 * Math.log10(Math.max(1, spec.powerRatingRmsW.value));
+      const rmsW = Math.max(1, spec.powerRatingRmsW.value);
+      const driveW =
+        typeof options.ampWattsAvailable === 'number' && options.ampWattsAvailable > 0
+          ? Math.min(options.ampWattsAvailable, rmsW)
+          : rmsW;
+      const calc = spec.sensitivityDb1W1M.value + 10 * Math.log10(Math.max(1, driveW));
       const cap = spec.maxSplContinuousDb?.value ?? Infinity;
-      return Math.min(calc, cap);
+      base1m = Math.min(calc, cap);
+    } else if (spec.maxSplContinuousDb?.value != null) {
+      base1m = spec.maxSplContinuousDb.value;
+    } else if (spec.maxSplPeakDb?.value != null) {
+      base1m = spec.maxSplPeakDb.value - 6;
+    } else {
+      base1m = fixture.splDbAt1m ?? 116;
     }
-    if (spec.maxSplContinuousDb?.value != null) return spec.maxSplContinuousDb.value;
-    if (spec.maxSplPeakDb?.value != null) return spec.maxSplPeakDb.value - 6;
+  } else {
+    base1m = fixture.splDbAt1m ?? 116;
   }
-  return fixture.splDbAt1m ?? 116;
+  return base1m + opOffset;
+}
+
+function getPeak1mSplDb(
+  fixture: StageFixture,
+  spec?: AudioEquipmentSpec,
+  options: SpeakerSplOptions = {},
+): number {
+  const contMax1m = getContinuous1mSplDb(fixture, spec, {
+    ampWattsAvailable: options.ampWattsAvailable,
+    operatingLevelDb: 0,
+  });
+  if (spec?.maxSplPeakDb?.value != null) {
+    let peak = spec.maxSplPeakDb.value;
+    if (!spec.activePowered && spec.powerRatingRmsW?.value != null && typeof options.ampWattsAvailable === 'number' && options.ampWattsAvailable > 0) {
+      const ratio = Math.min(1, options.ampWattsAvailable / Math.max(1, spec.powerRatingRmsW.value));
+      peak += 10 * Math.log10(Math.max(0.01, ratio));
+    }
+    return peak;
+  }
+  return contMax1m + 6;
 }
 
 function normalizeVec(v: Vec3): Vec3 {
@@ -107,20 +157,22 @@ function cross(a: Vec3, b: Vec3): Vec3 {
 }
 
 /**
- * Direct-field inverse-square SPL with H×V off-axis rolloff (-6 dB at nominal half coverage angle).
+ * Direct-field inverse-square SPL with H×V off-axis rolloff (-6 dB at nominal half coverage angle),
+ * clamped to 1.0 m minimum far-field distance and optional amp-limited drive / operating level.
  */
 export function computeSpeakerPointSplDb(
   fixture: StageFixture,
   listener: Vec3,
   spec: AudioEquipmentSpec | undefined = resolveAudioSpecForFixture(fixture),
+  options: SpeakerSplOptions = {},
 ): number {
-  const onAxis1m = getContinuous1mSplDb(fixture, spec);
+  const onAxis1m = getContinuous1mSplDb(fixture, spec, options);
   const toListener = {
     x: listener.x - fixture.position.x,
     y: listener.y - fixture.position.y,
     z: listener.z - fixture.position.z,
   };
-  const dist = Math.max(0.5, Math.hypot(toListener.x, toListener.y, toListener.z));
+  const dist = Math.max(1.0, Math.hypot(toListener.x, toListener.y, toListener.z));
   const distLoss = 20 * Math.log10(dist);
 
   const covH = spec?.coverageHDeg?.value ?? fixture.coverageAngleDeg ?? 90;
@@ -172,13 +224,23 @@ export function sumIncoherentSplDb(splValues: number[]): number {
  */
 export function sampleAcousticSplGrid(
   project: VeldLuxProject,
-  options: { earHeightM?: number; stepM?: number; targetSplDb?: number } = {},
+  options: {
+    earHeightM?: number;
+    stepM?: number;
+    targetSplDb?: number;
+    crestFactorDb?: number;
+    programType?: 'speech' | 'music';
+    operatingLevelDb?: number;
+    ampWattsAvailable?: number;
+  } = {},
 ): AcousticSimulationReport {
   const speakers = project.fixtures.filter((f) => f.kind === 'audio-speaker');
   const activeSpeakers = speakers.filter((f) => f.power);
   const earHeightM = options.earHeightM ?? project.venue.bounds.min.y + 1.5;
   const stepM = Math.max(0.5, options.stepM ?? 2.0);
   const targetSplDb = options.targetSplDb ?? 85;
+  const crestFactorDb = options.crestFactorDb ?? (options.programType === 'speech' ? 12 : 14);
+  const operatingLevelDb = typeof options.operatingLevelDb === 'number' ? Math.min(0, options.operatingLevelDb) : 0;
 
   const { min, max } = project.venue.bounds;
   const spanX = Math.max(1, max.x - min.x);
@@ -192,24 +254,48 @@ export function sampleAcousticSplGrid(
       const x = min.x + ((ix + 0.5) / nx) * spanX;
       for (let iz = 0; iz < nz; iz++) {
         const z = min.z + ((iz + 0.5) / nz) * spanZ;
+        const listener = { x, y: earHeightM, z };
         const contribs = activeSpeakers.map((sp) =>
-          computeSpeakerPointSplDb(sp, { x, y: earHeightM, z }, resolveAudioSpecForFixture(sp)),
+          computeSpeakerPointSplDb(sp, listener, resolveAudioSpecForFixture(sp), {
+            operatingLevelDb,
+            ampWattsAvailable: options.ampWattsAvailable,
+          }),
         );
+        const peakContribs = activeSpeakers.map((sp) => {
+          const spSpec = resolveAudioSpecForFixture(sp);
+          const contVal = computeSpeakerPointSplDb(sp, listener, spSpec, {
+            operatingLevelDb: 0,
+            ampWattsAvailable: options.ampWattsAvailable,
+          });
+          const peakDelta =
+            getPeak1mSplDb(sp, spSpec, { ampWattsAvailable: options.ampWattsAvailable }) -
+            getContinuous1mSplDb(sp, spSpec, { ampWattsAvailable: options.ampWattsAvailable, operatingLevelDb: 0 });
+          return contVal + peakDelta;
+        });
+        const peakMaxSplDb = Math.round(sumIncoherentSplDb(peakContribs) * 10) / 10;
+        const headroomDb = Math.round((peakMaxSplDb - (targetSplDb + crestFactorDb)) * 10) / 10;
         points.push({
           x: Math.round(x * 100) / 100,
           y: Math.round(earHeightM * 100) / 100,
           z: Math.round(z * 100) / 100,
           splDb: Math.round(sumIncoherentSplDb(contribs) * 10) / 10,
+          peakMaxSplDb,
+          headroomDb,
         });
       }
     }
   }
 
   const spls = points.map((p) => p.splDb);
+  const headrooms = points.map((p) => p.headroomDb).filter((v): v is number => typeof v === 'number');
   const minSplDb = spls.length ? Math.round(Math.min(...spls) * 10) / 10 : null;
   const maxSplDb = spls.length ? Math.round(Math.max(...spls) * 10) / 10 : null;
   const avgSplDb = spls.length
     ? Math.round((spls.reduce((a, b) => a + b, 0) / spls.length) * 10) / 10
+    : null;
+  const minHeadroomDb = headrooms.length ? Math.round(Math.min(...headrooms) * 10) / 10 : null;
+  const avgHeadroomDb = headrooms.length
+    ? Math.round((headrooms.reduce((a, b) => a + b, 0) / headrooms.length) * 10) / 10
     : null;
   const uniformityDb = minSplDb !== null && maxSplDb !== null ? Math.round((maxSplDb - minSplDb) * 10) / 10 : null;
   const meetingTarget = spls.filter((s) => s >= targetSplDb).length;
@@ -222,10 +308,14 @@ export function sampleAcousticSplGrid(
     activeSpeakerCount: activeSpeakers.length,
     earHeightM,
     targetSplDb,
+    crestFactorDb,
+    operatingLevelDb,
     points,
     minSplDb,
     avgSplDb,
     maxSplDb,
+    minHeadroomDb,
+    avgHeadroomDb,
     uniformityDb,
     targetCoveragePct,
     hotSpotCount,

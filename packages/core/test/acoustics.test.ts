@@ -212,4 +212,47 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
     expect(okAudit.valid).toBe(true);
     expect(okAudit.parallelLoadOhms).toBeNull();
   });
+
+  test('B1: enforces 1m distance floor, operatingLevelDb, amp-limited drive power, and peak headroom', () => {
+    const jbl = hydrateStageFixture({
+      id: 'b1-jbl',
+      name: 'JBL Passive',
+      kind: 'audio-speaker',
+      specId: 'jbl-am5212-95', // 96 dB 1W/1m, 300 W RMS
+      position: { x: 5, y: 2.0, z: 2 },
+      target: { x: 5, y: 2.0, z: 8 },
+    });
+
+    // 1.0 m minimum distance clamp (0.3 m must equal 1.0 m, never +6 dB near-field inflation)
+    const spl03 = computeSpeakerPointSplDb(jbl, { x: 5, y: 2.0, z: 2.3 });
+    const spl10 = computeSpeakerPointSplDb(jbl, { x: 5, y: 2.0, z: 3.0 });
+    expect(Math.abs(spl03 - spl10)).toBeLessThan(0.05);
+
+    // operatingLevelDb reduces SPL by exact dB offset
+    const splMinus10 = computeSpeakerPointSplDb(jbl, { x: 5, y: 2.0, z: 6.0 }, undefined, {
+      operatingLevelDb: -10,
+    });
+    const splFull = computeSpeakerPointSplDb(jbl, { x: 5, y: 2.0, z: 6.0 });
+    expect(Math.abs((splFull - splMinus10) - 10)).toBeLessThan(0.05);
+
+    // ampWattsAvailable = 100 W (< 300 W RMS) reduces SPL by 10*log10(300/100) ≈ 4.77 dB
+    const spl100W = computeSpeakerPointSplDb(jbl, { x: 5, y: 2.0, z: 6.0 }, undefined, {
+      ampWattsAvailable: 100,
+    });
+    expect(Math.abs((splFull - spl100W) - 10 * Math.log10(3))).toBeLessThan(0.1);
+
+    // sampleAcousticSplGrid reports crestFactorDb, operatingLevelDb, and per-point headroomDb
+    const project = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    project.fixtures = [jbl];
+    const report = sampleAcousticSplGrid(project, {
+      targetSplDb: 85,
+      crestFactorDb: 14,
+      operatingLevelDb: -6,
+    });
+    expect(report.crestFactorDb).toBe(14);
+    expect(report.operatingLevelDb).toBe(-6);
+    expect(report.minHeadroomDb).not.toBeNull();
+    expect(report.avgHeadroomDb).not.toBeNull();
+    expect(typeof report.points[0]?.headroomDb).toBe('number');
+  });
 });
