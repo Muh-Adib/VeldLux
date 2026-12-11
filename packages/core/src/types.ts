@@ -379,7 +379,7 @@ export interface ProjectorSpec {
   model: string;
   lens: string;
   skus?: string[];
-  status?: 'active' | 'discontinued';
+  status?: 'active' | 'discontinued' | 'deprecated';
   aliases?: string[];
   lumens: number;
   centerLumens?: number;

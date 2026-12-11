@@ -47,7 +47,7 @@ export interface CatalogSearchFilters {
   hasRs232?: boolean;
   pjlink?: boolean;
   hasOpticalShift?: boolean;
-  status?: 'active' | 'discontinued';
+  status?: 'active' | 'discontinued' | 'deprecated';
   verifiedOnly?: boolean;
 }
 
@@ -64,7 +64,7 @@ export interface CatalogSearchItem {
   subtitle: string;
   skus: string[];
   aliases: string[];
-  status: 'active' | 'discontinued';
+  status: 'active' | 'discontinued' | 'deprecated';
   provenance: 'manufacturer-verified' | 'user-provided' | 'estimated';
   verified: boolean;
   technology?: string;

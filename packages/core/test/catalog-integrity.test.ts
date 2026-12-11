@@ -381,4 +381,11 @@ describe('Phase 1 — Catalog integrity, explicit unresolved specs & keystone pi
     expect(l210sf.prices?.[0]?.variantNote?.toLowerCase()).toContain('ppn');
     expect(l210sf.prices?.[0]?.variantNote?.toLowerCase()).toContain('garansi');
   });
+
+  test('C6-C8: deprecates mixed Christie Captiva legacy spec and keeps verified infra citations dated', () => {
+    const captiva = resolveProjectorSpec('christie-captiva-dhd107-gs').spec;
+    expect(captiva.status).toBe('deprecated');
+    expect(captiva.provenance).toBe('estimated');
+    expect(searchCatalog('captiva', { verifiedOnly: true }).totalCount).toBe(0);
+  });
 });
