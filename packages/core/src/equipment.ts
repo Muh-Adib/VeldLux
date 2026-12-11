@@ -71,6 +71,8 @@ export interface EquipmentInventoryLine {
   vatBasis?: 'incl' | 'excl' | 'mixed' | 'unknown';
   /** True when only one distinct vendor backs the verified IDR quote. */
   singleSource?: boolean;
+  /** True when one or more backing quotes are older than 30 days. */
+  hasStaleQuotes?: boolean;
 }
 
 export interface EquipmentInventory {
@@ -108,7 +110,14 @@ const fixtureProvenance = (kind: FixtureKind): EquipmentProvenance =>
 
 function buildPriceFields(prices: PriceQuote[] | undefined, count: number): Pick<
   EquipmentInventoryLine,
-  'unitPriceIdr' | 'totalPriceIdr' | 'priceLabel' | 'priceSourceUrl' | 'priceSpreadHigh' | 'vatBasis' | 'singleSource'
+  | 'unitPriceIdr'
+  | 'totalPriceIdr'
+  | 'priceLabel'
+  | 'priceSourceUrl'
+  | 'priceSpreadHigh'
+  | 'vatBasis'
+  | 'singleSource'
+  | 'hasStaleQuotes'
 > {
   const summary = summarizePriceQuotes(prices);
   const unitPriceIdr = summary.idrMedian;
@@ -122,6 +131,7 @@ function buildPriceFields(prices: PriceQuote[] | undefined, count: number): Pick
     priceSpreadHigh: summary.hasWideSpread || undefined,
     vatBasis: summary.vatBasis,
     singleSource: summary.singleSource || undefined,
+    hasStaleQuotes: summary.hasStaleQuotes,
   };
 }
 

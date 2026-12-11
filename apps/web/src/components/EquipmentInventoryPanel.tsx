@@ -304,6 +304,22 @@ export const EquipmentInventoryPanel: React.FC<{
                       ±Spread
                     </span>
                   )}
+                  {l.singleSource && (
+                    <span
+                      data-testid={`equip-single-source-${l.key}`}
+                      className="rounded bg-[#C084FC]/14 px-1 py-px text-[9px] text-[#E9D5FF]"
+                    >
+                      1 sumber
+                    </span>
+                  )}
+                  {l.hasStaleQuotes && (
+                    <span
+                      data-testid={`equip-stale-quote-${l.key}`}
+                      className="rounded bg-[#FB7185]/14 px-1 py-px text-[9px] text-[#FDA4AF]"
+                    >
+                      Perlu dicek ulang &gt;30h
+                    </span>
+                  )}
                 </div>
               </td>
               <td className="py-1 pr-2 font-mono text-[#F5F6FA]">{l.count}</td>

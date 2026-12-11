@@ -358,6 +358,8 @@ export interface EquipmentBase {
   mainsDrawW?: MainsDrawSpec;
   latencyMs?: ProvenancedValue<number>;
   prices: PriceQuote[];
+  /** D7: Append-only historical price quotes retained across periodic verification refreshes. */
+  priceHistory?: PriceQuote[];
   specSources: SpecSource[];
   provenance: 'manufacturer-verified' | 'user-provided' | 'estimated';
   sourceRef: string;
@@ -449,6 +451,8 @@ export interface ProjectorSpec {
     channels?: 'mono' | 'stereo';
   };
   prices?: PriceQuote[];
+  /** D7: Append-only historical price quotes retained across periodic verification refreshes. */
+  priceHistory?: PriceQuote[];
   specSources?: SpecSource[];
   latencyMs?: ProvenancedValue<number>;
   provenance?: 'manufacturer-verified' | 'user-provided' | 'estimated';
