@@ -1,7 +1,22 @@
-import type { CornerPinWarp, PriceQuote, ProjectorHead, ProjectorSpec, Vec2 } from './types';
+import type { CornerPinWarp, EquipmentBase, PriceQuote, ProjectorHead, ProjectorSpec, Vec2 } from './types';
 import { PROJECTOR_CATALOG } from './catalogs/projectors';
 
 export { PROJECTOR_CATALOG };
+
+/**
+ * Resolves true AC mains electrical power draw (watts) for any equipment catalog spec.
+ * Passive loudspeakers draw 0 W AC mains directly (powered by external amplifiers).
+ */
+export function resolveEquipmentMainsDrawW(
+  spec?: EquipmentBase & { activePowered?: boolean },
+): number | null {
+  if (!spec) return null;
+  if (spec.mainsDrawW && Number.isFinite(spec.mainsDrawW.max)) {
+    return Math.max(0, spec.mainsDrawW.max);
+  }
+  if (spec.activePowered === false) return 0;
+  return spec.powerW?.value ?? null;
+}
 
 export const DEFAULT_PROJECTOR_SPEC_ID = 'epson-eb-l630su' as const;
 export const DEFAULT_NADIR_PROJECTOR_SPEC_ID = 'epson-eb-pu1007b-elplu03s' as const;

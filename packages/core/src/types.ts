@@ -332,6 +332,14 @@ export type EquipmentCategory =
   | 'led-wall'
   | 'atmosphere';
 
+export interface MainsDrawSpec {
+  idle?: number;
+  typical?: number;
+  max: number;
+  provenance: FieldProvenance;
+  sourceRef?: string;
+}
+
 export interface EquipmentBase {
   id: string;
   category: EquipmentCategory;
@@ -342,6 +350,8 @@ export interface EquipmentBase {
   status: 'active' | 'discontinued';
   ports: PortSpec[];
   powerW?: ProvenancedValue<number>;
+  /** True AC mains electrical draw (distinct from passive loudspeaker rated audio power). */
+  mainsDrawW?: MainsDrawSpec;
   latencyMs?: ProvenancedValue<number>;
   prices: PriceQuote[];
   specSources: SpecSource[];

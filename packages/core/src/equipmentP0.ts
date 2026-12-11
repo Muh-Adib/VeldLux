@@ -1,4 +1,4 @@
-import { PROJECTOR_CATALOG } from './catalog';
+import { PROJECTOR_CATALOG, resolveEquipmentMainsDrawW } from './catalog';
 import { AUDIO_CATALOG } from './catalogs/audio';
 import {
   AVOIP_CATALOG,
@@ -776,16 +776,21 @@ export function computePowerAndNetworkSummary(
       : atmoSpec
         ? atmoSpec.powerWattsMax.value
         : audioSpec
-          ? (audioSpec.powerW?.value ?? null)
+          ? resolveEquipmentMainsDrawW(audioSpec)
           : fx.specId
             ? null
             : fx.powerWatts > 0
               ? fx.powerWatts
               : null;
 
-    if (resolvedWatts === null || !Number.isFinite(resolvedWatts) || resolvedWatts <= 0) {
+    if (
+      resolvedWatts === null ||
+      !Number.isFinite(resolvedWatts) ||
+      resolvedWatts < 0 ||
+      (resolvedWatts === 0 && audioSpec?.activePowered !== false)
+    ) {
       unknownLoadCount += 1;
-    } else {
+    } else if (resolvedWatts > 0) {
       installedLoadW += Math.round(resolvedWatts);
       if (fx.power) operatingLoadW += Math.round(resolvedWatts);
     }

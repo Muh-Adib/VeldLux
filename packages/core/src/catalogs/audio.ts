@@ -306,6 +306,13 @@ export const AUDIO_CATALOG: Record<string, AudioEquipmentSpec> = {
     weightKg: 3.1,
     ports: [{ connector: 'Euroblock', direction: 'in', count: 1, signal: 'audio' }],
     powerW: { value: 100, provenance: 'datasheet', sourceRef: '100 W passive RMS / 30 W max 100V tap' },
+    mainsDrawW: {
+      idle: 0,
+      typical: 0,
+      max: 0,
+      provenance: 'derived',
+      sourceRef: 'Passive loudspeaker draws 0 W AC mains directly (driven by external amp)',
+    },
     prices: [
       {
         amount: 4250000,
@@ -342,6 +349,13 @@ export const AUDIO_CATALOG: Record<string, AudioEquipmentSpec> = {
     weightKg: 4.0,
     ports: [{ connector: 'Screw Terminal', direction: 'in', count: 1, signal: 'audio' }],
     powerW: { value: 100, provenance: 'datasheet', sourceRef: '100 W RMS / 60 W top 100V tap' },
+    mainsDrawW: {
+      idle: 0,
+      typical: 0,
+      max: 0,
+      provenance: 'derived',
+      sourceRef: 'Passive loudspeaker draws 0 W AC mains directly (driven by external amp)',
+    },
     prices: [
       {
         amount: 4165600,
@@ -378,6 +392,13 @@ export const AUDIO_CATALOG: Record<string, AudioEquipmentSpec> = {
     weightKg: 20.4,
     ports: [{ connector: 'NL4 Speakon', direction: 'in', count: 2, signal: 'audio' }],
     powerW: { value: 300, provenance: 'derived', sourceRef: 'Requires external amplifier' },
+    mainsDrawW: {
+      idle: 0,
+      typical: 0,
+      max: 0,
+      provenance: 'derived',
+      sourceRef: 'Passive loudspeaker draws 0 W AC mains directly (driven by external amp)',
+    },
     prices: [
       {
         amount: 34446400,
@@ -413,6 +434,13 @@ export const AUDIO_CATALOG: Record<string, AudioEquipmentSpec> = {
     transformerTapsW: [30, 20, 15, 10, 5],
     ports: [{ connector: 'Push Terminal', direction: 'in', count: 1, signal: 'audio' }],
     powerW: { value: 30, provenance: 'datasheet', sourceRef: '30 W max tap' },
+    mainsDrawW: {
+      idle: 0,
+      typical: 0,
+      max: 0,
+      provenance: 'derived',
+      sourceRef: 'Passive loudspeaker draws 0 W AC mains directly (driven by external amp)',
+    },
     prices: [
       {
         amount: 850000,

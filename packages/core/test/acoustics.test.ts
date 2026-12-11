@@ -3,6 +3,7 @@ import {
   AUDIO_CATALOG,
   auditAudioChain,
   computeEquipmentInventory,
+  computePowerAndNetworkSummary,
   computeSpeakerPointSplDb,
   createProjectFromPreset,
   hydrateStageFixture,
@@ -437,5 +438,35 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
     expect(mainNear?.acousticDelayMs).toBeGreaterThan(10);
     expect(balcFar?.acousticDelayMs).toBe(0);
     expect(balcNear?.acousticDelayMs).toBeGreaterThan(15);
+  });
+
+  test('B5: separates passive audio power rating from AC mains draw to avoid double-counting on MCB', () => {
+    const project = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    project.fixtures = [
+      hydrateStageFixture({
+        id: 'p1',
+        name: 'Passive JBL 1',
+        kind: 'audio-speaker',
+        specId: 'jbl-am5212-95', // 300 W passive AES, 0 W mains
+        position: { x: 2, y: 3, z: 2 },
+        target: { x: 2, y: 1.5, z: 8 },
+      }),
+      hydrateStageFixture({
+        id: 'p2',
+        name: 'Passive JBL 2',
+        kind: 'audio-speaker',
+        specId: 'jbl-am5212-95',
+        position: { x: 6, y: 3, z: 2 },
+        target: { x: 6, y: 1.5, z: 8 },
+      }),
+    ];
+
+    // Passive speaker rated audio power must NOT add to AC mains draw (only amplifier 450 W counts on mains)
+    const audit = auditAudioChain(project, { amplifierSpecId: 'crown-xls-2002' });
+    expect(audit.totalAudioPowerWatts).toBe(450);
+
+    const powerNet = computePowerAndNetworkSummary(project.projectors, project.fixtures, project.ledWalls ?? []);
+    expect(powerNet.installedLoadW).toBe(0);
+    expect(AUDIO_CATALOG['jbl-am5212-95']!.mainsDrawW?.max).toBe(0);
   });
 });

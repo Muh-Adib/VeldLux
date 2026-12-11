@@ -1,4 +1,4 @@
-import { PROJECTOR_CATALOG, summarizePriceQuotes } from './catalog';
+import { PROJECTOR_CATALOG, resolveEquipmentMainsDrawW, summarizePriceQuotes } from './catalog';
 import { AUDIO_CATALOG } from './catalogs/audio';
 import {
   AVOIP_CATALOG,
@@ -204,7 +204,7 @@ export function computeEquipmentInventory(
       for (const [specId, group] of byAudioSpec) {
         const spec = AUDIO_CATALOG[specId]!;
         const powered = group.filter((f) => f.power).length;
-        const unitWatts = spec.powerW?.value ?? group[0]?.powerWatts ?? 0;
+        const unitWatts = resolveEquipmentMainsDrawW(spec) ?? group[0]?.powerWatts ?? 0;
         lines.push({
           key: `audio:${specId}`,
           label: `${spec.brand} ${spec.model}`,

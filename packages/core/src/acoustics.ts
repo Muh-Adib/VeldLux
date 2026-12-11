@@ -4,7 +4,7 @@ import {
   DISPLAY_CONTROLLER_CATALOG,
   MEDIA_SERVER_CATALOG,
 } from './catalogs/infrastructure';
-import { resolveProjectorSpec } from './catalog';
+import { resolveEquipmentMainsDrawW, resolveProjectorSpec } from './catalog';
 import { raycastVenue } from './geometry';
 import type { AudienceZone, AudioEquipmentSpec, StageFixture, Vec3, VeldLuxProject, Venue } from './types';
 
@@ -446,7 +446,7 @@ export function auditAudioChain(
       continue;
     }
     if (sp.power) {
-      totalAudioPowerWatts += spec.powerW?.value ?? sp.powerWatts;
+      totalAudioPowerWatts += resolveEquipmentMainsDrawW(spec) ?? 0;
     }
     if (!spec.activePowered) {
       passiveSpecs.push({ fixture: sp, spec });
@@ -492,7 +492,7 @@ export function auditAudioChain(
   }
 
   if (ampSpec) {
-    totalAudioPowerWatts += ampSpec.powerW?.value ?? 0;
+    totalAudioPowerWatts += resolveEquipmentMainsDrawW(ampSpec) ?? 0;
 
     if (constVoltSpecs.length > 0) {
       if (!ampSpec.ampWatts70V100V?.value) {
