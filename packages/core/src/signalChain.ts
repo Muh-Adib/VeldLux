@@ -54,6 +54,12 @@ export interface ElectricalCircuitAllocation {
   deviceLabels: string[];
 }
 
+export interface LinkBandwidthEstimate {
+  linkId: string;
+  gbps: number | null;
+  source: string;
+}
+
 export interface SignalChainAuditReport {
   method: InfrastructureMethod;
   powerControl: PowerControlMethod;
@@ -61,6 +67,8 @@ export interface SignalChainAuditReport {
   errorCount: number;
   warningCount: number;
   circuits?: ElectricalCircuitAllocation[];
+  linkBandwidthsGbps?: LinkBandwidthEstimate[];
+  igmpSnoopingRequired?: boolean;
   findings: SignalChainAuditFinding[];
   summary: {
     projectorCount: number;
@@ -895,15 +903,18 @@ export function auditSignalChain(
     }
   }
 
-  // Switch port & SDVoE bandwidth check
+  // Switch port, IGMP snooping & catalog-derived per-link bandwidth check
+  const nodeById = new Map(rig.nodes.map((n) => [n.id, n]));
   const switches = rig.nodes.filter((n) => n.category === 'switch');
   let switchPortsAvailable = 0;
   let total10gPorts = 0;
+  let totalFabricGbps = 0;
   for (const sw of switches) {
     const sp = sw.specId ? SWITCH_CATALOG[sw.specId] : undefined;
     if (sp) {
       switchPortsAvailable += sp.portCount1G + sp.portCount10G;
       total10gPorts += sp.portCount10G;
+      totalFabricGbps += sp.totalSwitchingGbps.value ?? 0;
     }
   }
   const switchIds = new Set(switches.map((s) => s.id));
@@ -911,10 +922,71 @@ export function auditSignalChain(
   const sdvoeNodes = rig.nodes.filter(
     (n) => n.category === 'av-over-ip' && n.specId && AVOIP_CATALOG[n.specId]?.protocol === 'SDVoE',
   ).length;
+  const igmpSnoopingRequired = rig.method === 'avoip-sdvoe';
+
+  const linkBandwidthsGbps: LinkBandwidthEstimate[] = [];
+  for (const link of rig.links) {
+    if (link.signal !== 'video') continue;
+    const touchesSwitch = switchIds.has(link.fromNodeId) || switchIds.has(link.toNodeId);
+    if (!touchesSwitch) {
+      linkBandwidthsGbps.push({
+        linkId: link.id,
+        gbps: 0,
+        source: 'point-to-point video run (no Ethernet switch traffic)',
+      });
+      continue;
+    }
+    const peer = switchIds.has(link.fromNodeId)
+      ? nodeById.get(link.toNodeId)
+      : nodeById.get(link.fromNodeId);
+    const avSpec = peer?.specId ? AVOIP_CATALOG[peer.specId] : undefined;
+    if (avSpec?.bandwidthGbps?.value != null) {
+      linkBandwidthsGbps.push({
+        linkId: link.id,
+        gbps: avSpec.bandwidthGbps.value,
+        source: avSpec.bandwidthGbps.sourceRef ?? avSpec.id,
+      });
+    } else if (rig.method === 'lan-streaming') {
+      linkBandwidthsGbps.push({
+        linkId: link.id,
+        gbps: 0.5,
+        source: 'NDI/compressed LAN stream planning estimate (~500 Mbps)',
+      });
+    } else {
+      linkBandwidthsGbps.push({
+        linkId: link.id,
+        gbps: null,
+        source: 'unknown switch video stream rate',
+      });
+    }
+  }
   const estimatedBandwidthGbps =
-    rig.method === 'avoip-sdvoe'
-      ? Math.round(project.projectors.length * 9.0 * 10) / 10
-      : Math.round(project.projectors.length * (rig.method === 'lan-streaming' ? 0.5 : 0.01) * 10) / 10;
+    Math.round(linkBandwidthsGbps.reduce((s, item) => s + (item.gbps ?? 0), 0) * 10) / 10;
+
+  if (igmpSnoopingRequired && switches.length > 0) {
+    for (const sw of switches) {
+      const sp = sw.specId ? SWITCH_CATALOG[sw.specId] : undefined;
+      if (!sp || !sp.igmpSnooping) {
+        findings.push({
+          id: `igmp-snooping-required-${sw.id}`,
+          severity: 'error',
+          category: 'network-switch',
+          message: `SDVoE multicast requires managed switch with IGMPv2/v3 snooping & fast-leave; "${sw.label}" (${sw.specId ?? 'unknown'}) lacks verified igmpSnooping.`,
+          recommendation: 'Provision NETGEAR M4350/M4300 AV Line switches with pre-configured SDVoE IGMP Plus profiles.',
+          affectedIds: [sw.id],
+        });
+      }
+    }
+    if (totalFabricGbps > 0 && estimatedBandwidthGbps > totalFabricGbps) {
+      findings.push({
+        id: 'switch-fabric-overload',
+        severity: 'error',
+        category: 'network-switch',
+        message: `Aggregate video switch throughput (${estimatedBandwidthGbps} Gbps) exceeds switch fabric capacity (${totalFabricGbps} Gbps).`,
+        recommendation: 'Add 10G leaf/core switches with multi-10G/25G uplink trunks.',
+      });
+    }
+  }
 
   if (switches.length > 0 && switchLinks.length > switchPortsAvailable) {
     findings.push({
@@ -969,7 +1041,6 @@ export function auditSignalChain(
   }
 
   // RS-232 serial controller & port capacity validation
-  const nodeById = new Map(rig.nodes.map((n) => [n.id, n]));
   const serialOutByNode = new Map<string, number>();
   for (const link of rig.links) {
     if (link.signal !== 'control') continue;
@@ -1064,6 +1135,8 @@ export function auditSignalChain(
     errorCount,
     warningCount,
     circuits,
+    linkBandwidthsGbps,
+    igmpSnoopingRequired,
     findings,
     summary: {
       projectorCount: project.projectors.length,

@@ -427,4 +427,46 @@ describe('Phase 5 — AV signal chain engine, MCB power circuits & 30-projector 
       ),
     ).toBe(true);
   });
+
+  test('B7: computes per-link catalog bandwidths, returns 0 switch bandwidth on point-to-point HDMI, and requires IGMP snooping on SDVoE', () => {
+    const base = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    base.venue = { ...base.venue, bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 20, y: 5, z: 12 } } };
+    const projectors = Array.from({ length: 4 }, (_, i) =>
+      hydrateProjectorHead({
+        id: `b7-pj-${i + 1}`,
+        name: `B7 PJ ${i + 1}`,
+        groupId: 'wall-1',
+        specId: 'epson-eb-l210sf',
+        position: { x: 2 + i * 2, y: 3, z: 2 },
+      }),
+    );
+    const project = { ...base, projectors };
+
+    // Point-to-point HDMI has 0 Gbps AV-over-IP switch traffic (not magic 0.01 * N)
+    const directRig = synthesizeAvRigForProject(project, 'direct-hdmi', { powerControl: 'manual' });
+    const directAudit = auditSignalChain(project, directRig);
+    expect(directAudit.summary.estimatedBandwidthGbps).toBe(0);
+    expect(directAudit.igmpSnoopingRequired).toBe(false);
+
+    // SDVoE (2 encoders + 4 decoders @ 9 Gbps datasheet each) -> per-link entries = 6 links * 9 Gbps = 54 Gbps
+    const sdvoeRig = synthesizeAvRigForProject(project, 'avoip-sdvoe', { sdvoeFeedCount: 2 });
+    const sdvoeAudit = auditSignalChain(project, sdvoeRig);
+    expect(sdvoeAudit.igmpSnoopingRequired).toBe(true);
+    expect(sdvoeAudit.linkBandwidthsGbps).toBeDefined();
+    expect(sdvoeAudit.linkBandwidthsGbps!.some((l) => l.gbps === 9)).toBe(true);
+    expect(sdvoeAudit.summary.estimatedBandwidthGbps).toBe(54);
+
+    // Switch missing IGMP snooping support in SDVoE fails audit with igmp-snooping-required error
+    const badIgmpRig = {
+      ...sdvoeRig,
+      nodes: sdvoeRig.nodes.map((n) =>
+        n.category === 'switch' ? { ...n, specId: 'unmanaged-dummy-switch' } : n,
+      ),
+    };
+    const badAudit = auditSignalChain(project, badIgmpRig);
+    expect(badAudit.valid).toBe(false);
+    expect(
+      badAudit.findings.some((f) => f.id.startsWith('igmp-snooping-required') && f.severity === 'error'),
+    ).toBe(true);
+  });
 });
