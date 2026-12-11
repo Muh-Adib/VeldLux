@@ -1,4 +1,11 @@
-import type { CornerPinWarp, ProjectorHead, ProjectorSpec, Vec2 } from './types';
+import type { CornerPinWarp, PriceQuote, ProjectorHead, ProjectorSpec, Vec2 } from './types';
+
+export const DEFAULT_PROJECTOR_SPEC_ID = 'epson-eb-l630su' as const;
+export const DEFAULT_NADIR_PROJECTOR_SPEC_ID = 'epson-eb-pu1007b-elplu03s' as const;
+
+export function normalizeModelToken(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
 
 /**
  * Verified real-manufacturer projector & lens catalog.
@@ -558,8 +565,136 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
   },
 };
 
+export interface ResolvedProjectorSpec {
+  spec: ProjectorSpec;
+  resolved: boolean;
+  requestedSpecId: string;
+  warning?: string;
+}
+
+/**
+ * Resolves a projector spec without silently masking unknown spec IDs.
+ * Callers receive `resolved: false` and an explicit warning when falling back.
+ */
+export function resolveProjectorSpec(specId: string): ResolvedProjectorSpec {
+  const trimmed = (specId || '').trim();
+  const found = trimmed ? PROJECTOR_CATALOG[trimmed] : undefined;
+  if (found) {
+    return {
+      spec: found,
+      resolved: true,
+      requestedSpecId: trimmed,
+    };
+  }
+  return {
+    spec: PROJECTOR_CATALOG[DEFAULT_PROJECTOR_SPEC_ID],
+    resolved: false,
+    requestedSpecId: specId,
+    warning: `Unresolved projector spec "${specId}" — using fallback baseline "${DEFAULT_PROJECTOR_SPEC_ID}" (${PROJECTOR_CATALOG[DEFAULT_PROJECTOR_SPEC_ID].brand} ${PROJECTOR_CATALOG[DEFAULT_PROJECTOR_SPEC_ID].model}).`,
+  };
+}
+
 export function getProjectorSpec(specId: string): ProjectorSpec {
-  return PROJECTOR_CATALOG[specId] ?? PROJECTOR_CATALOG['epson-eb-l630su'];
+  return resolveProjectorSpec(specId).spec;
+}
+
+export function derivePrimaryIdrPrice(prices?: PriceQuote[]): number | undefined {
+  if (!prices || prices.length === 0) return undefined;
+  const idrAmounts = prices
+    .filter((p) => p.currency === 'IDR' && Number.isFinite(p.amount) && p.amount > 0)
+    .map((p) => p.amount)
+    .sort((a, b) => a - b);
+  if (idrAmounts.length === 0) return undefined;
+  const mid = Math.floor(idrAmounts.length / 2);
+  return idrAmounts.length % 2 === 1
+    ? idrAmounts[mid]
+    : Math.round((idrAmounts[mid - 1]! + idrAmounts[mid]!) / 2);
+}
+
+export interface PriceSummaryResult {
+  hasIdrQuotes: boolean;
+  quoteCount: number;
+  idrMin: number | null;
+  idrMedian: number | null;
+  idrMax: number | null;
+  foreignQuotesCount: number;
+  spreadPct: number | null;
+  hasWideSpread: boolean;
+  hasStaleQuotes: boolean;
+  label: string;
+}
+
+export function summarizePriceQuotes(
+  prices?: PriceQuote[],
+  nowDate: Date = new Date('2026-12-11T00:00:00Z'),
+): PriceSummaryResult {
+  const list = prices ?? [];
+  if (list.length === 0) {
+    return {
+      hasIdrQuotes: false,
+      quoteCount: 0,
+      idrMin: null,
+      idrMedian: null,
+      idrMax: null,
+      foreignQuotesCount: 0,
+      spreadPct: null,
+      hasWideSpread: false,
+      hasStaleQuotes: false,
+      label: 'Harga belum terverifikasi',
+    };
+  }
+
+  const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+  const hasStaleQuotes = list.some((q) => {
+    const t = Date.parse(q.checkedAt);
+    return Number.isFinite(t) && nowDate.getTime() - t > thirtyDaysMs;
+  });
+
+  const idrQuotes = list
+    .filter((q) => q.currency === 'IDR' && Number.isFinite(q.amount) && q.amount > 0)
+    .map((q) => q.amount)
+    .sort((a, b) => a - b);
+  const foreignQuotesCount = list.length - idrQuotes.length;
+
+  if (idrQuotes.length === 0) {
+    return {
+      hasIdrQuotes: false,
+      quoteCount: list.length,
+      idrMin: null,
+      idrMedian: null,
+      idrMax: null,
+      foreignQuotesCount,
+      spreadPct: null,
+      hasWideSpread: false,
+      hasStaleQuotes,
+      label: 'Harga IDR belum ditemukan',
+    };
+  }
+
+  const idrMin = idrQuotes[0]!;
+  const idrMax = idrQuotes[idrQuotes.length - 1]!;
+  const mid = Math.floor(idrQuotes.length / 2);
+  const idrMedian =
+    idrQuotes.length % 2 === 1
+      ? idrQuotes[mid]!
+      : Math.round((idrQuotes[mid - 1]! + idrQuotes[mid]!) / 2);
+  const spreadPct = idrMin > 0 ? Math.round(((idrMax - idrMin) / idrMin) * 1000) / 10 : 0;
+
+  return {
+    hasIdrQuotes: true,
+    quoteCount: list.length,
+    idrMin,
+    idrMedian,
+    idrMax,
+    foreignQuotesCount,
+    spreadPct,
+    hasWideSpread: spreadPct > 25,
+    hasStaleQuotes,
+    label:
+      idrMin === idrMax
+        ? `Rp${idrMedian.toLocaleString('id-ID')}`
+        : `Rp${idrMin.toLocaleString('id-ID')}–Rp${idrMax.toLocaleString('id-ID')} (median Rp${idrMedian.toLocaleString('id-ID')})`,
+  };
 }
 
 export function matchCatalogSpecByModelAndThrow(
@@ -567,27 +702,47 @@ export function matchCatalogSpecByModelAndThrow(
   throwRatio: number,
   isNadir: boolean,
 ): ProjectorSpec {
-  const lower = modelHint.toLowerCase();
+  const normHint = normalizeModelToken(modelHint);
   const candidates = Object.values(PROJECTOR_CATALOG).filter((s) => s.id !== 'custom-free-lens');
+
+  const matchesHint = (s: ProjectorSpec): boolean => {
+    if (!normHint) return false;
+    const tokens = [
+      s.id,
+      s.model,
+      `${s.brand}${s.model}`,
+      ...(s.skus ?? []),
+      ...(s.aliases ?? []),
+    ].map(normalizeModelToken);
+    return tokens.some((t) => t.length > 0 && (normHint.includes(t) || t.includes(normHint)));
+  };
+
   for (const s of candidates) {
-    if (
-      lower.includes(s.model.toLowerCase()) &&
-      throwRatio >= s.throwRatioMin - 0.02 &&
-      throwRatio <= s.throwRatioMax + 0.02
-    ) {
+    if (matchesHint(s) && throwRatio >= s.throwRatioMin - 0.02 && throwRatio <= s.throwRatioMax + 0.02) {
       return s;
     }
   }
-  for (const s of candidates) {
-    if (throwRatio >= s.throwRatioMin - 0.01 && throwRatio <= s.throwRatioMax + 0.01) {
-      if (isNadir && s.id.includes('pu1007')) return s;
-      if (!isNadir && s.id.includes('l630')) return s;
-    }
+
+  const byHintRelaxed = candidates.find(matchesHint);
+  if (
+    byHintRelaxed &&
+    throwRatio >= byHintRelaxed.throwRatioMin - 0.05 &&
+    throwRatio <= byHintRelaxed.throwRatioMax + 0.05
+  ) {
+    return byHintRelaxed;
   }
-  const byName = candidates.find((s) => lower.includes(s.model.toLowerCase()));
-  if (byName && throwRatio >= byName.throwRatioMin - 0.05 && throwRatio <= byName.throwRatioMax + 0.05) {
-    return byName;
+
+  // Optical throw fit without hardcoded slug substrings: prefer interchangeable lenses for overhead/nadir rigs
+  const withinThrow = candidates.filter(
+    (s) => throwRatio >= s.throwRatioMin - 0.01 && throwRatio <= s.throwRatioMax + 0.01,
+  );
+  if (withinThrow.length > 0) {
+    const preferred = withinThrow.find((s) =>
+      isNadir ? s.lensType === 'interchangeable' && s.vShiftMaxPct >= 50 : s.vShiftMaxPct >= 20,
+    );
+    return preferred ?? withinThrow[0]!;
   }
+
   return PROJECTOR_CATALOG['custom-free-lens'];
 }
 
@@ -600,14 +755,16 @@ export function hydrateProjectorHead(
 ): ProjectorHead {
   const mountMode = partial.mountMode ?? ((partial.pitchDeg ?? 0) <= -80 ? 'nadir' : 'wall');
   const defaultSpecId =
-    mountMode === 'nadir' ? 'epson-eb-pu1007b-elplu03s' : 'epson-eb-l630su';
-  const spec = getProjectorSpec(partial.specId ?? defaultSpecId);
+    mountMode === 'nadir' ? DEFAULT_NADIR_PROJECTOR_SPEC_ID : DEFAULT_PROJECTOR_SPEC_ID;
+  const requestedSpecId = partial.specId ?? defaultSpecId;
+  const resolvedResult = resolveProjectorSpec(requestedSpecId);
+  const spec = resolvedResult.spec;
   const throwRatio = partial.throwRatio ?? spec.throwRatioMin;
 
   return {
     id: partial.id,
     name: partial.name,
-    specId: spec.id,
+    specId: resolvedResult.resolved ? spec.id : requestedSpecId,
     groupId: partial.groupId,
     sectorId: partial.sectorId,
     power: partial.power ?? true,
@@ -896,4 +1053,56 @@ export function effectiveHeadLumens(
     return Math.round(Math.max(0, head.lumens * ecoFrac * dimmer * stack));
   }
   return Math.round(Math.max(0, head.lumens * dimmer * stack));
+}
+
+export interface KeystonePixelRetentionResult {
+  retentionPct: number;
+  effectiveResX: number;
+  effectiveResY: number;
+  warning?: string;
+}
+
+/**
+ * C9: Quantifies effective raster pixel retention after digital keystone, shrink, or 4-corner warp
+ * using the shoelace area ratio of the warped quad in `[0..1]^2`.
+ */
+export function computeKeystonePixelRetention(
+  head: Pick<
+    ProjectorHead,
+    'resX' | 'resY' | 'cornerPin' | 'keystoneVDeg' | 'keystoneHDeg' | 'digitalZoom' | 'digitalShiftHPct' | 'digitalShiftVPct'
+  >,
+): KeystonePixelRetentionResult {
+  const baseW = Math.max(1, head.resX);
+  const baseH = Math.max(1, head.resY);
+  const quad = resolveEffectiveCornerPin(head);
+  if (!quad.enabled) {
+    return {
+      retentionPct: 100,
+      effectiveResX: baseW,
+      effectiveResY: baseH,
+    };
+  }
+
+  const pts = [quad.sw, quad.se, quad.ne, quad.nw];
+  let cross = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i]!;
+    const b = pts[(i + 1) % pts.length]!;
+    cross += a.u * b.v - b.u * a.v;
+  }
+  const area = Math.max(0.05, Math.min(1, Math.abs(cross) * 0.5));
+  const linearScale = Math.sqrt(area);
+  const retentionPct = Math.round(area * 1000) / 10;
+  const effectiveResX = Math.max(64, Math.round(baseW * linearScale));
+  const effectiveResY = Math.max(64, Math.round(baseH * linearScale));
+
+  return {
+    retentionPct,
+    effectiveResX,
+    effectiveResY,
+    warning:
+      retentionPct < 85
+        ? `Digital warp/keystone retains only ${retentionPct}% of raster pixels (${effectiveResX}×${effectiveResY} effective from ${baseW}×${baseH}). Prefer physical optical shift/mount alignment.`
+        : undefined,
+  };
 }

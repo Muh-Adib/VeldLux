@@ -15,7 +15,8 @@
     "mcp": "bun run packages/mcp-server/src/server.ts",
     "mcp:daemon": "VELDLUX_BRIDGE_ONLY=1 bun run packages/mcp-server/src/server.ts",
     "release:check": "bun run scripts/release-check.ts",
-    "release:cut": "bun run scripts/release-cut.ts"
+    "release:cut": "bun run scripts/release-cut.ts",
+    "catalog:audit": "bun run scripts/catalog-audit.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.49.1",

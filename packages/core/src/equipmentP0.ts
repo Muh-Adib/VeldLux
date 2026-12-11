@@ -174,10 +174,18 @@ function checkProvenancedField(
   }
 }
 
-export function validateCatalogProvenance(): { valid: boolean; errors: string[] } {
+export function validateCatalogProvenance(
+  options: { requireStrictManifests?: boolean; maxPriceAgeDays?: number; nowDate?: Date } = {},
+): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
+  const requireStrict = options.requireStrictManifests ?? false;
+  const isHttpUrl = (u?: string) => typeof u === 'string' && /^https?:\/\/.+/i.test(u.trim());
+
   for (const [id, spec] of Object.entries(LIGHTING_CATALOG)) {
     if (!spec.datasheetUrl) errors.push(`LIGHTING_CATALOG.${id}: missing datasheetUrl`);
+    if (requireStrict && !id.startsWith('generic-') && !id.startsWith('unknown-') && !isHttpUrl(spec.datasheetUrl)) {
+      errors.push(`LIGHTING_CATALOG.${id}: non-generic entry must have https datasheetUrl`);
+    }
     checkProvenancedField(`LIGHTING.${id}.lumens`, spec.lumens, errors);
     checkProvenancedField(`LIGHTING.${id}.powerWattsMax`, spec.powerWattsMax, errors);
     checkProvenancedField(`LIGHTING.${id}.beamAngleDeg`, spec.beamAngleDeg, errors);
@@ -185,6 +193,9 @@ export function validateCatalogProvenance(): { valid: boolean; errors: string[] 
   }
   for (const [id, spec] of Object.entries(LED_WALL_CATALOG)) {
     if (!spec.datasheetUrl) errors.push(`LED_WALL_CATALOG.${id}: missing datasheetUrl`);
+    if (requireStrict && !spec.brand.endsWith('-Class') && !isHttpUrl(spec.datasheetUrl)) {
+      errors.push(`LED_WALL_CATALOG.${id}: real brand entry must have https datasheetUrl`);
+    }
     checkProvenancedField(`LED.${id}.pixelPitchMm`, spec.pixelPitchMm, errors);
     checkProvenancedField(`LED.${id}.weightKgPerCabinet`, spec.weightKgPerCabinet, errors);
     checkProvenancedField(`LED.${id}.powerWPerCabinetMax`, spec.powerWPerCabinetMax, errors);
@@ -193,6 +204,9 @@ export function validateCatalogProvenance(): { valid: boolean; errors: string[] 
   }
   for (const [id, spec] of Object.entries(ATMOSPHERE_CATALOG)) {
     if (!spec.datasheetUrl) errors.push(`ATMOSPHERE_CATALOG.${id}: missing datasheetUrl`);
+    if (requireStrict && !id.startsWith('generic-') && !isHttpUrl(spec.datasheetUrl)) {
+      errors.push(`ATMOSPHERE_CATALOG.${id}: non-generic entry must have https datasheetUrl`);
+    }
     checkProvenancedField(`ATMOSPHERE.${id}.outputM3Min`, spec.outputM3Min, errors);
     checkProvenancedField(`ATMOSPHERE.${id}.warmupTimeMin`, spec.warmupTimeMin, errors);
     checkProvenancedField(`ATMOSPHERE.${id}.powerWattsMax`, spec.powerWattsMax, errors);
@@ -203,6 +217,47 @@ export function validateCatalogProvenance(): { valid: boolean; errors: string[] 
     }
     if (spec.powerWatts <= 0 || spec.lumens <= 0) {
       errors.push(`PROJECTOR.${id}: invalid power/lumens`);
+    }
+    if (spec.resX <= 0 || spec.resY <= 0) {
+      errors.push(`PROJECTOR.${id}: invalid resolution`);
+    }
+    if (spec.opticalZoom && spec.throwRatioMin > 0 && id !== 'custom-free-lens') {
+      const ratio = spec.throwRatioMax / spec.throwRatioMin;
+      if (Math.abs(ratio - spec.opticalZoom) > 0.25 && spec.lensType !== 'fixed') {
+        errors.push(`PROJECTOR.${id}: throwRatioMax/Min (${ratio.toFixed(2)}) inconsistent with opticalZoom (${spec.opticalZoom})`);
+      }
+    }
+    for (const q of spec.prices ?? []) {
+      if (!Number.isFinite(q.amount) || q.amount <= 0) {
+        errors.push(`PROJECTOR.${id}: price quote amount must be > 0`);
+      }
+      if (!isHttpUrl(q.sourceUrl)) {
+        errors.push(`PROJECTOR.${id}: price quote missing https sourceUrl`);
+      }
+      if (!q.sourceName?.trim() || !/^\d{4}-\d{2}-\d{2}/.test(q.checkedAt ?? '')) {
+        errors.push(`PROJECTOR.${id}: price quote missing sourceName or ISO checkedAt`);
+      }
+    }
+    for (const s of spec.specSources ?? []) {
+      if (!isHttpUrl(s.url) || !/^\d{4}-\d{2}-\d{2}/.test(s.checkedAt ?? '')) {
+        errors.push(`PROJECTOR.${id}: specSource requires https url and ISO checkedAt`);
+      }
+    }
+    if (requireStrict && id !== 'custom-free-lens') {
+      if (!spec.provenance) {
+        errors.push(`PROJECTOR.${id}: missing provenance`);
+      }
+      if (!spec.sourceRef?.trim()) {
+        errors.push(`PROJECTOR.${id}: missing sourceRef`);
+      }
+      if (spec.provenance === 'manufacturer-verified') {
+        if (!spec.specSources || spec.specSources.length === 0) {
+          errors.push(`PROJECTOR.${id}: manufacturer-verified entry missing specSources URL(s)`);
+        }
+        if (!spec.ports || spec.ports.length === 0) {
+          errors.push(`PROJECTOR.${id}: manufacturer-verified entry missing structured ports[]`);
+        }
+      }
     }
   }
   return { valid: errors.length === 0, errors };

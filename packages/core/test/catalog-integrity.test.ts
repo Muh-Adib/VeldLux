@@ -1,0 +1,142 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  computeEquipmentInventory,
+  computeKeystonePixelRetention,
+  createProjectFromPreset,
+  DEFAULT_PROJECTOR_SPEC_ID,
+  getProjectorSpec,
+  hydrateProjectorHead,
+  matchCatalogSpecByModelAndThrow,
+  measureHead,
+  PROJECTOR_CATALOG,
+  resolveProjectorSpec,
+  summarizePriceQuotes,
+  validateCatalogProvenance,
+} from '../src';
+
+describe('Phase 1 — Catalog integrity, explicit unresolved specs & keystone pixel retention', () => {
+  test('resolveProjectorSpec exposes unresolved status cleanly without silent masking', () => {
+    const resolved = resolveProjectorSpec(DEFAULT_PROJECTOR_SPEC_ID);
+    expect(resolved.resolved).toBe(true);
+    expect(resolved.spec.id).toBe(DEFAULT_PROJECTOR_SPEC_ID);
+    expect(resolved.warning).toBeUndefined();
+
+    const unresolved = resolveProjectorSpec('non-existent-projector-xyz');
+    expect(unresolved.resolved).toBe(false);
+    expect(unresolved.requestedSpecId).toBe('non-existent-projector-xyz');
+    expect(unresolved.spec.id).toBe(DEFAULT_PROJECTOR_SPEC_ID);
+    expect(unresolved.warning).toContain('non-existent-projector-xyz');
+
+    expect(getProjectorSpec('non-existent-projector-xyz').id).toBe(DEFAULT_PROJECTOR_SPEC_ID);
+  });
+
+  test('hydrateProjectorHead preserves unknown specId so inventory/BOM report unresolved explicitly', () => {
+    const unknownHead = hydrateProjectorHead({
+      id: 'pj-unk',
+      name: 'Unknown Head',
+      groupId: '',
+      specId: 'vendor-unknown-999',
+      position: { x: 0, y: 3, z: 0 },
+    });
+    expect(unknownHead.specId).toBe('vendor-unknown-999');
+    const inv = computeEquipmentInventory([], [unknownHead]);
+    expect(inv.lines[0]?.label).toContain('Unknown projector');
+    expect(inv.lines[0]?.source).toBe('unresolved-spec');
+  });
+
+  test('matchCatalogSpecByModelAndThrow resolves models via SKU/aliases without brittle id checks', () => {
+    const ls = matchCatalogSpecByModelAndThrow('ViewSonic LSD400HD-ST', 0.5, false);
+    expect(ls.id).toBe('viewsonic-lsd400hd-st');
+
+    const normalized = matchCatalogSpecByModelAndThrow('lsd400hdst', 0.5, false);
+    expect(normalized.id).toBe('viewsonic-lsd400hd-st');
+
+    const nadirFit = matchCatalogSpecByModelAndThrow('Generic Throw 0.52', 0.52, true);
+    expect(nadirFit.id).not.toBe('custom-free-lens');
+    expect(nadirFit.throwRatioMin).toBeLessThanOrEqual(0.52);
+    expect(nadirFit.throwRatioMax).toBeGreaterThanOrEqual(0.52);
+  });
+
+  test('summarizePriceQuotes handles empty, IDR median/spread, staleness, and non-IDR quotes honestly', () => {
+    expect(summarizePriceQuotes([]).label).toBe('Harga belum terverifikasi');
+    expect(
+      summarizePriceQuotes([
+        {
+          amount: 1800,
+          currency: 'USD',
+          priceType: 'msrp',
+          sourceUrl: 'https://example.com/usd',
+          sourceName: 'Example USD',
+          checkedAt: '2026-12-11',
+        },
+      ]).label,
+    ).toBe('Harga IDR belum ditemukan');
+
+    const mixed = summarizePriceQuotes(
+      [
+        {
+          amount: 20000000,
+          currency: 'IDR',
+          priceType: 'retail',
+          sourceUrl: 'https://example.com/a',
+          sourceName: 'Toko A',
+          checkedAt: '2026-12-11',
+        },
+        {
+          amount: 30000000,
+          currency: 'IDR',
+          priceType: 'retail',
+          sourceUrl: 'https://example.com/b',
+          sourceName: 'Toko B',
+          checkedAt: '2026-12-01',
+        },
+      ],
+      new Date('2026-12-11T00:00:00Z'),
+    );
+    expect(mixed.hasIdrQuotes).toBe(true);
+    expect(mixed.idrMin).toBe(20000000);
+    expect(mixed.idrMax).toBe(30000000);
+    expect(mixed.idrMedian).toBe(25000000);
+    expect(mixed.hasWideSpread).toBe(true);
+    expect(mixed.hasStaleQuotes).toBe(false);
+  });
+
+  test('C9 sensitivity: digital keystone / shrink reduces effective pixel retention & raises effectiveMmPerPx', () => {
+    const project = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    const flatHead = hydrateProjectorHead({
+      id: 'pj-flat',
+      name: 'Flat',
+      groupId: '',
+      specId: 'viewsonic-lsc600wu-st',
+      position: { x: 0, y: 2.5, z: 0 },
+      yawDeg: 0,
+      pitchDeg: 0,
+      keystoneVDeg: 0,
+      digitalZoom: 1.0,
+    });
+    const warpedHead = {
+      ...flatHead,
+      keystoneVDeg: 15,
+      keystoneHDeg: 10,
+      digitalZoom: 0.85,
+    };
+
+    const flatRet = computeKeystonePixelRetention(flatHead);
+    const warpedRet = computeKeystonePixelRetention(warpedHead);
+    expect(flatRet.retentionPct).toBe(100);
+    expect(warpedRet.retentionPct).toBeLessThan(80);
+    expect(warpedRet.effectiveResX).toBeLessThan(flatHead.resX);
+    expect(warpedRet.warning).toBeDefined();
+
+    const flatTel = measureHead(flatHead, project.venue);
+    const warpedTel = measureHead(warpedHead, project.venue);
+    expect(warpedTel.keystonePixelRetentionPct!).toBeLessThan(flatTel.keystonePixelRetentionPct!);
+    expect(warpedTel.effectiveMmPerPx!).toBeGreaterThan(flatTel.effectiveMmPerPx!);
+  });
+
+  test('validateCatalogProvenance keeps clean baseline invariants', () => {
+    const res = validateCatalogProvenance();
+    expect(res.valid).toBe(true);
+    expect(Object.keys(PROJECTOR_CATALOG).length).toBeGreaterThan(10);
+  });
+});
