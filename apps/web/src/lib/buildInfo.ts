@@ -1,10 +1,12 @@
 export interface BuildInfo {
   app: 'veldlux';
+  version: string;
   sha: string;
   builtAt: string;
 }
 
 declare global {
+  const __VELDLUX_BUILD_VERSION__: string | undefined;
   const __VELDLUX_BUILD_SHA__: string | undefined;
   const __VELDLUX_BUILD_TIME__: string | undefined;
   interface Window {
@@ -12,7 +14,13 @@ declare global {
   }
 }
 
-export function getBuildInfo(overrides?: Partial<Pick<BuildInfo, 'sha' | 'builtAt'>>): BuildInfo {
+export function getBuildInfo(
+  overrides?: Partial<Pick<BuildInfo, 'version' | 'sha' | 'builtAt'>>,
+): BuildInfo {
+  const injectedVersion =
+    typeof __VELDLUX_BUILD_VERSION__ === 'string' && __VELDLUX_BUILD_VERSION__.trim().length > 0
+      ? __VELDLUX_BUILD_VERSION__.trim()
+      : undefined;
   const injectedSha =
     typeof __VELDLUX_BUILD_SHA__ === 'string' && __VELDLUX_BUILD_SHA__.trim().length > 0
       ? __VELDLUX_BUILD_SHA__.trim()
@@ -22,11 +30,13 @@ export function getBuildInfo(overrides?: Partial<Pick<BuildInfo, 'sha' | 'builtA
       ? __VELDLUX_BUILD_TIME__.trim()
       : undefined;
 
+  const version = overrides?.version?.trim() || injectedVersion || '2.0.0';
   const sha = overrides?.sha?.trim() || injectedSha || 'dev';
   const builtAt = overrides?.builtAt?.trim() || injectedTime || new Date(0).toISOString();
 
   return {
     app: 'veldlux',
+    version,
     sha,
     builtAt,
   };

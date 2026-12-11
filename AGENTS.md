@@ -4,6 +4,7 @@ Berlaku untuk seluruh agen AI (lokal maupun *remote MacBook* via `macbook-agent`
 
 ## 1. Skill & Referensi Desain Utama
 - Gunakan **`DESIGN.md`** (di [DESIGN.md](./DESIGN.md)) sebagai sumber kebenaran wajib untuk sistem desain UI/UX **Prism Carbon** pada produk **PrismLux Studio 2.0** (palet warna, panel mengambang *floating glass islands*, kapsul `TopBar`, `LeftToolRail`, dan aturan WCAG 2.2 AA). Jangan mengembalikan class slate lama (`#090d14`, `#0d121b`, `#0f141e`, `#0b0e14`, `border-slate-800`, `bg-cyan-600`).
+- Gunakan **`ROADMAP.md`**, **`CHANGELOG.md`**, dan **`docs/adr/0004-release-versioning-and-adaptive-roadmap.md`** untuk kontrol versi SemVer, batas WIP `Now <= 3` + *Swap Rule*, serta catatan rilis.
 - Gunakan **`veldlux-ops`** (di `.agents/skills/veldlux-ops/SKILL.md` dan `~/.gemini/config/skills/veldlux-ops/SKILL.md`) sebagai panduan utama arsitektur, fisika 1:1, Play Dock, dan 21 alat `veldlux-mcp`.
 - Gunakan **`/ask-matt`** + **`/tdd`** untuk perbaikan/fitur baru, **`/code-review`** sebelum menganggap perubahan selesai, dan **`/run-workflow`** untuk pengujian multi-aset paralel di `Sample Project Test/`.
 
@@ -20,7 +21,7 @@ Berlaku untuk seluruh agen AI (lokal maupun *remote MacBook* via `macbook-agent`
 ## 3. Gerbang Mutu Wajib Sebelum Selesai
 Setiap perubahan kode wajib lulus satu perintah gabungan berikut dengan output nyata:
 ```bash
-bun run typecheck && bun run test && bun run build
+bun run release:check && bun run typecheck && bun run test && bun run build
 ```
 
 ## 4. Keamanan & Alur Kerja Remote MacBook

@@ -1,24 +1,72 @@
 import { execSync } from 'node:child_process';
-import { createReadStream, existsSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-function resolveBuildMeta(): { app: 'veldlux'; sha: string; builtAt: string } {
+function resolvePackageVersion(repoRoot: string): string {
+  try {
+    const raw = readFileSync(resolve(repoRoot, 'package.json'), 'utf8');
+    const parsed = JSON.parse(raw) as { version?: unknown };
+    if (typeof parsed.version === 'string' && parsed.version.trim().length > 0) {
+      return parsed.version.trim();
+    }
+  } catch {
+    // fallback handled below
+  }
+  return '0.0.0-dev';
+}
+
+function resolveGitShaFromDotGit(repoRoot: string): string {
+  try {
+    const dotGitDir = resolve(repoRoot, '.git');
+    const headRaw = readFileSync(resolve(dotGitDir, 'HEAD'), 'utf8').trim();
+    if (!headRaw) return '';
+    if (!headRaw.startsWith('ref:')) {
+      return headRaw.slice(0, 7);
+    }
+    const refPath = headRaw.slice(4).trim();
+    try {
+      const refSha = readFileSync(resolve(dotGitDir, refPath), 'utf8').trim();
+      if (refSha) return refSha.slice(0, 7);
+    } catch {
+      // Fall through to packed-refs lookup
+    }
+    const packed = readFileSync(resolve(dotGitDir, 'packed-refs'), 'utf8');
+    for (const line of packed.split(/\r?\n/)) {
+      if (!line || line.startsWith('#') || line.startsWith('^')) continue;
+      const [shaPart, namePart] = line.trim().split(/\s+/);
+      if (namePart === refPath && shaPart) {
+        return shaPart.slice(0, 7);
+      }
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+function resolveBuildMeta(): { app: 'veldlux'; version: string; sha: string; builtAt: string } {
+  const repoRoot = resolve(__dirname, '../..');
+  const version = (process.env.VITE_BUILD_VERSION || '').trim() || resolvePackageVersion(repoRoot);
   const envSha = (process.env.VITE_BUILD_SHA || process.env.SOURCE_COMMIT || '').trim();
   let sha = envSha && envSha !== 'unknown' ? envSha.slice(0, 7) : '';
   if (!sha) {
     try {
-      sha = execSync('git rev-parse --short HEAD', { cwd: resolve(__dirname, '../..'), stdio: ['ignore', 'pipe', 'ignore'] })
+      sha = execSync('git rev-parse --short=7 HEAD', { cwd: repoRoot, stdio: ['ignore', 'pipe', 'ignore'] })
         .toString('utf8')
         .trim();
     } catch {
-      sha = 'dev';
+      sha = '';
     }
+  }
+  if (!sha) {
+    sha = resolveGitShaFromDotGit(repoRoot);
   }
   return {
     app: 'veldlux',
+    version,
     sha: sha || 'dev',
     builtAt: new Date().toISOString(),
   };
@@ -175,6 +223,7 @@ const buildMeta = resolveBuildMeta();
 
 export default defineConfig({
   define: {
+    __VELDLUX_BUILD_VERSION__: JSON.stringify(buildMeta.version),
     __VELDLUX_BUILD_SHA__: JSON.stringify(buildMeta.sha),
     __VELDLUX_BUILD_TIME__: JSON.stringify(buildMeta.builtAt),
   },

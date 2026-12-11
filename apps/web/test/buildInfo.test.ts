@@ -7,20 +7,23 @@ import {
 } from '../src/lib/liveSync';
 
 describe('Tahap 0 — build revision verification & LiveSync host gating', () => {
-  test('getBuildInfo returns structured app/sha/builtAt with fallback', () => {
-    const info = getBuildInfo({ sha: 'c4e7727', builtAt: '2026-12-06T06:00:00Z' });
+  test('getBuildInfo returns structured app/version/sha/builtAt with fallback', () => {
+    const info = getBuildInfo({ version: '2.0.0', sha: 'c4e7727', builtAt: '2026-12-06T06:00:00Z' });
     expect(info).toEqual({
       app: 'veldlux',
+      version: '2.0.0',
       sha: 'c4e7727',
       builtAt: '2026-12-06T06:00:00Z',
     });
 
     const fallback = getBuildInfo({});
     expect(fallback.app).toBe('veldlux');
+    expect(fallback.version).toMatch(/^\d+\.\d+\.\d+/);
     expect(fallback.sha.length).toBeGreaterThan(0);
     expect(() => new Date(fallback.builtAt).toISOString()).not.toThrow();
 
     const parsed = JSON.parse(serializeVersionJson(info));
+    expect(parsed.version).toBe('2.0.0');
     expect(parsed.sha).toBe('c4e7727');
     expect(parsed.app).toBe('veldlux');
   });

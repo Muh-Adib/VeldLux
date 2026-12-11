@@ -182,7 +182,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     <header className="relative z-30 flex min-h-10 shrink-0 items-center justify-between gap-1 bg-transparent px-0.5 py-0.5 text-[10px]">
       {/* Capsule 1: PrismLux Brand, Project Switcher & History/File Icons */}
       <div className={capsuleCls}>
-        <div className="flex items-center gap-1 pr-0.5">
+        <div className="flex items-center gap-[3px]">
           <div
             className="flex h-5 w-5 items-center justify-center rounded-full bg-[#FF7849]/18 text-[#FF7849] ring-1 ring-[#FF7849]/45 shadow-[0_0_12px_rgba(255,120,73,0.22)]"
             aria-hidden="true"
@@ -209,12 +209,15 @@ export const TopBar: React.FC<TopBarProps> = ({
             </svg>
           </div>
           <span className="text-[11px] font-bold tracking-tight text-[#F5F6FA]">PrismLux</span>
-          <span className="rounded-full bg-[#FF7849]/15 px-1 py-0.5 text-[9px] font-semibold text-[#FF7849]">
-            2.0
+          <span
+            data-testid="release-version-badge"
+            className="rounded-full bg-[#FF7849]/15 px-1 py-0.5 text-[9px] font-semibold text-[#FF7849]"
+          >
+            v{buildInfo.version}
           </span>
           <span
             data-testid="build-revision-badge"
-            title={`Build ${buildInfo.sha} (${buildInfo.builtAt})`}
+            title={`v${buildInfo.version} · Build ${buildInfo.sha} (${buildInfo.builtAt})`}
             className="rounded-full border border-white/[0.08] bg-[#0C0D10]/90 px-1 py-0.5 font-mono text-[9px] text-[#A6ABB8]"
           >
             {buildInfo.sha}
@@ -224,10 +227,10 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onOpenProjects}
-          className="flex items-center gap-1 rounded-full border border-white/[0.09] bg-[#1F222A] px-1.5 py-0.5 text-[10px] font-medium text-[#F5F6FA] transition hover:border-[#FF7849]/60"
+          className="flex items-center gap-0.5 rounded-full border border-white/[0.09] bg-[#1F222A] px-1.5 py-0.5 text-[10px] font-medium text-[#F5F6FA] transition hover:border-[#FF7849]/60"
           title="Open Projects — switch, manage, or start a project"
         >
-          <span className="max-w-[46px] truncate">{project.name}</span>
+          <span className="max-w-[34px] truncate">{project.name}</span>
           {saveStatus === 'unsaved' && (
             <span className="h-1.5 w-1.5 rounded-full bg-[#FACC15]" title="Belum disimpan" />
           )}
