@@ -252,6 +252,12 @@ export function auditAudioChain(
   let parallelLoadOhms: number | null = null;
   let channelLoads: AudioAmpChannelLoad[] | undefined;
   const passiveSpecs: Array<{ fixture: StageFixture; spec: AudioEquipmentSpec }> = [];
+  const constVoltSpecs: Array<{ fixture: StageFixture; spec: AudioEquipmentSpec; tapW?: number }> = [];
+  const lowZSpecs: Array<{ fixture: StageFixture; spec: AudioEquipmentSpec }> = [];
+
+  const is70vAmpOnly = Boolean(
+    ampSpec?.ampWatts70V100V?.value && !ampSpec.ampWattsPerChAt8Ohm?.value && !ampSpec.ampWattsPerChAt4Ohm?.value,
+  );
 
   for (const sp of speakers) {
     const spec = resolveAudioSpecForFixture(sp);
@@ -271,17 +277,33 @@ export function auditAudioChain(
     }
     if (!spec.activePowered) {
       passiveSpecs.push({ fixture: sp, spec });
-      if (typeof options.tapWattsPerSpeaker === 'number' && spec.transformerTapsW?.length) {
-        tapLoadWatts70v100v += options.tapWattsPerSpeaker;
-        if (!spec.transformerTapsW.includes(options.tapWattsPerSpeaker)) {
-          findings.push({
-            id: `tap-mismatch-${sp.id}`,
-            severity: 'warning',
-            category: '70v-100v-tap',
-            message: `Speaker "${sp.name}" does not support ${options.tapWattsPerSpeaker} W tap (supported: ${spec.transformerTapsW.join(', ')} W).`,
-            affectedIds: [sp.id],
-          });
+      const is70vOnlySpeaker = Boolean(spec.transformerTapsW?.length) && spec.nominalImpedanceOhm?.value == null;
+      const explicitTap = typeof sp.tapW === 'number' ? sp.tapW : undefined;
+      const optionTap =
+        spec.transformerTapsW?.length && typeof options.tapWattsPerSpeaker === 'number'
+          ? options.tapWattsPerSpeaker
+          : undefined;
+      const effectiveTapW = explicitTap ?? optionTap;
+      const wants70vMode =
+        explicitTap !== undefined ||
+        (Boolean(spec.transformerTapsW?.length) && (optionTap !== undefined || is70vOnlySpeaker || is70vAmpOnly));
+
+      if (wants70vMode) {
+        constVoltSpecs.push({ fixture: sp, spec, tapW: effectiveTapW });
+        if (typeof effectiveTapW === 'number') {
+          tapLoadWatts70v100v += effectiveTapW;
+          if (!spec.transformerTapsW?.length || !spec.transformerTapsW.includes(effectiveTapW)) {
+            findings.push({
+              id: `tap-mismatch-${sp.id}`,
+              severity: 'warning',
+              category: '70v-100v-tap',
+              message: `Speaker "${sp.name}" does not support ${effectiveTapW} W tap (supported: ${spec.transformerTapsW?.join(', ') ?? 'none'} W).`,
+              affectedIds: [sp.id],
+            });
+          }
         }
+      } else {
+        lowZSpecs.push({ fixture: sp, spec });
       }
     }
   }
@@ -299,123 +321,145 @@ export function auditAudioChain(
   if (ampSpec) {
     totalAudioPowerWatts += ampSpec.powerW?.value ?? 0;
 
-    if (tapLoadWatts70v100v > 0 && ampSpec.ampWatts70V100V?.value) {
-      const safeLimit = ampSpec.ampWatts70V100V.value * 0.8;
-      if (tapLoadWatts70v100v > safeLimit) {
+    if (constVoltSpecs.length > 0) {
+      if (!ampSpec.ampWatts70V100V?.value) {
         findings.push({
-          id: '70v-100v-overload',
+          id: 'amp-no-70v',
           severity: 'error',
           category: '70v-100v-tap',
-          message: `70V/100V total tap sum (${tapLoadWatts70v100v} W) exceeds 80% safe continuous rating (${safeLimit} W) of ${ampSpec.brand} ${ampSpec.model}.`,
+          message: `70V/100V constant-voltage speaker tap mode configured on ${constVoltSpecs.length} speaker(s), but ${ampSpec.brand} ${ampSpec.model} has no 70V/100V transformer output.`,
+          affectedIds: constVoltSpecs.map((p) => p.fixture.id),
         });
-      }
-    } else if (passiveSpecs.length > 0) {
-      const hasExplicitChannels = passiveSpecs.some((p) => Boolean(p.fixture.ampChannelId));
-      const channelBuckets = new Map<string, Array<{ fixture: StageFixture; spec: AudioEquipmentSpec }>>();
-
-      if (hasExplicitChannels) {
-        const sortedExplicit = [...passiveSpecs].sort(
-          (a, b) =>
-            (a.fixture.ampChannelId ?? 'ch-unassigned').localeCompare(b.fixture.ampChannelId ?? 'ch-unassigned') ||
-            a.fixture.id.localeCompare(b.fixture.id),
-        );
-        for (const item of sortedExplicit) {
-          const cid = item.fixture.ampChannelId ?? 'ch-unassigned';
-          const list = channelBuckets.get(cid) ?? [];
-          list.push(item);
-          channelBuckets.set(cid, list);
-        }
       } else {
-        const sortedCanonical = [...passiveSpecs].sort(
-          (a, b) =>
-            (b.spec.powerRatingRmsW?.value ?? 100) - (a.spec.powerRatingRmsW?.value ?? 100) ||
-            (a.spec.nominalImpedanceOhm?.value ?? 8) - (b.spec.nominalImpedanceOhm?.value ?? 8) ||
-            a.spec.id.localeCompare(b.spec.id) ||
-            a.fixture.id.localeCompare(b.fixture.id),
-        );
-        if (typeof options.speakersPerAmpChannel === 'number' && options.speakersPerAmpChannel > 0) {
-          const perCh = Math.max(1, options.speakersPerAmpChannel);
-          sortedCanonical.forEach((item, idx) => {
-            const cid = `ch-${Math.floor(idx / perCh) + 1}`;
+        const safeLimit = ampSpec.ampWatts70V100V.value * 0.8;
+        if (tapLoadWatts70v100v > safeLimit) {
+          findings.push({
+            id: '70v-100v-overload',
+            severity: 'error',
+            category: '70v-100v-tap',
+            message: `70V/100V total tap sum (${tapLoadWatts70v100v} W) exceeds 80% safe continuous rating (${safeLimit} W) of ${ampSpec.brand} ${ampSpec.model}.`,
+          });
+        }
+      }
+    }
+
+    if (lowZSpecs.length > 0) {
+      if (!ampSpec.ampWattsPerChAt8Ohm?.value && !ampSpec.ampWattsPerChAt4Ohm?.value) {
+        findings.push({
+          id: 'amp-no-low-z',
+          severity: 'error',
+          category: 'impedance',
+          message: `Low-Z speaker(s) connected to 70V/100V-only amplifier ${ampSpec.brand} ${ampSpec.model} without 4/8 Ω output tap.`,
+          affectedIds: lowZSpecs.map((p) => p.fixture.id),
+        });
+      } else {
+        const hasExplicitChannels = lowZSpecs.some((p) => Boolean(p.fixture.ampChannelId));
+        const channelBuckets = new Map<string, Array<{ fixture: StageFixture; spec: AudioEquipmentSpec }>>();
+
+        if (hasExplicitChannels) {
+          const sortedExplicit = [...lowZSpecs].sort(
+            (a, b) =>
+              (a.fixture.ampChannelId ?? 'ch-unassigned').localeCompare(b.fixture.ampChannelId ?? 'ch-unassigned') ||
+              a.fixture.id.localeCompare(b.fixture.id),
+          );
+          for (const item of sortedExplicit) {
+            const cid = item.fixture.ampChannelId ?? 'ch-unassigned';
             const list = channelBuckets.get(cid) ?? [];
             list.push(item);
             channelBuckets.set(cid, list);
-          });
-        } else {
-          const numCh = Math.max(1, ampSpec.ampChannels ?? 1);
-          const buckets = Array.from({ length: numCh }, (_, idx) => ({
-            channelId: `ch-${idx + 1}`,
-            sumRms: 0,
-            items: [] as Array<{ fixture: StageFixture; spec: AudioEquipmentSpec }>,
-          }));
-          for (const item of sortedCanonical) {
-            buckets.sort((a, b) => a.sumRms - b.sumRms || a.items.length - b.items.length || a.channelId.localeCompare(b.channelId));
-            buckets[0]!.items.push(item);
-            buckets[0]!.sumRms += item.spec.powerRatingRmsW?.value ?? 100;
           }
-          buckets.sort((a, b) => a.channelId.localeCompare(b.channelId));
-          for (const b of buckets) {
-            if (b.items.length > 0) channelBuckets.set(b.channelId, b.items);
+        } else {
+          const sortedCanonical = [...lowZSpecs].sort(
+            (a, b) =>
+              (b.spec.powerRatingRmsW?.value ?? 100) - (a.spec.powerRatingRmsW?.value ?? 100) ||
+              (a.spec.nominalImpedanceOhm?.value ?? 8) - (b.spec.nominalImpedanceOhm?.value ?? 8) ||
+              a.spec.id.localeCompare(b.spec.id) ||
+              a.fixture.id.localeCompare(b.fixture.id),
+          );
+          if (typeof options.speakersPerAmpChannel === 'number' && options.speakersPerAmpChannel > 0) {
+            const perCh = Math.max(1, options.speakersPerAmpChannel);
+            sortedCanonical.forEach((item, idx) => {
+              const cid = `ch-${Math.floor(idx / perCh) + 1}`;
+              const list = channelBuckets.get(cid) ?? [];
+              list.push(item);
+              channelBuckets.set(cid, list);
+            });
+          } else {
+            const numCh = Math.max(1, ampSpec.ampChannels ?? 1);
+            const buckets = Array.from({ length: numCh }, (_, idx) => ({
+              channelId: `ch-${idx + 1}`,
+              sumRms: 0,
+              items: [] as Array<{ fixture: StageFixture; spec: AudioEquipmentSpec }>,
+            }));
+            for (const item of sortedCanonical) {
+              buckets.sort((a, b) => a.sumRms - b.sumRms || a.items.length - b.items.length || a.channelId.localeCompare(b.channelId));
+              buckets[0]!.items.push(item);
+              buckets[0]!.sumRms += item.spec.powerRatingRmsW?.value ?? 100;
+            }
+            buckets.sort((a, b) => a.channelId.localeCompare(b.channelId));
+            for (const b of buckets) {
+              if (b.items.length > 0) channelBuckets.set(b.channelId, b.items);
+            }
           }
         }
-      }
 
-      channelLoads = [...channelBuckets.entries()]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([channelId, items]) => {
-          const invZSum = items.reduce(
-            (sum, p) => sum + 1 / Math.max(0.5, p.spec.nominalImpedanceOhm?.value ?? 8),
-            0,
-          );
-          const chOhms = Math.round((1 / Math.max(1e-6, invZSum)) * 100) / 100;
-          const totalRmsW = Math.round(
-            items.reduce((sum, p) => sum + (p.spec.powerRatingRmsW?.value ?? 100), 0),
-          );
-          const ampWattsAtLoad =
-            chOhms <= 4
-              ? (ampSpec.ampWattsPerChAt4Ohm?.value ?? ampSpec.ampWattsPerChAt8Ohm?.value ?? 0)
-              : (ampSpec.ampWattsPerChAt8Ohm?.value ?? 0);
-          const headroomRatio =
-            ampWattsAtLoad > 0 && totalRmsW > 0
-              ? Math.round((ampWattsAtLoad / totalRmsW) * 100) / 100
-              : null;
-          return {
-            channelId,
-            parallelLoadOhms: chOhms,
-            totalRmsW,
-            ampWattsAtLoad,
-            headroomRatio,
-            fixtureIds: items.map((p) => p.fixture.id),
-          };
-        });
+        channelLoads = [...channelBuckets.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([channelId, items]) => {
+            const invZSum = items.reduce(
+              (sum, p) => sum + 1 / Math.max(0.5, p.spec.nominalImpedanceOhm?.value ?? 8),
+              0,
+            );
+            const chOhms = Math.round((1 / Math.max(1e-6, invZSum)) * 100) / 100;
+            const totalRmsW = Math.round(
+              items.reduce((sum, p) => sum + (p.spec.powerRatingRmsW?.value ?? 100), 0),
+            );
+            const ampWattsAtLoad =
+              chOhms <= 4
+                ? (ampSpec.ampWattsPerChAt4Ohm?.value ?? ampSpec.ampWattsPerChAt8Ohm?.value ?? 0)
+                : (ampSpec.ampWattsPerChAt8Ohm?.value ?? 0);
+            const headroomRatio =
+              ampWattsAtLoad > 0 && totalRmsW > 0
+                ? Math.round((ampWattsAtLoad / totalRmsW) * 100) / 100
+                : null;
+            return {
+              channelId,
+              parallelLoadOhms: chOhms,
+              totalRmsW,
+              ampWattsAtLoad,
+              headroomRatio,
+              fixtureIds: items.map((p) => p.fixture.id),
+            };
+          });
 
-      parallelLoadOhms = channelLoads.length
-        ? Math.min(...channelLoads.map((c) => c.parallelLoadOhms))
-        : null;
+        parallelLoadOhms = channelLoads.length
+          ? Math.min(...channelLoads.map((c) => c.parallelLoadOhms))
+          : null;
 
-      const overloadedCh = channelLoads.filter((c) => c.parallelLoadOhms < 4);
-      if (overloadedCh.length > 0) {
-        const minZ = Math.min(...overloadedCh.map((c) => c.parallelLoadOhms));
-        findings.push({
-          id: 'low-z-overload',
-          severity: minZ < 2 ? 'error' : 'warning',
-          category: 'impedance',
-          message: `Channel(s) ${overloadedCh.map((c) => `${c.channelId} (${c.parallelLoadOhms} Ω)`).join(', ')} on ${ampSpec.brand} ${ampSpec.model} drop below 4 Ω — verify thermal stability and cable gauge.`,
-          affectedIds: overloadedCh.flatMap((c) => c.fixtureIds),
-        });
-      }
+        const overloadedCh = channelLoads.filter((c) => c.parallelLoadOhms < 4);
+        if (overloadedCh.length > 0) {
+          const minZ = Math.min(...overloadedCh.map((c) => c.parallelLoadOhms));
+          findings.push({
+            id: 'low-z-overload',
+            severity: minZ < 2 ? 'error' : 'warning',
+            category: 'impedance',
+            message: `Channel(s) ${overloadedCh.map((c) => `${c.channelId} (${c.parallelLoadOhms} Ω)`).join(', ')} on ${ampSpec.brand} ${ampSpec.model} drop below 4 Ω — verify thermal stability and cable gauge.`,
+            affectedIds: overloadedCh.flatMap((c) => c.fixtureIds),
+          });
+        }
 
-      const lowHeadroomCh = channelLoads.filter(
-        (c) => c.ampWattsAtLoad > 0 && c.ampWattsAtLoad < c.totalRmsW * 1.2,
-      );
-      if (lowHeadroomCh.length > 0) {
-        findings.push({
-          id: 'amp-low-headroom',
-          severity: 'warning',
-          category: 'amp-headroom',
-          message: `Amplifier channel(s) ${lowHeadroomCh.map((c) => `${c.channelId} (${c.ampWattsAtLoad} W vs ${c.totalRmsW} W RMS)`).join(', ')} fall below 1.2× headroom (1.5–2× recommended).`,
-          affectedIds: lowHeadroomCh.flatMap((c) => c.fixtureIds),
-        });
+        const lowHeadroomCh = channelLoads.filter(
+          (c) => c.ampWattsAtLoad > 0 && c.ampWattsAtLoad < c.totalRmsW * 1.2,
+        );
+        if (lowHeadroomCh.length > 0) {
+          findings.push({
+            id: 'amp-low-headroom',
+            severity: 'warning',
+            category: 'amp-headroom',
+            message: `Amplifier channel(s) ${lowHeadroomCh.map((c) => `${c.channelId} (${c.ampWattsAtLoad} W vs ${c.totalRmsW} W RMS)`).join(', ')} fall below 1.2× headroom (1.5–2× recommended).`,
+            affectedIds: lowHeadroomCh.flatMap((c) => c.fixtureIds),
+          });
+        }
       }
     }
   }

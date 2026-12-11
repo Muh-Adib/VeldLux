@@ -183,4 +183,33 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
     expect(ch2?.totalRmsW).toBe(330);
     expect(expAudit.findings.some((f) => f.id === 'amp-low-headroom')).toBe(true);
   });
+
+  test('A7: enforces strict 70V/100V amp compatibility (error amp-no-70v) and per-fixture tapW sum', () => {
+    const mkToa = (id: string, tapW: number, x: number) =>
+      hydrateStageFixture({
+        id,
+        name: id,
+        kind: 'audio-speaker',
+        specId: 'toa-zs-1030b',
+        position: { x, y: 3, z: 2 },
+        target: { x, y: 1.5, z: 5 },
+        tapW,
+      });
+
+    // 70V/100V speakers with per-fixture tapW on a Low-Z-only amp (Crown XLS 2002) MUST fail with error amp-no-70v
+    const pLowZAmpMismatch = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    pLowZAmpMismatch.fixtures = [mkToa('t1', 30, 2), mkToa('t2', 15, 5)];
+    const badAudit = auditAudioChain(pLowZAmpMismatch, { amplifierSpecId: 'crown-xls-2002' });
+    expect(badAudit.valid).toBe(false);
+    expect(badAudit.parallelLoadOhms).toBeNull();
+    expect(badAudit.findings.some((f) => f.id === 'amp-no-70v' && f.severity === 'error')).toBe(true);
+
+    // Mixed per-fixture tapW on 100V TOA ZA-2240 (30 + 15 + 10 = 55 W <= 192 W ceiling)
+    const pMixedTaps = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    pMixedTaps.fixtures = [mkToa('m1', 30, 2), mkToa('m2', 15, 5), mkToa('m3', 10, 8)];
+    const okAudit = auditAudioChain(pMixedTaps, { amplifierSpecId: 'toa-za-2240' });
+    expect(okAudit.tapLoadWatts70v100v).toBe(55);
+    expect(okAudit.valid).toBe(true);
+    expect(okAudit.parallelLoadOhms).toBeNull();
+  });
 });
