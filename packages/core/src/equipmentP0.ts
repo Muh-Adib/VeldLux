@@ -178,7 +178,7 @@ export function validateCatalogProvenance(
   options: { requireStrictManifests?: boolean; maxPriceAgeDays?: number; nowDate?: Date } = {},
 ): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
-  const requireStrict = options.requireStrictManifests ?? false;
+  const requireStrict = options.requireStrictManifests ?? true;
   const isHttpUrl = (u?: string) => typeof u === 'string' && /^https?:\/\/.+/i.test(u.trim());
 
   for (const [id, spec] of Object.entries(LIGHTING_CATALOG)) {

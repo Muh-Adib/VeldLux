@@ -12,6 +12,7 @@ import {
   resolveProjectorSpec,
   summarizePriceQuotes,
   validateCatalogProvenance,
+  effectiveHeadVShiftPct,
 } from '../src';
 
 describe('Phase 1 — Catalog integrity, explicit unresolved specs & keystone pixel retention', () => {
@@ -134,9 +135,48 @@ describe('Phase 1 — Catalog integrity, explicit unresolved specs & keystone pi
     expect(warpedTel.effectiveMmPerPx!).toBeGreaterThan(flatTel.effectiveMmPerPx!);
   });
 
-  test('validateCatalogProvenance keeps clean baseline invariants', () => {
-    const res = validateCatalogProvenance();
+  test('validateCatalogProvenance enforces strict provenance, https specSources & ports on all verified entries', () => {
+    const res = validateCatalogProvenance({ requireStrictManifests: true });
+    expect(res.errors).toEqual([]);
     expect(res.valid).toBe(true);
-    expect(Object.keys(PROJECTOR_CATALOG).length).toBeGreaterThan(10);
+    expect(Object.keys(PROJECTOR_CATALOG).length).toBeGreaterThanOrEqual(19);
+  });
+
+  test('Phase 2: EB-L210SF, EB-L210SW, LS711HD, LH820ST, ZH450ST pass throw bounds & fixed-offset frustum optics', () => {
+    const requiredIds = [
+      'epson-eb-l210sf',
+      'epson-eb-l210sw',
+      'viewsonic-ls711hd',
+      'benq-lh820st',
+      'optoma-zh450st',
+    ];
+    for (const id of requiredIds) {
+      const r = resolveProjectorSpec(id);
+      expect(r.resolved).toBe(true);
+      expect(r.spec.provenance).toBe('manufacturer-verified');
+      expect(r.spec.specSources?.length).toBeGreaterThan(0);
+      expect(r.spec.ports?.length).toBeGreaterThan(0);
+      expect(r.spec.throwRatioMax).toBeGreaterThanOrEqual(r.spec.throwRatioMin);
+    }
+
+    const l210sfCeiling = hydrateProjectorHead({
+      id: 'pj-l210sf',
+      name: 'EB-L210SF Ceiling',
+      groupId: '',
+      specId: 'epson-eb-l210sf',
+      mountOrientation: 'ceiling-inverted',
+      position: { x: 0, y: 2.8, z: 0 },
+    });
+    expect(effectiveHeadVShiftPct(l210sfCeiling)).toBe(-42);
+
+    const ls711Ceiling = hydrateProjectorHead({
+      id: 'pj-ls711',
+      name: 'LS711HD Ceiling',
+      groupId: '',
+      specId: 'viewsonic-ls711hd',
+      mountOrientation: 'ceiling-inverted',
+      position: { x: 0, y: 2.8, z: 0 },
+    });
+    expect(effectiveHeadVShiftPct(ls711Ceiling)).toBe(-66);
   });
 });
