@@ -335,32 +335,21 @@ export function sampleAcousticSplGrid(
             ? options.earHeightM
             : resolveAcousticFloorY(x, z, project.venue) + ptOffset;
         const listener = { x, y, z };
-        const contribs = activeSpeakers.map((sp) =>
-          computeSpeakerPointSplDb(sp, listener, resolveAudioSpecForFixture(sp), {
-            operatingLevelDb,
-            ampWattsAvailable: options.ampWattsAvailable,
-          }),
+        const evaluated = evaluateListenerPointSpl(
+          listener,
+          activeSpeakers,
+          targetSplDb,
+          crestFactorDb,
+          operatingLevelDb,
+          options.ampWattsAvailable,
         );
-        const peakContribs = activeSpeakers.map((sp) => {
-          const spSpec = resolveAudioSpecForFixture(sp);
-          const contVal = computeSpeakerPointSplDb(sp, listener, spSpec, {
-            operatingLevelDb: 0,
-            ampWattsAvailable: options.ampWattsAvailable,
-          });
-          const peakDelta =
-            getPeak1mSplDb(sp, spSpec, { ampWattsAvailable: options.ampWattsAvailable }) -
-            getContinuous1mSplDb(sp, spSpec, { ampWattsAvailable: options.ampWattsAvailable, operatingLevelDb: 0 });
-          return contVal + peakDelta;
-        });
-        const peakMaxSplDb = Math.round(sumIncoherentSplDb(peakContribs) * 10) / 10;
-        const headroomDb = Math.round((peakMaxSplDb - (targetSplDb + crestFactorDb)) * 10) / 10;
         points.push({
           x: Math.round(x * 100) / 100,
           y: Math.round(y * 100) / 100,
           z: Math.round(z * 100) / 100,
-          splDb: Math.round(sumIncoherentSplDb(contribs) * 10) / 10,
-          peakMaxSplDb,
-          headroomDb,
+          splDb: evaluated.splDb,
+          peakMaxSplDb: evaluated.peakMaxSplDb,
+          headroomDb: evaluated.headroomDb,
           ...(zoneId ? { zoneId } : {}),
         });
       }
@@ -798,4 +787,159 @@ export function mapSplDbToRgb(splDb: number, targetSplDb = 85): [number, number,
     return [0.43 + 0.55 * t, 0.9 - 0.26 * t, 0.42 - 0.26 * t];
   }
   return [0.98, 0.32, 0.22];
+}
+
+function evaluateListenerPointSpl(
+  listener: Vec3,
+  activeSpeakers: StageFixture[],
+  targetSplDb: number,
+  crestFactorDb: number,
+  operatingLevelDb: number,
+  ampWattsAvailable?: number,
+): { splDb: number; peakMaxSplDb: number; headroomDb: number } {
+  const contribs = activeSpeakers.map((sp) =>
+    computeSpeakerPointSplDb(sp, listener, resolveAudioSpecForFixture(sp), {
+      operatingLevelDb,
+      ampWattsAvailable,
+    }),
+  );
+  const peakContribs = activeSpeakers.map((sp) => {
+    const spSpec = resolveAudioSpecForFixture(sp);
+    const contVal = computeSpeakerPointSplDb(sp, listener, spSpec, {
+      operatingLevelDb: 0,
+      ampWattsAvailable,
+    });
+    const peakDelta =
+      getPeak1mSplDb(sp, spSpec, { ampWattsAvailable }) -
+      getContinuous1mSplDb(sp, spSpec, { ampWattsAvailable, operatingLevelDb: 0 });
+    return contVal + peakDelta;
+  });
+  const splDb = Math.round(sumIncoherentSplDb(contribs) * 10) / 10;
+  const peakMaxSplDb = Math.round(sumIncoherentSplDb(peakContribs) * 10) / 10;
+  const headroomDb = Math.round((peakMaxSplDb - (targetSplDb + crestFactorDb)) * 10) / 10;
+  return { splDb, peakMaxSplDb, headroomDb };
+}
+
+export interface AudienceZoneAcousticSummary {
+  zoneId: string;
+  name: string;
+  posture: 'seated' | 'standing';
+  pointCount: number;
+  minSplDb: number | null;
+  avgSplDb: number | null;
+  maxSplDb: number | null;
+  uniformityDb: number | null;
+  minHeadroomDb: number | null;
+}
+
+export interface AudienceTestPointResult {
+  id: string;
+  name: string;
+  zoneId?: string;
+  position: Vec3;
+  splDb: number | null;
+  peakMaxSplDb: number | null;
+  headroomDb: number | null;
+}
+
+export interface AudienceZoneSummaryReport {
+  zones: AudienceZoneAcousticSummary[];
+  testPoints: AudienceTestPointResult[];
+  targetSplDb: number;
+  crestFactorDb: number;
+}
+
+/**
+ * D5: Summarizes per-audience-zone SPL distribution (min/avg/max/uniformity/headroom)
+ * and evaluates named listener measurement test points.
+ */
+export function summarizeAudienceZoneAcoustics(
+  project: VeldLuxProject,
+  options: {
+    targetSplDb?: number;
+    crestFactorDb?: number;
+    operatingLevelDb?: number;
+    ampWattsAvailable?: number;
+    stepM?: number;
+  } = {},
+): AudienceZoneSummaryReport {
+  const targetSplDb = options.targetSplDb ?? 85;
+  const crestFactorDb = options.crestFactorDb ?? 14;
+  const operatingLevelDb = typeof options.operatingLevelDb === 'number' ? Math.min(0, options.operatingLevelDb) : 0;
+  const zoneDefs = project.audienceZones ?? [];
+  const testPointDefs = project.audienceTestPoints ?? [];
+  const activeSpeakers = project.fixtures.filter((f) => f.kind === 'audio-speaker' && f.power);
+
+  const zones: AudienceZoneAcousticSummary[] = zoneDefs.map((z) => {
+    if (activeSpeakers.length === 0) {
+      return {
+        zoneId: z.id,
+        name: z.name,
+        posture: z.posture ?? 'standing',
+        pointCount: 0,
+        minSplDb: null,
+        avgSplDb: null,
+        maxSplDb: null,
+        uniformityDb: null,
+        minHeadroomDb: null,
+      };
+    }
+    const grid = sampleAcousticSplGrid(project, {
+      audienceZones: [z],
+      targetSplDb,
+      crestFactorDb,
+      operatingLevelDb,
+      ampWattsAvailable: options.ampWattsAvailable,
+      stepM: options.stepM ?? 1.5,
+    });
+    return {
+      zoneId: z.id,
+      name: z.name,
+      posture: z.posture ?? 'standing',
+      pointCount: grid.points.length,
+      minSplDb: grid.minSplDb,
+      avgSplDb: grid.avgSplDb,
+      maxSplDb: grid.maxSplDb,
+      uniformityDb: grid.uniformityDb,
+      minHeadroomDb: grid.minHeadroomDb ?? null,
+    };
+  });
+
+  const testPoints: AudienceTestPointResult[] = testPointDefs.map((pt) => {
+    if (activeSpeakers.length === 0) {
+      return {
+        id: pt.id,
+        name: pt.name,
+        zoneId: pt.zoneId,
+        position: pt.position,
+        splDb: null,
+        peakMaxSplDb: null,
+        headroomDb: null,
+      };
+    }
+    const ev = evaluateListenerPointSpl(
+      pt.position,
+      activeSpeakers,
+      targetSplDb,
+      crestFactorDb,
+      operatingLevelDb,
+      options.ampWattsAvailable,
+    );
+    return {
+      id: pt.id,
+      name: pt.name,
+      zoneId: pt.zoneId,
+      position: pt.position,
+      splDb: ev.splDb,
+      peakMaxSplDb: ev.peakMaxSplDb,
+      headroomDb: ev.headroomDb,
+    };
+  });
+
+  return {
+    zones,
+    testPoints,
+    targetSplDb,
+    crestFactorDb,
+  };
 }

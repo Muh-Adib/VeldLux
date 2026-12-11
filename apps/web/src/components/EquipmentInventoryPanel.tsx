@@ -29,6 +29,7 @@ import {
   resolveRackPosition,
   sampleAcousticSplGrid,
   simulateStageLightingScenario,
+  summarizeAudienceZoneAcoustics,
   SWITCH_CATALOG,
   synthesizeAvRigForProject,
   validateDmxPatch,
@@ -110,6 +111,10 @@ export const EquipmentInventoryPanel: React.FC<{
     hasAudioSpeakers || project.heatmapMode === 'spl' ? auditAudioChain(project) : null;
   const sensorAudit =
     (project.sensors?.length ?? 0) > 0 ? auditSensorCoverage(project) : null;
+  const zoneAcoustics =
+    acousticReport && ((project.audienceZones?.length ?? 0) > 0 || (project.audienceTestPoints?.length ?? 0) > 0)
+      ? summarizeAudienceZoneAcoustics(project)
+      : null;
   const activeMethod: InfrastructureMethod = project.avRig?.method ?? signalAudit.method;
   const activePowerControl: PowerControlMethod = project.avRig?.powerControl ?? signalAudit.powerControl;
   const rackPos = resolveRackPosition(project);
@@ -713,6 +718,26 @@ export const EquipmentInventoryPanel: React.FC<{
           <div className="text-[9px] text-[#707584]">
             {acousticReport.limitations[0]}
           </div>
+          {zoneAcoustics && (
+            <div className="space-y-0.5 border-t border-white/[0.06] pt-1 font-mono text-[9px] text-[#A6ABB8]">
+              {zoneAcoustics.zones.map((z) => (
+                <div key={z.zoneId} className="flex justify-between">
+                  <span className="truncate">{z.name}</span>
+                  <span className="text-[#2EE6A6]">
+                    {z.avgSplDb !== null
+                      ? `${z.minSplDb}–${z.maxSplDb} dB · HR ${z.minHeadroomDb ?? '?'} dB`
+                      : 'No spk'}
+                  </span>
+                </div>
+              ))}
+              {zoneAcoustics.testPoints.map((tp) => (
+                <div key={tp.id} className="flex justify-between text-[#67E8F9]">
+                  <span className="truncate">📍 {tp.name}</span>
+                  <span>{tp.splDb !== null ? `${tp.splDb} dB` : '—'}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

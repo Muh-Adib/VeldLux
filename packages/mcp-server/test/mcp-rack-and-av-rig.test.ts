@@ -72,6 +72,27 @@ describe('D1: MCP set_rack_position & resolveRackPosition', () => {
       expect(resetRes.status).toBe(200);
       expect(store.getState().rackPosition).toBeUndefined();
       expect(resolveRackPosition(store.getState())).toEqual(defaultPos);
+
+      // D5: manage_audience_zones upserts zones and named test points
+      const zoneRes = await callMcpTool(base, 'manage_audience_zones', {
+        zones: [
+          {
+            id: 'vip-floor',
+            name: 'VIP Floor',
+            posture: 'standing',
+            polygonXZ: [
+              { x: 2, z: 2 },
+              { x: 8, z: 2 },
+              { x: 8, z: 8 },
+              { x: 2, z: 8 },
+            ],
+          },
+        ],
+        testPoints: [{ id: 'foh', name: 'FOH', position: { x: 5, y: 1.6, z: 5 }, zoneId: 'vip-floor' }],
+      });
+      expect(zoneRes.status).toBe(200);
+      expect(store.getState().audienceZones?.length).toBe(1);
+      expect(store.getState().audienceTestPoints?.length).toBe(1);
     } finally {
       bridge.server.stop(true);
     }

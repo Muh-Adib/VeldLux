@@ -39,6 +39,7 @@ import {
   solveWallRectCornerPin,
   solveWallSpan,
   splitTargetPartition,
+  summarizeAudienceZoneAcoustics,
   SURFACE_MATERIAL_PRESETS,
   synthesizeAvRigForProject,
   type FloorPlanSpec,
@@ -47,7 +48,7 @@ import {
 import { z } from 'zod';
 import { registerLoadedVenueAsset, startLiveSyncBridge } from './bridge';
 
-export const MCP_TOOL_COUNT = 38;
+export const MCP_TOOL_COUNT = 39;
 
 export function registerVeldLuxTools(server: McpServer, store: ProjectStore): McpServer {
 
@@ -1857,6 +1858,76 @@ server.tool(
                 revision: next.revision,
                 rackPosition: next.rackPosition,
                 effectiveRackPosition: resolveRackPosition(next),
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    'manage_audience_zones',
+    'Upsert or inspect acoustic audience polygon zones and named listener test points, returning per-zone min/avg/max/uniformity/headroom SPL summaries.',
+    {
+      zones: z
+        .array(
+          z.object({
+            id: z.string().min(1).max(80),
+            name: z.string().min(1).max(120),
+            posture: z.enum(['seated', 'standing']).optional(),
+            earHeightOffsetM: z.number().finite().min(0.4).max(2.5).optional(),
+            polygonXZ: z
+              .array(
+                z.object({
+                  x: z.number().finite().min(-1000).max(1000),
+                  z: z.number().finite().min(-1000).max(1000),
+                }),
+              )
+              .min(3)
+              .max(64),
+          }),
+        )
+        .optional(),
+      replaceZones: z.boolean().optional(),
+      testPoints: z
+        .array(
+          z.object({
+            id: z.string().min(1).max(80),
+            name: z.string().min(1).max(120),
+            zoneId: z.string().max(80).optional(),
+            position: z.object({
+              x: z.number().finite().min(-1000).max(1000),
+              y: z.number().finite().min(-100).max(200),
+              z: z.number().finite().min(-1000).max(1000),
+            }),
+          }),
+        )
+        .optional(),
+      replaceTestPoints: z.boolean().optional(),
+      targetSplDb: z.number().finite().min(40).max(130).optional(),
+    },
+    async ({ zones, replaceZones, testPoints, replaceTestPoints, targetSplDb }) => {
+      if (zones !== undefined) {
+        store.dispatch({ type: 'UPSERT_AUDIENCE_ZONES', zones, replace: replaceZones });
+      }
+      if (testPoints !== undefined) {
+        store.dispatch({ type: 'UPSERT_TEST_POINTS', testPoints, replace: replaceTestPoints });
+      }
+      const next = store.getState();
+      const summary = summarizeAudienceZoneAcoustics(next, { targetSplDb });
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                revision: next.revision,
+                audienceZones: next.audienceZones ?? [],
+                audienceTestPoints: next.audienceTestPoints ?? [],
+                summary,
               },
               null,
               2,

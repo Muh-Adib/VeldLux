@@ -6,10 +6,14 @@ import {
   computePowerAndNetworkSummary,
   computeSpeakerPointSplDb,
   createProjectFromPreset,
+  exportFlxJson,
   hydrateStageFixture,
+  importFlxJson,
   mapSplDbToRgb,
+  ProjectStore,
   sampleAcousticSplGrid,
   sumIncoherentSplDb,
+  summarizeAudienceZoneAcoustics,
   summarizePriceQuotes,
 } from '../src';
 
@@ -486,5 +490,95 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
       expect(c).toBeGreaterThanOrEqual(0);
       expect(c).toBeLessThanOrEqual(1);
     }
+  });
+
+  test('D5: summarizes per-audience-zone SPL/uniformity/headroom & named test points with store + round-trip', () => {
+    const base = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    base.venue = { ...base.venue, bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 24, y: 6, z: 24 } } };
+    const store = new ProjectStore({
+      ...base,
+      fixtures: [
+        hydrateStageFixture({
+          id: 'd5-spk',
+          name: 'D5 Main PA',
+          kind: 'audio-speaker',
+          specId: 'jbl-eon712',
+          position: { x: 12, y: 4, z: 2 },
+          target: { x: 12, y: 1.5, z: 12 },
+        }),
+      ],
+    });
+
+    // Edge case: empty zones & 0 test points
+    const emptySummary = summarizeAudienceZoneAcoustics(store.getState());
+    expect(emptySummary.zones).toEqual([]);
+    expect(emptySummary.testPoints).toEqual([]);
+
+    store.dispatch({
+      type: 'UPSERT_AUDIENCE_ZONES',
+      zones: [
+        {
+          id: 'z-front',
+          name: 'Front Floor',
+          posture: 'standing',
+          polygonXZ: [
+            { x: 6, z: 6 },
+            { x: 18, z: 6 },
+            { x: 18, z: 12 },
+            { x: 6, z: 12 },
+          ],
+        },
+        {
+          id: 'z-rear',
+          name: 'Rear Seated',
+          posture: 'seated',
+          polygonXZ: [
+            { x: 6, z: 15 },
+            { x: 18, z: 15 },
+            { x: 18, z: 22 },
+            { x: 6, z: 22 },
+          ],
+        },
+      ],
+    });
+    store.dispatch({
+      type: 'UPSERT_TEST_POINTS',
+      testPoints: [
+        { id: 'tp-foh', name: 'FOH Mix Desk', position: { x: 12, y: 1.5, z: 16 }, zoneId: 'z-rear' },
+        { id: 'tp-front', name: 'Front Row Center', position: { x: 12, y: 1.6, z: 7 }, zoneId: 'z-front' },
+      ],
+    });
+
+    const summary = summarizeAudienceZoneAcoustics(store.getState(), { targetSplDb: 85 });
+    expect(summary.zones.length).toBe(2);
+    const front = summary.zones.find((z) => z.zoneId === 'z-front')!;
+    const rear = summary.zones.find((z) => z.zoneId === 'z-rear')!;
+    expect(front.pointCount).toBeGreaterThan(0);
+    expect(rear.pointCount).toBeGreaterThan(0);
+    expect(front.avgSplDb!).toBeGreaterThan(rear.avgSplDb!);
+    expect(typeof front.uniformityDb).toBe('number');
+    expect(typeof front.minHeadroomDb).toBe('number');
+
+    expect(summary.testPoints.length).toBe(2);
+    const tpFront = summary.testPoints.find((t) => t.id === 'tp-front')!;
+    const tpFoh = summary.testPoints.find((t) => t.id === 'tp-foh')!;
+    expect(tpFront.splDb!).toBeGreaterThan(tpFoh.splDb!);
+
+    // .flx.json round-trip & undo/redo
+    const flx = exportFlxJson(store.getState());
+    const reopened = importFlxJson(flx, store.getState().venue);
+    expect(reopened.audienceZones?.length).toBe(2);
+    expect(reopened.audienceTestPoints?.length).toBe(2);
+
+    store.undo();
+    expect(store.getState().audienceTestPoints ?? []).toEqual([]);
+    store.redo();
+    expect(store.getState().audienceTestPoints?.length).toBe(2);
+
+    // Edge case: 0 powered speakers returns null SPL/headroom safely
+    const noSpkProject = { ...store.getState(), fixtures: [] };
+    const quiet = summarizeAudienceZoneAcoustics(noSpkProject);
+    expect(quiet.zones[0]?.minSplDb).toBeNull();
+    expect(quiet.testPoints[0]?.splDb).toBeNull();
   });
 });

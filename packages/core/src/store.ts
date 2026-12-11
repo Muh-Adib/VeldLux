@@ -20,6 +20,8 @@ import { synthesizeAvRigForProject } from './signalChain';
 import type {
   AmbientPreset,
   AtmosphereSettings,
+  AudienceTestPoint,
+  AudienceZone,
   AvRigLink,
   AvRigNode,
   AvRigState,
@@ -193,6 +195,8 @@ export type ProjectCommand =
     }
   | { type: 'UPSERT_SENSORS'; sensors: SensorHead[] }
   | { type: 'DELETE_SENSOR'; id: string }
+  | { type: 'UPSERT_AUDIENCE_ZONES'; zones: AudienceZone[]; replace?: boolean }
+  | { type: 'UPSERT_TEST_POINTS'; testPoints: AudienceTestPoint[]; replace?: boolean }
   | { type: 'REPLACE_PROJECT'; project: VeldLuxProject };
 
 /**
@@ -558,6 +562,8 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'SET_INFRASTRUCTURE_METHOD',
   'UPSERT_SENSORS',
   'DELETE_SENSOR',
+  'UPSERT_AUDIENCE_ZONES',
+  'UPSERT_TEST_POINTS',
 ]);
 
 function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProject {
@@ -1430,6 +1436,24 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
         ...state,
         sensors: (state.sensors ?? []).filter((s) => s.id !== cmd.id),
       };
+    case 'UPSERT_AUDIENCE_ZONES': {
+      const nextZones = cmd.replace ? [] : [...(state.audienceZones ?? [])];
+      for (const z of cmd.zones) {
+        const idx = nextZones.findIndex((existing) => existing.id === z.id);
+        if (idx >= 0) nextZones[idx] = z;
+        else nextZones.push(z);
+      }
+      return { ...state, audienceZones: nextZones };
+    }
+    case 'UPSERT_TEST_POINTS': {
+      const nextPts = cmd.replace ? [] : [...(state.audienceTestPoints ?? [])];
+      for (const pt of cmd.testPoints) {
+        const idx = nextPts.findIndex((existing) => existing.id === pt.id);
+        if (idx >= 0) nextPts[idx] = pt;
+        else nextPts.push(pt);
+      }
+      return { ...state, audienceTestPoints: nextPts };
+    }
     case 'REPLACE_PROJECT':
       return {
         ...cmd.project,
@@ -1746,6 +1770,11 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     audienceZones: Array.isArray((ext as { audienceZones?: VeldLuxProject['audienceZones'] } | undefined)?.audienceZones)
       ? (ext as { audienceZones?: VeldLuxProject['audienceZones'] }).audienceZones
       : undefined,
+    audienceTestPoints: Array.isArray(
+      (ext as { audienceTestPoints?: VeldLuxProject['audienceTestPoints'] } | undefined)?.audienceTestPoints,
+    )
+      ? (ext as { audienceTestPoints?: VeldLuxProject['audienceTestPoints'] }).audienceTestPoints
+      : undefined,
     electricalConfig: (ext as { electricalConfig?: VeldLuxProject['electricalConfig'] } | undefined)?.electricalConfig,
     sensors: Array.isArray((ext as { sensors?: VeldLuxProject['sensors'] } | undefined)?.sensors)
       ? (ext as { sensors?: VeldLuxProject['sensors'] }).sensors
@@ -1905,6 +1934,7 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
       avRig: project.avRig,
       rackPosition: project.rackPosition,
       audienceZones: project.audienceZones,
+      audienceTestPoints: project.audienceTestPoints,
       electricalConfig: project.electricalConfig,
       sensors: project.sensors,
       venueMeta: {

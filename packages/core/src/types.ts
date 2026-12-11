@@ -908,6 +908,13 @@ export interface AudienceZone {
   earHeightOffsetM?: number;
 }
 
+export interface AudienceTestPoint {
+  id: string;
+  name: string;
+  position: Vec3;
+  zoneId?: string;
+}
+
 export interface ElectricalConfig {
   voltageV?: number;
   breakerAmps?: number;
@@ -961,6 +968,8 @@ export interface VeldLuxProject {
   sensors?: SensorHead[];
   /** Optional acoustic/audience polygon zones for zonal SPL & delay alignment. */
   audienceZones?: AudienceZone[];
+  /** D5: Named acoustic measurement points (e.g. FOH Mix, VIP Balcony) evaluated in zone acoustics summaries. */
+  audienceTestPoints?: AudienceTestPoint[];
   /** Optional electrical supply configuration (voltage, MCB rating, single/3-phase) for circuit bin-packing. */
   electricalConfig?: ElectricalConfig;
   /** Persistent AV rack / signal origin position (meters, world 1:1 Y-up) used for cable run estimation. */
