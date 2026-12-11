@@ -928,6 +928,8 @@ export interface ElectricalConfig {
 
 export interface VeldLuxProject {
   version: '2.0';
+  /** D8: Semantic storage schema revision stamped during export/migration (e.g. '2.1'). */
+  schemaVersion?: string;
   revision?: number;
   id: string;
   /** F1 storage integrity: stable preset slug when created from a preset (distinct from unique id). */

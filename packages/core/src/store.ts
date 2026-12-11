@@ -1468,7 +1468,61 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
  * Lossless import from legacy FieldLux (.flx.json v1.1) into VeldLux v2.0,
  * preserving cloud modelFileUrls, hashes, materials, warping, and settings!
  */
+export const CURRENT_SCHEMA_VERSION = '2.1' as const;
+
+const KNOWN_FLX_TOP_KEYS = new Set([
+  'version',
+  'app',
+  'savedAt',
+  'projectId',
+  'name',
+  'objects',
+  'blendGroups',
+  'bindings',
+  'modelFileUrls',
+  'objectMaterials',
+  'cameraSnapshot',
+  'settings',
+  'veldluxExtensions',
+]);
+
+const KNOWN_FLX_EXT_KEYS = new Set([
+  'schemaVersion',
+  'hasExplicitGroupList',
+  'blendEnabledByGroup',
+  'displayUnit',
+  'humanReferenceVisible',
+  'scaleFigures',
+  'fixtures',
+  'ledWalls',
+  'stageDatum',
+  'cues',
+  'activeCueId',
+  'avRig',
+  'rackPosition',
+  'audienceZones',
+  'audienceTestPoints',
+  'electricalConfig',
+  'sensors',
+  'venueMeta',
+  'groupMedia',
+]);
+
+/**
+ * Imports FieldLux `.flx` / `.flx.json` files (including v1.1 cloud saves and legacy 2.0.x extensions)
+ * into a 1:1 Y-up meter VeldLuxProject, preserving unknown top-level and extension fields losslessly.
+ */
 export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue): VeldLuxProject {
+  const unknownTopLevel: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!KNOWN_FLX_TOP_KEYS.has(k)) unknownTopLevel[k] = v;
+  }
+  const unknownExtensions: Record<string, unknown> = {};
+  if (raw.veldluxExtensions && typeof raw.veldluxExtensions === 'object') {
+    for (const [k, v] of Object.entries(raw.veldluxExtensions as Record<string, unknown>)) {
+      if (!KNOWN_FLX_EXT_KEYS.has(k)) unknownExtensions[k] = v;
+    }
+  }
   const objectsMap = (raw.objects ?? {}) as Record<string, Record<string, unknown>>;
   const rawObjs = Array.isArray(objectsMap) ? objectsMap : Object.values(objectsMap);
   const rawGroups = (raw.blendGroups ?? {}) as Record<string, Record<string, unknown>>;
@@ -1727,6 +1781,8 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
       cameraSnapshot: raw.cameraSnapshot,
       bindings: raw.bindings,
       settings,
+      unknownTopLevel,
+      unknownExtensions,
     },
   };
 
@@ -1741,6 +1797,7 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
 
   return {
     version: '2.0',
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     revision: 1,
     id: String(raw.projectId ?? 'imported-veldlux'),
     name: String(raw.name ?? 'Imported FieldLux Project'),
@@ -1895,7 +1952,17 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
     };
   }
 
+  const unknownTopLevel =
+    meta.unknownTopLevel && typeof meta.unknownTopLevel === 'object'
+      ? (meta.unknownTopLevel as Record<string, unknown>)
+      : {};
+  const unknownExtensions =
+    meta.unknownExtensions && typeof meta.unknownExtensions === 'object'
+      ? (meta.unknownExtensions as Record<string, unknown>)
+      : {};
+
   return {
+    ...unknownTopLevel,
     version: '1.1',
     app: 'FieldLux',
     savedAt: new Date().toISOString(),
@@ -1922,6 +1989,8 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
       physicalPreviewScreenGain: project.venue.screenGain ?? 1.0,
     },
     veldluxExtensions: {
+      ...unknownExtensions,
+      schemaVersion: project.schemaVersion ?? CURRENT_SCHEMA_VERSION,
       hasExplicitGroupList: true,
       displayUnit: project.displayUnit,
       humanReferenceVisible: Boolean(project.humanReferenceVisible),
