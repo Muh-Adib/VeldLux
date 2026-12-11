@@ -6,6 +6,7 @@ import {
   validateDmxPatch,
 } from './equipmentP0';
 import { simulateStageLightingScenario } from './lighting';
+import { auditSignalChain, resolveRackPosition, synthesizeAvRigForProject } from './signalChain';
 import type { VeldLuxProject } from './types';
 import type { EquipmentInventory } from './equipment';
 import type { BomQcReport } from './bomQc';
@@ -111,6 +112,26 @@ export function riderToText(
   const atmo = summarizeAtmosphereDevices(project.fixtures);
   const lightSim = simulateStageLightingScenario(project.fixtures, project.venue);
   const ledEvals = (project.ledWalls ?? []).map((w) => evaluateLedWallGroup(w));
+  const activeRig =
+    project.avRig ??
+    (project.projectors.length > 0 ? synthesizeAvRigForProject(project, 'mediaserver-gpu') : undefined);
+  const rackPos = resolveRackPosition(project);
+  const signalAudit = auditSignalChain(project, activeRig);
+  const routingLines: string[] = activeRig
+    ? [
+        `- topology method: ${activeRig.method} (power control: ${activeRig.powerControl}, locked: ${Boolean(activeRig.locked)})`,
+        `- AV rack origin (1:1 m): (${rackPos.x.toFixed(1)}, ${rackPos.y.toFixed(1)}, ${rackPos.z.toFixed(1)}) m`,
+        `- nodes: ${activeRig.nodes.length} | links: video=${signalAudit.summary.videoLinkCount} [solid], audio=${activeRig.links.filter((l) => l.signal === 'audio').length} [dashed], control=${signalAudit.summary.controlLinkCount} [dotted], sync=${signalAudit.summary.syncLinkCount} [dash-dot]`,
+        `- cable assumptions: ${signalAudit.cableAssumptions ?? 'Manhattan + 1.2x slack + 1.5 m loop'}`,
+        ...activeRig.links.slice(0, 12).map(
+          (l) =>
+            `  * [${l.signal}] ${l.fromNodeId} (${l.connectorFrom}) -> ${l.toNodeId} (${l.connectorTo}) · ${l.lengthM.toFixed(1)} m`,
+        ),
+        ...(activeRig.links.length > 12
+          ? [`  * ... +${activeRig.links.length - 12} more link(s) (see interactive SVG export)`]
+          : []),
+      ]
+    : [`- AV signal rig: ${NA} (no projectors or persisted AV rig in snapshot)`];
 
   const lines: string[] = [
     '# VeldLux A4 rider (technical rider summary)',
@@ -159,6 +180,10 @@ export function riderToText(
     '## Projector QC (planning estimates)',
     '',
     ...qLines,
+    '',
+    '## AV Signal Chain Routing',
+    '',
+    ...routingLines,
     '',
     '## Assumptions',
     '',

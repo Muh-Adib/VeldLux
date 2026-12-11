@@ -25,6 +25,7 @@ import {
   inventoryToCsv,
   MEDIA_SERVER_CATALOG,
   POWER_CONTROL_LABELS,
+  renderSignalChainDiagramSvg,
   resolveRackPosition,
   sampleAcousticSplGrid,
   simulateStageLightingScenario,
@@ -114,6 +115,10 @@ export const EquipmentInventoryPanel: React.FC<{
   const rackPos = resolveRackPosition(project);
   const rigLocked = Boolean(project.avRig?.locked);
   const [rigEditorOpen, setRigEditorOpen] = React.useState(false);
+  const [diagramOpen, setDiagramOpen] = React.useState(false);
+  const [diagramZoom, setDiagramZoom] = React.useState(1);
+  const [diagramPan, setDiagramPan] = React.useState({ x: 0, y: 0 });
+  const [selectedRigNodeId, setSelectedRigNodeId] = React.useState<string | null>(null);
   const effectiveRig = React.useMemo(
     () =>
       project.avRig ??
@@ -134,6 +139,42 @@ export const EquipmentInventoryPanel: React.FC<{
       ),
     [effectiveRig.nodes],
   );
+  const diagramSvg = React.useMemo(
+    () => (diagramOpen ? renderSignalChainDiagramSvg(effectiveRig, project) : ''),
+    [diagramOpen, effectiveRig, project],
+  );
+  const handleDownloadDiagramSvg = () => {
+    const svg = renderSignalChainDiagramSvg(effectiveRig, project);
+    download(svg, `signal-chain-${effectiveRevision}.svg`, 'image/svg+xml;charset=utf-8');
+  };
+  const handleDownloadDiagramPng = () => {
+    const svg = renderSignalChainDiagramSvg(effectiveRig, project);
+    const svgBlob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width || 1840;
+      canvas.height = img.height || 640;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((pngBlob) => {
+          if (pngBlob) {
+            const pngUrl = URL.createObjectURL(pngBlob);
+            const a = document.createElement('a');
+            a.href = pngUrl;
+            a.download = `signal-chain-${effectiveRevision}.png`;
+            a.click();
+            URL.revokeObjectURL(pngUrl);
+          }
+        }, 'image/png');
+      }
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
+  };
 
   const snapshotDate = new Date().toISOString().slice(0, 10);
   const download = (data: Uint8Array | string, filename: string, mime: string) => {
@@ -395,6 +436,14 @@ export const EquipmentInventoryPanel: React.FC<{
             >
               {rigEditorOpen ? 'Hide Rig Editor' : `Edit Rig (${editableNodes.length})`}
             </button>
+            <button
+              type="button"
+              data-testid="av-rig-diagram-toggle"
+              onClick={() => setDiagramOpen((v) => !v)}
+              className="rounded border border-white/[0.12] bg-[#0C0D10] px-1.5 py-0.5 text-[9px] text-[#2EE6A6] hover:border-[#2EE6A6]/45"
+            >
+              {diagramOpen ? 'Hide Diagram' : 'Routing Diagram'}
+            </button>
           </div>
           {rigDiff?.hasChanges && (
             <span
@@ -469,6 +518,102 @@ export const EquipmentInventoryPanel: React.FC<{
                 </div>
               );
             })}
+          </div>
+        )}
+        {diagramOpen && (
+          <div
+            data-testid="av-routing-diagram-panel"
+            className="space-y-1.5 rounded-lg border border-white/[0.1] bg-[#0C0D10] p-1.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-1 text-[9px]">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-label="Zoom out diagram"
+                  onClick={() => setDiagramZoom((z) => Math.max(0.6, Number((z - 0.2).toFixed(1))))}
+                  className="rounded border border-white/[0.12] px-1.5 py-0.5 text-[#A6ABB8] hover:text-[#F5F6FA]"
+                >
+                  −
+                </button>
+                <span className="font-mono text-[#A6ABB8]">{Math.round(diagramZoom * 100)}%</span>
+                <button
+                  type="button"
+                  aria-label="Zoom in diagram"
+                  onClick={() => setDiagramZoom((z) => Math.min(2.2, Number((z + 0.2).toFixed(1))))}
+                  className="rounded border border-white/[0.12] px-1.5 py-0.5 text-[#A6ABB8] hover:text-[#F5F6FA]"
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  aria-label="Pan left"
+                  onClick={() => setDiagramPan((p) => ({ ...p, x: p.x - 40 }))}
+                  className="rounded border border-white/[0.12] px-1 py-0.5 text-[#A6ABB8] hover:text-[#F5F6FA]"
+                >
+                  ←
+                </button>
+                <button
+                  type="button"
+                  aria-label="Pan right"
+                  onClick={() => setDiagramPan((p) => ({ ...p, x: p.x + 40 }))}
+                  className="rounded border border-white/[0.12] px-1 py-0.5 text-[#A6ABB8] hover:text-[#F5F6FA]"
+                >
+                  →
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDiagramZoom(1);
+                    setDiagramPan({ x: 0, y: 0 });
+                  }}
+                  className="rounded border border-white/[0.12] px-1 py-0.5 text-[#A6ABB8] hover:text-[#F5F6FA]"
+                >
+                  Fit
+                </button>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  data-testid="download-diagram-svg"
+                  onClick={handleDownloadDiagramSvg}
+                  className="rounded border border-[#2EE6A6]/35 bg-[#2EE6A6]/10 px-1.5 py-0.5 text-[#2EE6A6]"
+                >
+                  SVG
+                </button>
+                <button
+                  type="button"
+                  data-testid="download-diagram-png"
+                  onClick={handleDownloadDiagramPng}
+                  className="rounded border border-[#67E8F9]/35 bg-[#67E8F9]/10 px-1.5 py-0.5 text-[#67E8F9]"
+                >
+                  PNG
+                </button>
+              </div>
+            </div>
+            <div
+              className="max-h-56 overflow-auto rounded border border-white/[0.06] bg-[#0C0D10]"
+              onClick={(e) => {
+                const targetEl = (e.target as HTMLElement | null)?.closest?.('[data-node-id]') as HTMLElement | null;
+                if (!targetEl) return;
+                const nodeId = targetEl.getAttribute('data-node-id');
+                const refId = targetEl.getAttribute('data-ref-entity-id');
+                if (nodeId) setSelectedRigNodeId(nodeId);
+                if (refId && onSelectObject) onSelectObject(refId);
+              }}
+            >
+              <div
+                style={{
+                  transform: `translate(${diagramPan.x}px, ${diagramPan.y}px) scale(${diagramZoom})`,
+                  transformOrigin: 'top left',
+                }}
+                dangerouslySetInnerHTML={{ __html: diagramSvg }}
+              />
+            </div>
+            {selectedRigNodeId && (
+              <div className="font-mono text-[9px] text-[#67E8F9]">
+                Node: {effectiveRig.nodes.find((n) => n.id === selectedRigNodeId)?.label ?? selectedRigNodeId}
+              </div>
+            )}
           </div>
         )}
         {signalAudit.findings.slice(0, 3).map((f) => (
