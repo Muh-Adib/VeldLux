@@ -1,5 +1,6 @@
 import { AUDIO_CATALOG } from './catalogs/audio';
-import type { AudioEquipmentSpec, StageFixture, Vec3, VeldLuxProject } from './types';
+import { raycastVenue } from './geometry';
+import type { AudienceZone, AudioEquipmentSpec, StageFixture, Vec3, VeldLuxProject, Venue } from './types';
 
 export interface AcousticGridPoint {
   x: number;
@@ -8,6 +9,7 @@ export interface AcousticGridPoint {
   splDb: number;
   peakMaxSplDb?: number;
   headroomDb?: number;
+  zoneId?: string;
 }
 
 export interface AcousticSimulationReport {
@@ -17,6 +19,8 @@ export interface AcousticSimulationReport {
   targetSplDb: number;
   crestFactorDb?: number;
   operatingLevelDb?: number;
+  cellSizeM?: { x: number; z: number };
+  clampedByMaxGrid?: boolean;
   points: AcousticGridPoint[];
   minSplDb: number | null;
   avgSplDb: number | null;
@@ -219,13 +223,43 @@ export function sumIncoherentSplDb(splValues: number[]): number {
   return energy > 0 ? 10 * Math.log10(energy) : 0;
 }
 
+function pointInPolygonXZ(x: number, z: number, poly: Array<{ x: number; z: number }>): boolean {
+  if (poly.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i]!.x;
+    const zi = poly[i]!.z;
+    const xj = poly[j]!.x;
+    const zj = poly[j]!.z;
+    const intersect = zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function resolveAcousticFloorY(x: number, z: number, venue: Venue): number {
+  const origin: Vec3 = { x, y: Math.max(venue.bounds.max.y - 0.05, venue.bounds.min.y + 0.5), z };
+  const hit = raycastVenue(origin, { x: 0, y: -1, z: 0 }, venue, ['receiver']);
+  if (hit.hit && Number.isFinite(hit.hitPoint.y) && hit.hitPoint.y < venue.bounds.max.y - 0.25) {
+    return hit.hitPoint.y;
+  }
+  if (venue.floorZones?.length) {
+    const fz = venue.floorZones.find((zone) => x >= zone.minX && x <= zone.maxX && z >= zone.minZ && z <= zone.maxZ);
+    if (fz && Number.isFinite(fz.floorY)) return fz.floorY;
+  }
+  return venue.bounds.min.y;
+}
+
 /**
- * Samples audience ear-height SPL across venue floor XZ bounds using incoherent summation.
+ * Samples audience ear-height SPL across audience zones / walkable floor bounds using incoherent summation.
  */
 export function sampleAcousticSplGrid(
   project: VeldLuxProject,
   options: {
     earHeightM?: number;
+    earHeightOffsetM?: number;
+    posture?: 'seated' | 'standing';
+    audienceZones?: AudienceZone[];
     stepM?: number;
     targetSplDb?: number;
     crestFactorDb?: number;
@@ -236,7 +270,10 @@ export function sampleAcousticSplGrid(
 ): AcousticSimulationReport {
   const speakers = project.fixtures.filter((f) => f.kind === 'audio-speaker');
   const activeSpeakers = speakers.filter((f) => f.power);
-  const earHeightM = options.earHeightM ?? project.venue.bounds.min.y + 1.5;
+  const defaultOffset =
+    options.earHeightOffsetM ??
+    (options.posture === 'standing' ? 1.6 : options.posture === 'seated' ? 1.2 : 1.5);
+  const earHeightM = options.earHeightM ?? project.venue.bounds.min.y + defaultOffset;
   const stepM = Math.max(0.5, options.stepM ?? 2.0);
   const targetSplDb = options.targetSplDb ?? 85;
   const crestFactorDb = options.crestFactorDb ?? (options.programType === 'speech' ? 12 : 14);
@@ -245,8 +282,19 @@ export function sampleAcousticSplGrid(
   const { min, max } = project.venue.bounds;
   const spanX = Math.max(1, max.x - min.x);
   const spanZ = Math.max(1, max.z - min.z);
-  const nx = Math.min(32, Math.max(3, Math.ceil(spanX / stepM)));
-  const nz = Math.min(32, Math.max(3, Math.ceil(spanZ / stepM)));
+  const rawNx = Math.ceil(spanX / stepM);
+  const rawNz = Math.ceil(spanZ / stepM);
+  const clampedByMaxGrid = rawNx > 32 || rawNz > 32;
+  const nx = Math.min(32, Math.max(3, rawNx));
+  const nz = Math.min(32, Math.max(3, rawNz));
+  const cellSizeM = {
+    x: Math.round((spanX / nx) * 1000) / 1000,
+    z: Math.round((spanZ / nz) * 1000) / 1000,
+  };
+
+  const zones = options.audienceZones ?? project.audienceZones ?? [];
+  const hasExplicitZones = zones.length > 0;
+  const floorZones = project.venue.floorZones ?? [];
 
   const points: AcousticGridPoint[] = [];
   if (activeSpeakers.length > 0) {
@@ -254,7 +302,25 @@ export function sampleAcousticSplGrid(
       const x = min.x + ((ix + 0.5) / nx) * spanX;
       for (let iz = 0; iz < nz; iz++) {
         const z = min.z + ((iz + 0.5) / nz) * spanZ;
-        const listener = { x, y: earHeightM, z };
+        let zoneId: string | undefined;
+        let ptOffset = defaultOffset;
+        if (hasExplicitZones) {
+          const matchedZone = zones.find((zn) => pointInPolygonXZ(x, z, zn.polygonXZ));
+          if (!matchedZone) continue;
+          zoneId = matchedZone.id;
+          ptOffset =
+            options.earHeightOffsetM ??
+            matchedZone.earHeightOffsetM ??
+            (matchedZone.posture === 'standing' ? 1.6 : matchedZone.posture === 'seated' ? 1.2 : defaultOffset);
+        } else if (floorZones.length > 0) {
+          const inFloor = floorZones.some((fz) => x >= fz.minX && x <= fz.maxX && z >= fz.minZ && z <= fz.maxZ);
+          if (!inFloor) continue;
+        }
+        const y =
+          options.earHeightM !== undefined
+            ? options.earHeightM
+            : resolveAcousticFloorY(x, z, project.venue) + ptOffset;
+        const listener = { x, y, z };
         const contribs = activeSpeakers.map((sp) =>
           computeSpeakerPointSplDb(sp, listener, resolveAudioSpecForFixture(sp), {
             operatingLevelDb,
@@ -276,11 +342,12 @@ export function sampleAcousticSplGrid(
         const headroomDb = Math.round((peakMaxSplDb - (targetSplDb + crestFactorDb)) * 10) / 10;
         points.push({
           x: Math.round(x * 100) / 100,
-          y: Math.round(earHeightM * 100) / 100,
+          y: Math.round(y * 100) / 100,
           z: Math.round(z * 100) / 100,
           splDb: Math.round(sumIncoherentSplDb(contribs) * 10) / 10,
           peakMaxSplDb,
           headroomDb,
+          ...(zoneId ? { zoneId } : {}),
         });
       }
     }
@@ -310,6 +377,8 @@ export function sampleAcousticSplGrid(
     targetSplDb,
     crestFactorDb,
     operatingLevelDb,
+    cellSizeM,
+    clampedByMaxGrid,
     points,
     minSplDb,
     avgSplDb,

@@ -861,6 +861,14 @@ export interface ScaleFigure {
   castsShadow?: boolean;
 }
 
+export interface AudienceZone {
+  id: string;
+  name: string;
+  polygonXZ: Array<{ x: number; z: number }>;
+  posture?: 'seated' | 'standing';
+  earHeightOffsetM?: number;
+}
+
 export interface VeldLuxProject {
   version: '2.0';
   revision?: number;
@@ -905,6 +913,8 @@ export interface VeldLuxProject {
   avRig?: AvRigState;
   /** Phase 7: Optional 3D tracking/depth sensors placed in venue. */
   sensors?: SensorHead[];
+  /** Optional acoustic/audience polygon zones for zonal SPL & delay alignment. */
+  audienceZones?: AudienceZone[];
 }
 
 export interface SensorSpec extends EquipmentBase {

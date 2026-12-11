@@ -255,4 +255,57 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
     expect(report.avgHeadroomDb).not.toBeNull();
     expect(typeof report.points[0]?.headroomDb).toBe('number');
   });
+
+  test('B2: filters grid by audienceZones polygon, computes seated/standing ear height & reports grid cell clamping', () => {
+    const project = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    project.venue = {
+      ...project.venue,
+      bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 30, y: 5, z: 30 } },
+    };
+    project.fixtures = [
+      hydrateStageFixture({
+        id: 'b2-spk',
+        name: 'B2 Main',
+        kind: 'audio-speaker',
+        specId: 'jbl-eon712',
+        position: { x: 15, y: 4, z: 2 },
+        target: { x: 15, y: 1.5, z: 15 },
+      }),
+    ];
+    project.audienceZones = [
+      {
+        id: 'zone-seats',
+        name: 'Seated Audience',
+        posture: 'seated',
+        polygonXZ: [
+          { x: 4, z: 8 },
+          { x: 16, z: 8 },
+          { x: 16, z: 22 },
+          { x: 4, z: 22 },
+        ],
+      },
+    ];
+
+    // stepM=0.5 over 30x30m exceeds 32x32 max -> clampedByMaxGrid=true, cellSizeM ≈ 0.94m
+    const report = sampleAcousticSplGrid(project, { stepM: 0.5 });
+    expect(report.clampedByMaxGrid).toBe(true);
+    expect(report.cellSizeM!.x).toBeGreaterThan(0.9);
+    expect(report.points.length).toBeGreaterThan(0);
+    for (const pt of report.points) {
+      expect(pt.x).toBeGreaterThanOrEqual(4);
+      expect(pt.x).toBeLessThanOrEqual(16);
+      expect(pt.z).toBeGreaterThanOrEqual(8);
+      expect(pt.z).toBeLessThanOrEqual(22);
+      // seated posture = floor 0 + 1.2 m
+      expect(pt.y).toBeCloseTo(1.2, 2);
+    }
+
+    // standing posture = floor 0 + 1.6 m
+    const standingReport = sampleAcousticSplGrid(project, {
+      stepM: 2.0,
+      audienceZones: [{ ...project.audienceZones[0]!, posture: 'standing' }],
+    });
+    expect(standingReport.clampedByMaxGrid).toBe(false);
+    expect(standingReport.points[0]!.y).toBeCloseTo(1.6, 2);
+  });
 });
