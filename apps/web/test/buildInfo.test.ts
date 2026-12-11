@@ -26,6 +26,23 @@ describe('Tahap 0 — build revision verification & LiveSync host gating', () =>
     expect(parsed.version).toBe('2.0.0');
     expect(parsed.sha).toBe('c4e7727');
     expect(parsed.app).toBe('veldlux');
+
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    try {
+      (globalThis as { window?: { __VELDLUX_BUILD__?: unknown } }).window = {
+        __VELDLUX_BUILD__: {
+          app: 'veldlux',
+          version: '2.0.1',
+          sha: '97f1fda',
+          builtAt: '2026-12-11T04:00:00.000Z',
+        },
+      };
+      const runtimeResolved = getBuildInfo();
+      expect(runtimeResolved.sha).toBe('97f1fda');
+      expect(runtimeResolved.version).toBe('2.0.1');
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
   });
 
   test('shouldAutoConnectLiveSync enables localhost/explicit ?mcp=1 and stays quiet on public staging', () => {

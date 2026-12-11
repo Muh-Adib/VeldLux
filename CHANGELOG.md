@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - _No unreleased changes yet._
 
+## [2.0.1] - 2026-12-11
+
+### Fixed
+- Removed Docker `.git` copy that failed in Coolify's stripped build context and added runtime `SOURCE_COMMIT` resolution for `/version.json` and `window.__VELDLUX_BUILD__` in `packages/mcp-server/src/bridge.ts`.
+
 ## [2.0.0] - 2026-12-11
 
 ### Added

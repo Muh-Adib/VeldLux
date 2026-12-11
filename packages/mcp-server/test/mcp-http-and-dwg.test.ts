@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { createProjectFromPreset, ProjectStore, resolveDwg2DxfBinary } from '@veldlux/core';
-import { startLiveSyncBridge } from '../src/bridge';
+import { resolveServedBuildInfo, startLiveSyncBridge } from '../src/bridge';
 import { createVeldLuxMcpServer, MCP_TOOL_COUNT } from '../src/server';
 
 const SAMPLE_DXF = [
@@ -314,6 +314,59 @@ describe('Unified HTTP MCP (/mcp), CAD Converter (/api/cad/dwg-to-dxf), and Stat
     } finally {
       bridge.server.stop(true);
       rmSync(tempStatic, { recursive: true, force: true });
+    }
+  });
+
+  test('resolveServedBuildInfo and static server override dev/unknown sha from runtime SOURCE_COMMIT', async () => {
+    const tempStatic = mkdtempSync(join(tmpdir(), 'veldlux-buildinfo-runtime-'));
+    writeFileSync(
+      join(tempStatic, 'index.html'),
+      '<!doctype html><html><head><title>PrismLux</title></head><body>App</body></html>',
+    );
+    writeFileSync(
+      join(tempStatic, 'version.json'),
+      JSON.stringify({ app: 'veldlux', version: '2.0.1', sha: 'dev', builtAt: '2026-12-11T00:00:00.000Z' }),
+    );
+
+    const direct = resolveServedBuildInfo(tempStatic, {
+      SOURCE_COMMIT: '97f1fda43ce3a5f12974a387efef955085e27bed',
+    });
+    expect(direct.sha).toBe('97f1fda');
+    expect(direct.version).toBe('2.0.1');
+
+    const prevSourceCommit = process.env.SOURCE_COMMIT;
+    process.env.SOURCE_COMMIT = 'abc1234deadbeef';
+    const rootStore = new ProjectStore(createProjectFromPreset('blank-studio', { startWithoutGroups: true }));
+    const bridge = startLiveSyncBridge(rootStore, {
+      port: 0,
+      staticDir: tempStatic,
+      requireAuth: false,
+      createMcpServer: (targetStore) => createVeldLuxMcpServer(targetStore),
+      toolCount: MCP_TOOL_COUNT,
+    });
+
+    try {
+      const base = `http://127.0.0.1:${bridge.server.port}`;
+      const verRes = await fetch(`${base}/version.json`);
+      expect(verRes.status).toBe(200);
+      const verJson = (await verRes.json()) as { app: string; version: string; sha: string };
+      expect(verJson.app).toBe('veldlux');
+      expect(verJson.version).toBe('2.0.1');
+      expect(verJson.sha).toBe('abc1234');
+
+      const htmlRes = await fetch(`${base}/`);
+      expect(htmlRes.status).toBe(200);
+      const html = await htmlRes.text();
+      expect(html).toContain('window.__VELDLUX_BUILD__=');
+      expect(html).toContain('"sha":"abc1234"');
+    } finally {
+      bridge.server.stop(true);
+      rmSync(tempStatic, { recursive: true, force: true });
+      if (prevSourceCommit === undefined) {
+        delete process.env.SOURCE_COMMIT;
+      } else {
+        process.env.SOURCE_COMMIT = prevSourceCommit;
+      }
     }
   });
 });

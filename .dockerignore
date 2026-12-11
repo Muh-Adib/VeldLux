@@ -2,10 +2,7 @@ node_modules
 apps/*/node_modules
 packages/*/node_modules
 apps/web/dist
-.git/*
-!.git/HEAD
-!.git/refs
-!.git/packed-refs
+.git
 .termul
 Sample Project Test
 data/magic-splash/tests

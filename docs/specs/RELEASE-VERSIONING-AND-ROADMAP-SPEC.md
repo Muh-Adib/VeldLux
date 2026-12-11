@@ -17,8 +17,9 @@ At build time (`apps/web/vite.config.ts`), `resolveBuildMeta()` reads the root `
 
 1. `VITE_BUILD_SHA` or `SOURCE_COMMIT` (when set and not `unknown`)
 2. `git rev-parse --short=7 HEAD`
-3. Pure-FS fallback reading `.git/HEAD` and `.git/refs/*` or `.git/packed-refs` (copied only into the `Dockerfile` `builder` stage, excluded from `runtime`)
-4. `'dev'` only for broken/non-git local sandboxes
+3. Pure-FS fallback reading `.git/HEAD` and `.git/refs/*` or `.git/packed-refs` for local workspace builds
+4. Runtime Coolify fallback in `packages/mcp-server/src/bridge.ts` (`resolveServedBuildInfo`): when `dist/version.json` has `sha` missing/`'dev'`/`'unknown'`, overrides with `process.env.SOURCE_COMMIT` / `VITE_BUILD_SHA` (7 chars) for both `/version.json` and HTML `window.__VELDLUX_BUILD__` injection
+5. `'dev'` only when neither build-time nor runtime commit metadata is present
 
 `BuildInfo` exposed via `/version.json` and `window.__VELDLUX_BUILD__`:
 
