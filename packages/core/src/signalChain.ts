@@ -222,15 +222,50 @@ export function synthesizeAvRigForProject(
       });
     });
   } else if (method === 'mediaserver-gpu') {
-    const controllerCount = Math.max(1, Math.ceil(Math.max(1, heads.length) / 4));
-    nodes.push({
-      id: 'node-ms-primary',
-      label: 'Media Server (Resolume / Quadro Sync)',
-      category: 'media-server',
-      specId: 'workstation-4dp-sync-node',
-    });
+    const wsSpec = MEDIA_SERVER_CATALOG['workstation-4dp-sync-node'];
+    const ctrlSpec = DISPLAY_CONTROLLER_CATALOG['datapath-fx4-dp'];
+    const wsOutputs = Math.max(1, wsSpec?.gpuOutputsMax ?? 4);
+    const ctrlOutputs = Math.max(1, ctrlSpec?.outputCount ?? 4);
+    const controllerCount = Math.max(1, Math.ceil(Math.max(1, heads.length) / ctrlOutputs));
+    const workstationCount = Math.max(1, Math.ceil(controllerCount / wsOutputs));
+
+    for (let w = 0; w < workstationCount; w++) {
+      const wsId = `node-ms-${w + 1}`;
+      nodes.push({
+        id: wsId,
+        label: `Media Server #${w + 1} (Resolume / Quadro Sync)`,
+        category: 'media-server',
+        specId: 'workstation-4dp-sync-node',
+      });
+      if (w > 0) {
+        links.push({
+          id: `link-ms-genlock-${w}`,
+          fromNodeId: 'node-ms-1',
+          toNodeId: wsId,
+          signal: 'sync',
+          connectorFrom: 'BNC',
+          connectorTo: 'BNC',
+          cableSpecId: 'cable-bnc-genlock-50m',
+          lengthM: 3.0,
+        });
+      }
+      if (workstationCount > 1) {
+        links.push({
+          id: `link-ms-lan-${w + 1}`,
+          fromNodeId: wsId,
+          toNodeId: allocSwitchPort(),
+          signal: 'control',
+          connectorFrom: 'RJ45',
+          connectorTo: 'RJ45',
+          cableSpecId: 'cable-cat6a-stp-100m',
+          lengthM: 2.0,
+        });
+      }
+    }
+
     for (let c = 0; c < controllerCount; c++) {
       const cid = `node-ctrl-${c + 1}`;
+      const wsIdx = Math.floor(c / wsOutputs);
       nodes.push({
         id: cid,
         label: `Display Controller #${c + 1} (Datapath Fx4/DP)`,
@@ -239,7 +274,7 @@ export function synthesizeAvRigForProject(
       });
       links.push({
         id: `link-ms-ctrl-${c + 1}`,
-        fromNodeId: 'node-ms-primary',
+        fromNodeId: `node-ms-${wsIdx + 1}`,
         toNodeId: cid,
         signal: 'video',
         connectorFrom: 'DisplayPort',
@@ -249,7 +284,7 @@ export function synthesizeAvRigForProject(
       });
     }
     heads.forEach((h, idx) => {
-      const ctrlIdx = Math.floor(idx / 4);
+      const ctrlIdx = Math.floor(idx / ctrlOutputs);
       const len = estimateCableLengthM(rack, h.position);
       links.push({
         id: `link-vid-${idx + 1}`,
@@ -560,26 +595,56 @@ export function auditSignalChain(
     }
   }
 
-  // Output capacity on single direct host without splitters/switches
-  const videoOutNodes = rig.nodes.filter((n) => n.category === 'media-server' || n.category === 'display-controller');
-  let totalVideoOuts = 0;
-  for (const vn of videoOutNodes) {
-    const ms = vn.specId ? MEDIA_SERVER_CATALOG[vn.specId] : undefined;
-    const dc = vn.specId ? DISPLAY_CONTROLLER_CATALOG[vn.specId] : undefined;
-    if (dc) totalVideoOuts += dc.outputCount;
-    else if (ms?.gpuOutputsMax) totalVideoOuts += ms.gpuOutputsMax;
+  // Per-node video port capacity graph check across ALL distribution topologies
+  const outVideoCountByNode = new Map<string, number>();
+  const inVideoCountByNode = new Map<string, number>();
+  for (const link of rig.links) {
+    if (link.signal !== 'video') continue;
+    outVideoCountByNode.set(link.fromNodeId, (outVideoCountByNode.get(link.fromNodeId) ?? 0) + 1);
+    inVideoCountByNode.set(link.toNodeId, (inVideoCountByNode.get(link.toNodeId) ?? 0) + 1);
   }
-  if (
-    (rig.method === 'direct-hdmi' || rig.method === 'multi-pc-cluster') &&
-    project.projectors.length > totalVideoOuts
-  ) {
-    findings.push({
-      id: 'out-cap-exceeded',
-      severity: 'error',
-      category: 'output-capacity',
-      message: `${project.projectors.length} projectors exceed ${totalVideoOuts} physical GPU/display outputs on provisioned nodes.`,
-      recommendation: 'Add cluster render nodes or Datapath Fx4 / Matrox QuadHead2Go splitters.',
-    });
+
+  for (const node of rig.nodes) {
+    if (
+      node.category !== 'media-server' &&
+      node.category !== 'display-controller' &&
+      node.category !== 'av-over-ip'
+    ) {
+      continue;
+    }
+    const ms = node.specId ? MEDIA_SERVER_CATALOG[node.specId] : undefined;
+    const dc = node.specId ? DISPLAY_CONTROLLER_CATALOG[node.specId] : undefined;
+    const avoip = node.specId ? AVOIP_CATALOG[node.specId] : undefined;
+    const maxOut = dc
+      ? dc.outputCount
+      : ms?.gpuOutputsMax != null
+        ? ms.gpuOutputsMax
+        : avoip
+          ? 1
+          : null;
+    const maxIn = dc ? 1 : avoip ? 1 : null;
+    const usedOut = outVideoCountByNode.get(node.id) ?? 0;
+    const usedIn = inVideoCountByNode.get(node.id) ?? 0;
+
+    if (maxOut !== null && usedOut > maxOut) {
+      findings.push({
+        id: `out-cap-${node.id}`,
+        severity: 'error',
+        category: 'output-capacity',
+        message: `Node "${node.label}" drives ${usedOut} outgoing video link(s), exceeding its ${maxOut} output port(s) (out-cap-exceeded).`,
+        recommendation: 'Add additional render workstations or display splitters so each node stays within its output limit.',
+        affectedIds: [node.id],
+      });
+    }
+    if (maxIn !== null && usedIn > maxIn) {
+      findings.push({
+        id: `in-cap-${node.id}`,
+        severity: 'error',
+        category: 'output-capacity',
+        message: `Node "${node.label}" receives ${usedIn} incoming video feed(s), exceeding its ${maxIn} input port(s) (out-cap-exceeded).`,
+        affectedIds: [node.id],
+      });
+    }
   }
 
   // Switch port & SDVoE bandwidth check

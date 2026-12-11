@@ -135,4 +135,66 @@ describe('Phase 5 — AV signal chain engine, MCB power circuits & 30-projector 
     store.redo();
     expect(store.getState().avRig?.method).toBe('distributed-player');
   });
+
+  test('A1: enforces per-node GPU/splitter output capacity and scales workstations on mediaserver-gpu', () => {
+    const base = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    base.venue = { ...base.venue, bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 20, y: 5, z: 12 } } };
+
+    // 4 projectors -> 1 workstation + 1 Fx4 controller
+    const p4 = {
+      ...base,
+      projectors: Array.from({ length: 4 }, (_, i) =>
+        hydrateProjectorHead({
+          id: `pj4-${i + 1}`,
+          name: `PJ ${i + 1}`,
+          groupId: 'g1',
+          specId: 'epson-eb-l210sf',
+          position: { x: 2 + i * 2, y: 3, z: 2 },
+        }),
+      ),
+    };
+    const rig4 = synthesizeAvRigForProject(p4, 'mediaserver-gpu');
+    expect(rig4.nodes.filter((n) => n.category === 'media-server').length).toBe(1);
+    expect(rig4.nodes.filter((n) => n.category === 'display-controller').length).toBe(1);
+    expect(auditSignalChain(p4, rig4).valid).toBe(true);
+
+    // 30 projectors -> 8 Fx4 controllers -> >= 2 workstations (max 4 outputs each) + genlock sync
+    const p30 = {
+      ...base,
+      projectors: Array.from({ length: 30 }, (_, i) =>
+        hydrateProjectorHead({
+          id: `pj30-${i + 1}`,
+          name: `PJ ${i + 1}`,
+          groupId: 'g1',
+          specId: 'epson-eb-l210sf',
+          position: { x: 1 + (i % 15) * 1.2, y: 3, z: 2 },
+        }),
+      ),
+    };
+    const rig30 = synthesizeAvRigForProject(p30, 'mediaserver-gpu');
+    const msNodes = rig30.nodes.filter((n) => n.category === 'media-server');
+    expect(msNodes.length).toBeGreaterThanOrEqual(2);
+    for (const ms of msNodes) {
+      const outVideoLinks = rig30.links.filter((l) => l.fromNodeId === ms.id && l.signal === 'video');
+      expect(outVideoLinks.length).toBeLessThanOrEqual(4);
+    }
+    expect(rig30.links.some((l) => l.signal === 'sync')).toBe(true);
+    expect(auditSignalChain(p30, rig30).valid).toBe(true);
+
+    // Crafted invalid topology: 1 workstation driving 5 Fx4 controllers (20 projectors) MUST fail audit
+    const p20 = { ...base, projectors: p30.projectors.slice(0, 20) };
+    const overloadedRig = synthesizeAvRigForProject(p20, 'mediaserver-gpu');
+    const brokenRig = {
+      ...overloadedRig,
+      nodes: overloadedRig.nodes.filter((n) => n.id === 'node-ms-1' || n.category !== 'media-server'),
+      links: overloadedRig.links.map((l) =>
+        l.signal === 'video' && l.toNodeId.startsWith('node-ctrl-')
+          ? { ...l, fromNodeId: 'node-ms-1' }
+          : l,
+      ),
+    };
+    const brokenAudit = auditSignalChain(p20, brokenRig);
+    expect(brokenAudit.valid).toBe(false);
+    expect(brokenAudit.findings.some((f) => f.category === 'output-capacity' && f.severity === 'error')).toBe(true);
+  });
 });
