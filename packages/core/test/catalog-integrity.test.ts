@@ -371,4 +371,14 @@ describe('Phase 1 — Catalog integrity, explicit unresolved specs & keystone pi
     expect(csv.toLowerCase()).toContain('vat_basis');
     expect(csv).toContain('PPN');
   });
+
+  test('C3-C4: EB-L210SF uses peak 260W powerWatts for sizing, dated official offset sources, and documented ID price variance', () => {
+    const l210sf = resolveProjectorSpec('epson-eb-l210sf').spec;
+    expect(l210sf.powerWatts).toBe(260);
+    expect(l210sf.powerWattsMax).toBe(260);
+    expect(l210sf.specSources?.some((s) => s.kind === 'official' && s.url.startsWith('https://'))).toBe(true);
+    expect(l210sf.notes?.toLowerCase()).toContain('11:1');
+    expect(l210sf.prices?.[0]?.variantNote?.toLowerCase()).toContain('ppn');
+    expect(l210sf.prices?.[0]?.variantNote?.toLowerCase()).toContain('garansi');
+  });
 });

@@ -47,7 +47,7 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     digitalShiftMaxPct: 15,
     ecoLumensPct: 70,
     screenSizeDiagInchRange: [55, 125],
-    powerWatts: 201,
+    powerWatts: 260,
     powerWattsMax: 260,
     nativeContrast: 2500000,
     dimensionsMm: [325, 337, 90],
@@ -92,7 +92,8 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
         sourceName: 'Mbizmarket (Global Store)',
         checkedAt: VERIFIED_AT,
         inStock: true,
-        variantNote: 'Incl. PPN 11% (base Rp34,408,000 + PPN Rp3,784,880)',
+        variantNote:
+          'Incl. PPN 11% (base Rp34.408.000 + PPN Rp3.784.880), garansi resmi Epson Indonesia 3 tahun (selisih vs listing marketplace ~Rp28,9–30,5 jt bergantung PPN/faktur pajak & cakupan garansi resmi)',
         vatIncluded: true,
         vatRatePct: 11,
       },
@@ -105,9 +106,9 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
       },
     ],
     provenance: 'manufacturer-verified',
-    sourceRef: 'Epson Official PowerLite / EB-L210SF Specifications (V11HA75020 / V11HA75080 / V11HA75052)',
+    sourceRef: 'Epson Official PowerLite / EB-L210SF Specifications (260W max / 201W normal, offset 11:1)',
     notes:
-      '4000 lm 3LCD laser (2800 lm eco; 201 W normal / 260 W max / 144 W eco). Fixed 0.45:1 optical lens with 1.0–1.35x Digital Zoom yielding 0.45–0.61:1 throw range. Datasheet offset ratio 11:1 -> ~92% projection offset (+42% optical center offset; horizontal keystone ±15° / vertical ±15°, Quick Corner & Arc Correction).',
+      '4000 lm 3LCD laser (2800 lm eco; 260 W max normal / 201 W normal / 144 W eco; 884 BTU/hr max). Fixed 0.45:1 optical lens with 1.0–1.35x Digital Zoom yielding 0.45–0.61:1 throw range. Official Epson offset ratio 11:1 (10.6:-1 regional spec) -> ~92% projection offset (+42% optical center offset; horizontal keystone ±15° / vertical ±15°, Quick Corner & Arc Correction).',
   },
   'epson-eb-l210sw': {
     id: 'epson-eb-l210sw',
