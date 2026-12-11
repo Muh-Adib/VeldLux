@@ -230,4 +230,43 @@ describe('Phase 1 — Catalog integrity, explicit unresolved specs & keystone pi
     expect(l210?.unitPriceIdr).toBe(expectedL210);
     expect(l210?.priceSourceUrl).toBe(expectedL210Url);
   });
+
+  test('A9: clips warped/shifted quad to [0,1]^2 unit raster so shift and out-of-raster give exact pixel retention', () => {
+    // 50% digital horizontal shift leaves half the quad outside u > 1 -> ~50% retention + warning
+    const shifted = computeKeystonePixelRetention({
+      resX: 1920,
+      resY: 1200,
+      digitalZoom: 1.0,
+      digitalShiftHPct: 50,
+    });
+    expect(shifted.retentionPct).toBeGreaterThanOrEqual(49);
+    expect(shifted.retentionPct).toBeLessThanOrEqual(51);
+    expect(shifted.warning).toBeTruthy();
+
+    // Digital shrink zoom 0.7 -> 0.49 area (49%)
+    const zoomedOut = computeKeystonePixelRetention({
+      resX: 1920,
+      resY: 1080,
+      digitalZoom: 0.7,
+    });
+    expect(zoomedOut.retentionPct).toBeGreaterThanOrEqual(48.5);
+    expect(zoomedOut.retentionPct).toBeLessThanOrEqual(49.5);
+
+    // Quad completely outside [0,1]^2 -> 0% retention (not clamped to old 5% floor!) + effective res 0 + warning
+    const outside = computeKeystonePixelRetention({
+      resX: 1920,
+      resY: 1080,
+      cornerPin: {
+        enabled: true,
+        sw: { u: 1.2, v: 0.1 },
+        se: { u: 1.8, v: 0.1 },
+        ne: { u: 1.8, v: 0.9 },
+        nw: { u: 1.2, v: 0.9 },
+      },
+    });
+    expect(outside.retentionPct).toBe(0);
+    expect(outside.effectiveResX).toBe(0);
+    expect(outside.effectiveResY).toBe(0);
+    expect(outside.warning).toBeTruthy();
+  });
 });

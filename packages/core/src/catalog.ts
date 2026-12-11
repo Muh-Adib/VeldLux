@@ -509,9 +509,52 @@ export interface KeystonePixelRetentionResult {
   warning?: string;
 }
 
+function clipPolygonToUnitSquare(poly: Vec2[]): Vec2[] {
+  const clipEdge = (
+    input: Vec2[],
+    inside: (p: Vec2) => boolean,
+    intersect: (a: Vec2, b: Vec2) => Vec2,
+  ): Vec2[] => {
+    if (input.length === 0) return [];
+    const output: Vec2[] = [];
+    for (let i = 0; i < input.length; i++) {
+      const curr = input[i]!;
+      const prev = input[(i + input.length - 1) % input.length]!;
+      const currIn = inside(curr);
+      const prevIn = inside(prev);
+      if (currIn) {
+        if (!prevIn) output.push(intersect(prev, curr));
+        output.push(curr);
+      } else if (prevIn) {
+        output.push(intersect(prev, curr));
+      }
+    }
+    return output;
+  };
+
+  const interpLineU = (uBound: number) => (a: Vec2, b: Vec2): Vec2 => {
+    const du = b.u - a.u;
+    if (Math.abs(du) < 1e-12) return { u: uBound, v: a.v };
+    const t = (uBound - a.u) / du;
+    return { u: uBound, v: a.v + t * (b.v - a.v) };
+  };
+  const interpLineV = (vBound: number) => (a: Vec2, b: Vec2): Vec2 => {
+    const dv = b.v - a.v;
+    if (Math.abs(dv) < 1e-12) return { u: a.u, v: vBound };
+    const t = (vBound - a.v) / dv;
+    return { u: a.u + t * (b.u - a.u), v: vBound };
+  };
+
+  let pts = clipEdge(poly, (p) => p.u >= 0, interpLineU(0));
+  pts = clipEdge(pts, (p) => p.u <= 1, interpLineU(1));
+  pts = clipEdge(pts, (p) => p.v >= 0, interpLineV(0));
+  pts = clipEdge(pts, (p) => p.v <= 1, interpLineV(1));
+  return pts;
+}
+
 /**
  * C9: Quantifies effective raster pixel retention after digital keystone, shrink, or 4-corner warp
- * using the shoelace area ratio of the warped quad in `[0..1]^2`.
+ * using the shoelace area ratio of the Sutherland–Hodgman clipped quad in `[0..1]^2`.
  */
 export function computeKeystonePixelRetention(
   head: Pick<
@@ -530,18 +573,18 @@ export function computeKeystonePixelRetention(
     };
   }
 
-  const pts = [quad.sw, quad.se, quad.ne, quad.nw];
+  const clipped = clipPolygonToUnitSquare([quad.sw, quad.se, quad.ne, quad.nw]);
   let cross = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[i]!;
-    const b = pts[(i + 1) % pts.length]!;
+  for (let i = 0; i < clipped.length; i++) {
+    const a = clipped[i]!;
+    const b = clipped[(i + 1) % clipped.length]!;
     cross += a.u * b.v - b.u * a.v;
   }
-  const area = Math.max(0.05, Math.min(1, Math.abs(cross) * 0.5));
+  const area = clipped.length >= 3 ? Math.max(0, Math.min(1, Math.abs(cross) * 0.5)) : 0;
   const linearScale = Math.sqrt(area);
   const retentionPct = Math.round(area * 1000) / 10;
-  const effectiveResX = Math.max(64, Math.round(baseW * linearScale));
-  const effectiveResY = Math.max(64, Math.round(baseH * linearScale));
+  const effectiveResX = area > 0 ? Math.max(1, Math.round(baseW * linearScale)) : 0;
+  const effectiveResY = area > 0 ? Math.max(1, Math.round(baseH * linearScale)) : 0;
 
   return {
     retentionPct,
