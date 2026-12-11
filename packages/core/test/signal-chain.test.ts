@@ -7,6 +7,7 @@ import {
   hydrateProjectorHead,
   importFlxJson,
   ProjectStore,
+  resolveProjectorSpec,
   synthesizeAvRigForProject,
   type InfrastructureMethod,
 } from '../src';
@@ -468,5 +469,46 @@ describe('Phase 5 — AV signal chain engine, MCB power circuits & 30-projector 
     expect(
       badAudit.findings.some((f) => f.id.startsWith('igmp-snooping-required') && f.severity === 'error'),
     ).toBe(true);
+  });
+
+  test('B8: uses displayTech enum and resolveProjectorSpec in blend group audit, flagging unresolved specs', () => {
+    const project = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    project.groups = [
+      {
+        id: 'b8-blend',
+        name: 'B8 Group',
+        orientation: 'wall-front',
+        color: '#2ee6a6',
+        blendEnabled: true,
+        blendCurve: 's-curve',
+        mediaMode: 'calibration-1to1',
+        fitMode: 'stretch',
+      },
+    ];
+    project.projectors = [
+      hydrateProjectorHead({
+        id: 'b8-p1',
+        name: 'Valid Epson',
+        groupId: 'b8-blend',
+        specId: 'epson-eb-l210sf',
+        position: { x: 2, y: 2.5, z: 2 },
+      }),
+      hydrateProjectorHead({
+        id: 'b8-p2',
+        name: 'Unknown Projector',
+        groupId: 'b8-blend',
+        specId: 'unknown-pj-xyz',
+        position: { x: 5, y: 2.5, z: 2 },
+      }),
+    ];
+
+    const audit = auditSignalChain(project);
+    expect(
+      audit.findings.some(
+        (f) => f.id === 'blend-unresolved-spec-b8-p2' && f.severity === 'warning',
+      ),
+    ).toBe(true);
+    expect(resolveProjectorSpec('epson-eb-l210sf').spec.displayTech).toBe('3LCD');
+    expect(resolveProjectorSpec('viewsonic-ls711hd').spec.displayTech).toBe('DLP');
   });
 });

@@ -1,4 +1,4 @@
-import { PROJECTOR_CATALOG, resolveEquipmentMainsDrawW, resolveProjectorSpec } from './catalog';
+import { resolveEquipmentMainsDrawW, resolveProjectorSpec } from './catalog';
 import { AUDIO_CATALOG } from './catalogs/audio';
 import {
   AVOIP_CATALOG,
@@ -167,13 +167,14 @@ export function synthesizeAvRigForProject(
   const sensors = project.sensors ?? [];
 
   for (const h of heads) {
+    const resolved = resolveProjectorSpec(h.specId);
     nodes.push({
       id: `node-proj-${h.id}`,
       label: h.name,
       category: 'projector-endpoint',
       specId: h.specId,
       refEntityId: h.id,
-      pjlinkEnabled: Boolean(PROJECTOR_CATALOG[h.specId]?.control?.pjlink),
+      pjlinkEnabled: Boolean(resolved.resolved && resolved.spec.control?.pjlink),
     });
   }
   for (const s of sensors) {
@@ -1077,15 +1078,30 @@ export function auditSignalChain(
     }
   }
 
-  // Blend group homogeneity (3LCD vs DLP + large lumens delta)
+  // Blend group homogeneity (displayTech enum + resolveProjectorSpec + large lumens delta)
   for (const g of project.groups) {
     const members = project.projectors.filter((p) => p.groupId === g.id);
     if (members.length < 2) continue;
     const techs = new Set<string>();
     const lumensList: number[] = [];
     for (const m of members) {
-      const sp = PROJECTOR_CATALOG[m.specId];
-      if (sp?.technology) techs.add(sp.technology.toLowerCase().includes('3lcd') ? '3LCD' : 'DLP');
+      const resolved = resolveProjectorSpec(m.specId);
+      if (!resolved.resolved) {
+        findings.push({
+          id: `blend-unresolved-spec-${m.id}`,
+          severity: 'warning',
+          category: 'blend-consistency',
+          message: `Blend member "${m.name}" references unresolved spec "${m.specId}"; verify panel technology, latency & lumens before blending.`,
+          affectedIds: [m.id],
+        });
+      } else {
+        const sp = resolved.spec;
+        if (sp.displayTech) {
+          techs.add(sp.displayTech);
+        } else if (sp.technology) {
+          techs.add(sp.technology.toLowerCase().includes('3lcd') ? '3LCD' : 'other');
+        }
+      }
       lumensList.push(m.lumens);
     }
     if (techs.size > 1) {
@@ -1093,7 +1109,7 @@ export function auditSignalChain(
         id: `blend-tech-mix-${g.id}`,
         severity: 'warning',
         category: 'blend-consistency',
-        message: `Blend group "${g.name}" mixes 3LCD and DLP projectors — black floor, color gamut, and latency will mismatch across overlap.`,
+        message: `Blend group "${g.name}" mixes display architectures (${[...techs].join(' vs ')}) — black floor, color gamut, and latency will mismatch across overlap.`,
         affectedIds: members.map((m) => m.id),
       });
     }

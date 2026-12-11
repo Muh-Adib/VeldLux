@@ -374,6 +374,8 @@ export interface ProjectorSpec {
   resY: number;
   aspectRatioLabel?: string;
   technology?: string;
+  /** Structured display panel architecture used for homogeneous edge-blending checks. */
+  displayTech?: '3LCD' | 'DLP' | 'LCoS' | 'LCD' | 'other';
   lightSource?: string;
   lightSourceLifeHours?: number;
   throwRatioMin: number;
