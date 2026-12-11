@@ -142,17 +142,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         tabIndex={-1}
         aria-label="Human scale figure inspector"
         style={asideStyle}
-        className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs text-slate-300 space-y-3"
+        className="flex h-full w-80 shrink-0 flex-col space-y-3 overflow-y-auto rounded-2xl border border-white/[0.09] bg-[#15171C]/92 p-3 text-xs text-[#F5F6FA] shadow-[0_12px_32px_rgba(0,0,0,0.45)] backdrop-blur-md"
       >
         {isSimulate && (
           <p
             data-testid="inspector-simulate-notice"
-            className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-[11px] leading-snug text-amber-200"
+            className="rounded-xl border border-[#C084FC]/45 bg-[#C084FC]/14 px-2.5 py-1.5 text-[11px] leading-snug text-[#E9D5FF]"
           >
             <span className="font-semibold">Simulate mode</span> — design edits are locked.
           </p>
         )}
-        <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               {onSelectObject && (
@@ -162,7 +162,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   onClick={() => onSelectObject(null)}
                   aria-label="Back to Venue and Environment settings"
                   title="Return to Venue Studio (Esc)"
-                  className="inline-flex min-h-[26px] shrink-0 items-center rounded border border-slate-700 bg-slate-800/90 px-2 py-0.5 text-[10px] font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200"
+                  className="inline-flex min-h-[26px] shrink-0 items-center rounded-full border border-white/[0.09] bg-[#1F222A] px-2.5 py-0.5 text-[10px] font-medium text-[#F5F6FA] transition hover:border-[#FF7849]/60 hover:text-[#FF7849]"
                 >
                   ← Venue
                 </button>
@@ -197,7 +197,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </button>
         )}
 
-        <div className="space-y-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
+        <div className="space-y-2 rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5">
           <label className="block">
             <span className="text-[10px] text-slate-400">Label</span>
             <input
@@ -205,7 +205,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               disabled={isSimulate}
               value={sf.name}
               onChange={(e) => onUpdateScaleFigure?.({ ...sf, name: e.target.value })}
-              className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-xs text-white disabled:opacity-50"
+              className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-xs text-white disabled:opacity-50"
             />
           </label>
           <div className="grid grid-cols-2 gap-2">
@@ -219,7 +219,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   const defaultH = kind === 'child' ? 1.2 : kind === 'operator' ? 1.75 : 1.72;
                   onUpdateScaleFigure?.({ ...sf, kind, heightM: defaultH });
                 }}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-xs text-white disabled:opacity-50"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-xs text-white disabled:opacity-50"
               >
                 <option value="adult">Adult (1.72 m)</option>
                 <option value="child">Child (1.20 m)</option>
@@ -241,7 +241,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     heightM: Math.max(0.7, Math.min(2.2, Number(e.target.value) || 1.72)),
                   })
                 }
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
               />
             </label>
           </div>
@@ -262,7 +262,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       position: { ...sf.position, [axis]: parse(e.target.value) },
                     })
                   }
-                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
                 />
               </label>
             ))}
@@ -277,7 +277,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               onChange={(e) =>
                 onUpdateScaleFigure?.({ ...sf, yawDeg: Number(e.target.value) || 0 })
               }
-              className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+              className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
             />
           </label>
           <label className="flex cursor-pointer items-center justify-between pt-1">
@@ -289,7 +289,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               onChange={(e) =>
                 onUpdateScaleFigure?.({ ...sf, castsShadow: e.target.checked })
               }
-              className="accent-cyan-400"
+              className="accent-[#2EE6A6]"
             />
           </label>
         </div>
@@ -307,30 +307,30 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         tabIndex={-1}
         aria-label="Venue and Environment Inspector"
         style={asideStyle}
-        className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs text-slate-300 space-y-3"
+        className="flex h-full w-80 shrink-0 flex-col space-y-3 overflow-y-auto rounded-2xl border border-white/[0.09] bg-[#15171C]/92 p-3 text-xs text-[#F5F6FA] shadow-[0_12px_32px_rgba(0,0,0,0.45)] backdrop-blur-md"
       >
         {project.workspaceMode === 'simulate' && (
           <p
             data-testid="inspector-simulate-notice"
-            className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-[11px] leading-snug text-amber-200"
+            className="rounded-xl border border-[#C084FC]/45 bg-[#C084FC]/14 px-2.5 py-1.5 text-[11px] leading-snug text-[#E9D5FF]"
           >
             <span className="font-semibold">Simulate mode</span> — design edits are locked.
             Switch back to Design to edit (Shift+1 or the TopBar toggle).
           </p>
         )}
-        <div className="border-b border-slate-800 pb-2">
-          <div className="font-semibold uppercase tracking-wider text-white">
+        <div className="border-b border-white/[0.08] pb-2">
+          <div className="font-semibold uppercase tracking-wider text-[#F5F6FA]">
             Venue & Lighting Studio
           </div>
-          <p className="mt-0.5 text-[11px] text-slate-400">
+          <p className="mt-0.5 text-[11px] text-[#A6ABB8]">
             Configure architectural reflectance, ambient stray light, atmospheric fog, and 3D aids.
           </p>
         </div>
 
-        <div className="rounded-md border border-slate-800 bg-[#090d14] p-2.5 space-y-1.5">
-          <div className="font-semibold text-slate-200">{project.venue.name}</div>
+        <div className="space-y-1.5 rounded-xl border border-white/[0.08] bg-[#0C0D10]/85 p-2.5">
+          <div className="font-semibold text-[#F5F6FA]">{project.venue.name}</div>
           <div className="flex justify-between">
-            <span className="text-slate-400">1:1 Footprint</span>
+            <span className="text-[#A6ABB8]">1:1 Footprint</span>
             <span className="font-mono text-slate-100">
               {(project.venue.bounds.max.x - project.venue.bounds.min.x).toFixed(1)} ×{' '}
               {(project.venue.bounds.max.z - project.venue.bounds.min.z).toFixed(1)} m
@@ -373,7 +373,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           return (
             <section
               data-testid="stage-datum-editor"
-              className="rounded-md border border-slate-800 bg-[#090d14] p-2.5 space-y-2"
+              className="rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5 space-y-2"
             >
               <div className="flex items-center justify-between">
                 <span className="font-semibold uppercase tracking-wider text-slate-300">
@@ -387,7 +387,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   onChange={(e) =>
                     updateDatum({ displayUnit: e.target.value as StageDatum['displayUnit'] })
                   }
-                  className="rounded border border-slate-700 bg-[#0f141e] px-1.5 py-0.5 text-[10px] font-mono text-cyan-200 disabled:opacity-50"
+                  className="rounded border border-white/[0.1] bg-[#1F222A] px-1.5 py-0.5 text-[10px] font-mono text-cyan-200 disabled:opacity-50"
                 >
                   <option value="m">m</option>
                   <option value="cm">cm</option>
@@ -402,7 +402,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   disabled={isSimulate}
                   value={datum.label}
                   onChange={(e) => updateDatum({ label: e.target.value })}
-                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-xs text-white disabled:opacity-50"
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-xs text-white disabled:opacity-50"
                 />
               </label>
               <div className="grid grid-cols-3 gap-1.5">
@@ -438,14 +438,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           });
                         }
                       }}
-                      className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-1.5 py-1 font-mono text-xs text-white disabled:opacity-50"
+                      className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-1.5 py-1 font-mono text-xs text-white disabled:opacity-50"
                     />
                   </label>
                 ))}
               </div>
               <div
                 data-testid="datum-readout"
-                className="rounded border border-slate-800/80 bg-[#0d121b] px-2 py-1 font-mono text-[10px] text-cyan-200"
+                className="rounded border border-white/[0.07] bg-[#15171C] px-2 py-1 font-mono text-[10px] text-cyan-200"
               >
                 Venue Center → {formatDatumCoord(venueCenter, datum)}
               </div>
@@ -456,7 +456,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         {/* A04 Interactive LED Wall Editor */}
         <section
           data-testid="led-wall-editor"
-          className="rounded-md border border-slate-800 bg-[#090d14] p-2.5 space-y-2"
+          className="rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5 space-y-2"
         >
           <div className="flex items-center justify-between">
             <span className="font-semibold uppercase tracking-wider text-slate-300">
@@ -507,7 +507,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   <div
                     key={wall.id}
                     data-testid={`led-wall-item-${wall.id}`}
-                    className="rounded border border-slate-800 bg-[#0d121b] p-2 space-y-1.5"
+                    className="rounded border border-white/[0.08] bg-[#15171C] p-2 space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-1">
                       <input
@@ -517,7 +517,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         disabled={isSimulate}
                         value={wall.name}
                         onChange={(e) => onUpsertLedWalls?.([{ ...wall, name: e.target.value }])}
-                        className="min-w-0 flex-1 rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 text-xs text-white disabled:opacity-50"
+                        className="min-w-0 flex-1 rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-0.5 text-xs text-white disabled:opacity-50"
                       />
                       <button
                         type="button"
@@ -535,7 +535,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       disabled={isSimulate}
                       value={wall.specId}
                       onChange={(e) => onUpsertLedWalls?.([{ ...wall, specId: e.target.value }])}
-                      className="w-full rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 text-[11px] text-slate-200 disabled:opacity-50"
+                      className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-0.5 text-[11px] text-slate-200 disabled:opacity-50"
                     >
                       {Object.values(LED_WALL_CATALOG).map((s) => (
                         <option key={s.id} value={s.id}>
@@ -557,7 +557,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                               { ...wall, cols: Math.max(1, Number(e.target.value) || 1) },
                             ])
                           }
-                          className="w-full rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 font-mono text-[11px] text-white disabled:opacity-50"
+                          className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-0.5 font-mono text-[11px] text-white disabled:opacity-50"
                         />
                       </label>
                       <label className="block">
@@ -573,7 +573,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                               { ...wall, rows: Math.max(1, Number(e.target.value) || 1) },
                             ])
                           }
-                          className="w-full rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 font-mono text-[11px] text-white disabled:opacity-50"
+                          className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-0.5 font-mono text-[11px] text-white disabled:opacity-50"
                         />
                       </label>
                       <label className="block">
@@ -588,7 +588,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                               { ...wall, processorCount: Math.max(1, Number(e.target.value) || 1) },
                             ])
                           }
-                          className="w-full rounded border border-slate-700 bg-[#090d14] px-1.5 py-0.5 font-mono text-[11px] text-white disabled:opacity-50"
+                          className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-0.5 font-mono text-[11px] text-white disabled:opacity-50"
                         />
                       </label>
                     </div>
@@ -610,7 +610,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </section>
 
         {/* Ambient Light & Contrast Settings */}
-        <div className="rounded-md border border-slate-800 bg-[#090d14] p-2.5 space-y-2">
+        <div className="rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5 space-y-2">
           <div className="font-semibold uppercase tracking-wider text-slate-300">
             Ambient Light & Surface Optics
           </div>
@@ -625,7 +625,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   onPatchEnvironment({ ambientPreset: found.id, ambientLux: found.lux });
                 }
               }}
-              className="mt-1 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1.5 text-white"
+              className="mt-1 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1.5 text-white"
             >
               {AMBIENT_PRESETS.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -651,7 +651,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     ambientPreset: 'custom',
                   })
                 }
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-white"
               />
             </label>
             <label className="block">
@@ -663,7 +663,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 step={0.05}
                 value={project.venue.reflectance}
                 onChange={(e) => onPatchEnvironment({ reflectance: Number(e.target.value) })}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-white"
               />
             </label>
             <label className="block">
@@ -675,7 +675,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 step={0.1}
                 value={project.venue.screenGain ?? 1.0}
                 onChange={(e) => onPatchEnvironment({ screenGain: Number(e.target.value) })}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-white"
               />
             </label>
           </div>
@@ -694,7 +694,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               step={0.05}
               value={project.layoutBrightness}
               onChange={(e) => onPatchEnvironment({ layoutBrightness: Number(e.target.value) })}
-              className="mt-1 w-full accent-cyan-400"
+              className="mt-1 w-full accent-[#2EE6A6]"
             />
           </label>
 
@@ -719,7 +719,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {/* Placeable Human Visitors / Scale Figures */}
         {onAddScaleFigure && (
-          <div className="rounded-md border border-slate-800 bg-[#090d14] p-2.5 space-y-2">
+          <div className="rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-semibold uppercase tracking-wider text-slate-300">
                 Human Scale Figures ({(project.scaleFigures ?? []).length})
@@ -737,7 +737,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   type="button"
                   disabled={isSimulate}
                   onClick={() => onAddScaleFigure('child')}
-                  className="inline-flex min-h-[24px] items-center rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                  className="inline-flex min-h-[24px] items-center rounded border border-white/[0.1] bg-[#1F222A] px-2 py-0.5 text-[10px] text-slate-200 hover:bg-white/[0.1] disabled:opacity-40"
                 >
                   + Child 1.20m
                 </button>
@@ -752,7 +752,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 {(project.scaleFigures ?? []).map((fig) => (
                   <div
                     key={fig.id}
-                    className="flex items-center justify-between rounded bg-[#0d121b] px-2 py-1 text-[11px]"
+                    className="flex items-center justify-between rounded bg-[#15171C] px-2 py-1 text-[11px]"
                   >
                     <button
                       type="button"
@@ -780,7 +780,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         )}
 
         {/* Viewport Diagnostic Toggles */}
-        <div className="rounded-md border border-slate-800 bg-[#090d14] p-2.5 space-y-2">
+        <div className="rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5 space-y-2">
           <div className="font-semibold uppercase tracking-wider text-slate-300">
             3D Diagnostic Overlays
           </div>
@@ -798,7 +798,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 type="checkbox"
                 checked={checked}
                 onChange={(e) => onPatchEnvironment({ [key]: e.target.checked })}
-                className="accent-cyan-400"
+                className="accent-[#2EE6A6]"
               />
             </label>
           ))}
@@ -824,7 +824,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   Math.max(2.4, project.venue.bounds.max.y - 0.45)
                 }
                 onChange={(e) => onPatchEnvironment({ ceilingClipY: Number(e.target.value) })}
-                className="mt-1 w-full accent-cyan-400"
+                className="mt-1 w-full accent-[#2EE6A6]"
               />
             </label>
           )}
@@ -855,18 +855,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         tabIndex={-1}
         aria-label="Projector inspector"
         style={asideStyle}
-        className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs space-y-3"
+        className="flex h-full w-80 shrink-0 flex-col space-y-3 overflow-y-auto rounded-2xl border border-white/[0.09] bg-[#15171C]/92 p-3 text-xs shadow-[0_12px_32px_rgba(0,0,0,0.45)] backdrop-blur-md"
       >
         {project.workspaceMode === 'simulate' && (
           <p
             data-testid="inspector-simulate-notice"
-            className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-[11px] leading-snug text-amber-200"
+            className="rounded-xl border border-[#C084FC]/45 bg-[#C084FC]/14 px-2.5 py-1.5 text-[11px] leading-snug text-[#E9D5FF]"
           >
             <span className="font-semibold">Simulate mode</span> — design edits are locked.
             Switch back to Design to edit (Shift+1 or the TopBar toggle).
           </p>
         )}
-        <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+        <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               {onSelectObject && (
@@ -876,7 +876,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   onClick={() => onSelectObject(null)}
                   aria-label="Back to Venue and Environment settings"
                   title="Close projector settings and return to Venue Studio (Esc)"
-                  className="inline-flex min-h-[26px] shrink-0 items-center rounded border border-slate-700 bg-slate-800/90 px-2 py-0.5 text-[10px] font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200"
+                  className="inline-flex min-h-[26px] shrink-0 items-center rounded-full border border-white/[0.09] bg-[#1F222A] px-2.5 py-0.5 text-[10px] font-medium text-[#F5F6FA] transition hover:border-[#FF7849]/60 hover:text-[#FF7849]"
                 >
                   ← Venue
                 </button>
@@ -901,7 +901,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   disabled={isSimulate}
                   data-testid="inspector-ungroup-btn"
                   onClick={() => onUngroupProjectors([pj.id])}
-                  className="min-h-[24px] rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200 disabled:opacity-40"
+                  className="min-h-[24px] rounded border border-white/[0.1] bg-[#1F222A] px-2 py-0.5 text-[10px] text-slate-200 hover:border-[#2EE6A6]/50 hover:text-cyan-200 disabled:opacity-40"
                 >
                   Ungroup
                 </button>
@@ -917,7 +917,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               aria-pressed={pj.power}
               title="Power On/Off"
               className={`inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1.5 disabled:opacity-40 ${
-                pj.power ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-500'
+                pj.power ? 'bg-emerald-500/20 text-emerald-300' : 'bg-[#1F222A] text-slate-500'
               }`}
             >
               <Power className="h-3.5 w-3.5" />
@@ -930,7 +930,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               aria-pressed={Boolean(pj.locked)}
               title="Lock/Unlock position"
               className={`inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1.5 disabled:opacity-40 ${
-                pj.locked ? 'bg-amber-500/20 text-amber-300' : 'text-slate-400 hover:bg-slate-800'
+                pj.locked ? 'bg-amber-500/20 text-amber-300' : 'text-slate-400 hover:bg-[#1F222A]'
               }`}
             >
               {pj.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
@@ -941,7 +941,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               onClick={() => onDuplicateProjector(pj)}
               aria-label="Duplicate projector"
               title="Duplicate Projector Head"
-              className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+              className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1.5 text-slate-300 hover:bg-[#1F222A] disabled:opacity-40"
             >
               <Copy className="h-3.5 w-3.5" />
             </button>
@@ -975,7 +975,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             className={`flex items-center justify-center gap-1 rounded-md border px-1.5 py-1.5 text-[11px] font-medium ${
               project.cameraMode === 'lens-pov'
                 ? 'border-cyan-400 bg-cyan-500/25 text-cyan-100'
-                : 'border-slate-700 bg-slate-800/80 text-slate-200 hover:border-cyan-500/40'
+                : 'border-white/[0.1] bg-[#1F222A] text-slate-200 hover:border-[#2EE6A6]/40'
             }`}
           >
             Lens POV
@@ -984,7 +984,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             type="button"
             disabled={isSimulate}
             onClick={() => onSnapProjectorToTruss(pj.id)}
-            className="flex items-center justify-center gap-1 rounded-md border border-slate-700 bg-slate-800/80 px-1.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-cyan-500/40 disabled:opacity-40"
+            className="flex items-center justify-center gap-1 rounded-md border border-white/[0.1] bg-[#1F222A] px-1.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-[#2EE6A6]/40 disabled:opacity-40"
           >
             <Anchor className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
             Snap Truss
@@ -992,7 +992,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
 
         {/* Per-axis locks (F-07 slice 2): mirrors store UPSERT_PROJECTORS enforcement */}
-        <div className="space-y-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
+        <div className="space-y-2 rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5">
           <div className="flex items-center justify-between">
             <span className="font-semibold uppercase tracking-wider text-slate-300">Axis Locks</span>
             <span className="text-[10px] text-slate-500">locked axes disable inputs & gizmo</span>
@@ -1019,7 +1019,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       lockedAxes: { ...(pj.lockedAxes ?? {}), [axis]: e.target.checked },
                     })
                   }
-                  className="accent-cyan-400"
+                  className="accent-[#2EE6A6]"
                 />
                 {label}
               </label>
@@ -1088,7 +1088,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </p>
         <div
           data-testid="inspector-frustum-telemetry"
-          className="grid grid-cols-2 gap-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5"
+          className="grid grid-cols-2 gap-2 rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5"
         >
           <div>
             <div className="text-[10px] uppercase text-slate-400">Axial Throw</div>
@@ -1161,7 +1161,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   });
                 }
               }}
-              className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100"
+              className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-slate-100"
             >
               {Object.values(PROJECTOR_CATALOG).map((s) => (
                 <option key={s.id} value={s.id}>
@@ -1185,7 +1185,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onUpdateProjector({ ...pj, groupId: val });
                   }
                 }}
-                className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100 disabled:opacity-50"
+                className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-slate-100 disabled:opacity-50"
               >
                 <option value="">Independent (No Group)</option>
                 {project.groups.map((g) => (
@@ -1208,7 +1208,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     pitchDeg: e.target.value === 'nadir' ? -90 : 0,
                   })
                 }
-                className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100"
+                className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-slate-100"
               >
                 <option value="wall">Wall Cross-Throw</option>
                 <option value="nadir">Nadir Floor (-90°)</option>
@@ -1243,7 +1243,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       val === 'ceiling-inverted' || val === 'tabletop' ? val : undefined,
                   });
                 }}
-                className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100"
+                className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-slate-100"
               >
                 <option value="">On-Axis / Tilted Mount (0% Base Offset)</option>
                 <option value="ceiling-inverted">
@@ -1271,7 +1271,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         {isIndependent && onSetProjectorMedia && (
           <div
             data-testid="inspector-independent-media"
-            className="space-y-2 rounded-md border border-cyan-500/30 bg-[#090d14] p-2.5"
+            className="space-y-2 rounded-md border border-cyan-500/30 bg-[#0C0D10] p-2.5"
           >
             <div className="flex items-center justify-between">
               <span className="font-semibold uppercase tracking-wider text-cyan-300">
@@ -1311,7 +1311,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   className={`rounded py-1 text-[10px] font-semibold disabled:opacity-40 ${
                     (pj.mediaMode ?? 'calibration-1to1') === modeId
                       ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/50'
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      : 'bg-[#1F222A] text-slate-300 hover:bg-white/[0.1]'
                   }`}
                 >
                   {label}
@@ -1319,7 +1319,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               ))}
             </div>
             <div className="flex items-center justify-between gap-2">
-              <label className="inline-flex cursor-pointer items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[10px] font-medium text-cyan-200 hover:bg-slate-700">
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded bg-[#1F222A] px-2 py-1 text-[10px] font-medium text-cyan-200 hover:bg-white/[0.1]">
                 Upload Image / Video
                 <input
                   type="file"
@@ -1369,7 +1369,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     pj.mediaKind,
                   )
                 }
-                className="rounded border border-slate-700 bg-[#0d121b] px-1.5 py-1 text-[10px] text-slate-200"
+                className="rounded border border-white/[0.1] bg-[#15171C] px-1.5 py-1 text-[10px] text-slate-200"
               >
                 <option value="stretch">Stretch</option>
                 <option value="fit">Fit (Letterbox)</option>
@@ -1394,7 +1394,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           const grp = project.groups.find((g) => g.id === pj.groupId);
           if (!grp) return null;
           return (
-            <div className="space-y-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
+            <div className="space-y-2 rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5">
               <div className="font-semibold uppercase tracking-wider text-slate-300">
                 Surface Definition
               </div>
@@ -1410,7 +1410,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         orientation: e.target.value as ScreenGroup['orientation'],
                       })
                     }
-                    className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100 disabled:opacity-50"
+                    className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-slate-100 disabled:opacity-50"
                   >
                     <option value="floor">Floor</option>
                     <option value="wall-left">Wall Left</option>
@@ -1429,7 +1429,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         canvasShape: e.target.value as ScreenGroup['canvasShape'],
                       })
                     }
-                    className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100 disabled:opacity-50"
+                    className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-slate-100 disabled:opacity-50"
                   >
                     <option value="planar">Planar</option>
                     <option value="cylinder">Cylinder</option>
@@ -1443,7 +1443,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   disabled={isSimulate}
                   value={grp.name}
                   onChange={(e) => onUpdateGroup({ ...grp, name: e.target.value })}
-                  className="mt-1 w-full rounded-md border border-slate-700 bg-[#090d14] px-2 py-1.5 text-slate-100 disabled:opacity-50"
+                  className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-slate-100 disabled:opacity-50"
                 />
               </label>
             </div>
@@ -1451,7 +1451,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         })()}
 
         {/* Off-Axis Optics & Datasheet Enforcement: Throw Ratio, Optical V-Shift/H-Shift, Power Mode, Stack */}
-        <div className="space-y-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
+        <div className="space-y-2 rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5">
           <div className="flex items-center justify-between">
             <span className="font-semibold uppercase tracking-wider text-slate-300">
               Optics &amp; Light Output
@@ -1509,7 +1509,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               )}
             </div>
             {/* Quick-Fit Ergonomic Actions */}
-            <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-800/80">
+            <div className="flex flex-wrap gap-1 pt-1 border-t border-white/[0.07]">
               {pj.mountMode === 'wall' && (Math.abs(pj.pitchDeg) > 0.1 || Math.abs(pj.rollDeg) > 0.1) && (
                 <button
                   type="button"
@@ -1549,7 +1549,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     }
                   }}
                   title="Apply datasheet-safe downward vertical shift for ceiling-hung wall projection"
-                  className="inline-flex min-h-[24px] items-center rounded border border-slate-700 bg-slate-800 px-1.5 text-[9px] font-medium text-slate-200 hover:border-cyan-500/40 hover:text-cyan-200 disabled:opacity-40"
+                  className="inline-flex min-h-[24px] items-center rounded border border-white/[0.1] bg-[#1F222A] px-1.5 text-[9px] font-medium text-slate-200 hover:border-[#2EE6A6]/40 hover:text-cyan-200 disabled:opacity-40"
                 >
                   Quick Down-Shift
                 </button>
@@ -1562,7 +1562,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     disabled={isSimulate}
                     onClick={() => onUpdateProjector({ ...pj, throwRatio: spec.throwRatioMin })}
                     title={`Set widest optical zoom (${spec.throwRatioMin.toFixed(2)}:1)`}
-                    className="inline-flex min-h-[24px] items-center rounded border border-slate-700 bg-slate-800 px-1.5 text-[9px] font-medium text-slate-200 hover:border-cyan-500/40 hover:text-cyan-200 disabled:opacity-40"
+                    className="inline-flex min-h-[24px] items-center rounded border border-white/[0.1] bg-[#1F222A] px-1.5 text-[9px] font-medium text-slate-200 hover:border-[#2EE6A6]/40 hover:text-cyan-200 disabled:opacity-40"
                   >
                     Wide ({spec.throwRatioMin.toFixed(2)})
                   </button>
@@ -1572,7 +1572,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     disabled={isSimulate}
                     onClick={() => onUpdateProjector({ ...pj, throwRatio: spec.throwRatioMax })}
                     title={`Set tightest optical zoom (${spec.throwRatioMax.toFixed(2)}:1)`}
-                    className="inline-flex min-h-[24px] items-center rounded border border-slate-700 bg-slate-800 px-1.5 text-[9px] font-medium text-slate-200 hover:border-cyan-500/40 hover:text-cyan-200 disabled:opacity-40"
+                    className="inline-flex min-h-[24px] items-center rounded border border-white/[0.1] bg-[#1F222A] px-1.5 text-[9px] font-medium text-slate-200 hover:border-[#2EE6A6]/40 hover:text-cyan-200 disabled:opacity-40"
                   >
                     Tele ({spec.throwRatioMax.toFixed(2)})
                   </button>
@@ -1594,7 +1594,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <strong>Digital Adjustments</strong> below for Digital Image Shift, H/V Keystone &amp; 4-Corner.
             </div>
           ) : (
-            <div className="space-y-1.5 rounded border border-slate-800 bg-[#0d131f] p-2">
+            <div className="space-y-1.5 rounded border border-white/[0.08] bg-[#0d131f] p-2">
               {hasVShift && spec && (
                 <label className="block">
                   <div className="flex justify-between text-[10px] text-slate-300">
@@ -1627,7 +1627,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         ),
                       })
                     }
-                    className="mt-0.5 w-full accent-cyan-400"
+                    className="mt-0.5 w-full accent-[#2EE6A6]"
                   />
                 </label>
               )}
@@ -1660,7 +1660,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         ),
                       })
                     }
-                    className="mt-0.5 w-full accent-cyan-400"
+                    className="mt-0.5 w-full accent-[#2EE6A6]"
                   />
                 </label>
               )}
@@ -1689,7 +1689,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     ),
                   })
                 }
-                className="mt-0.5 w-full accent-cyan-400"
+                className="mt-0.5 w-full accent-[#2EE6A6]"
               />
             </label>
           )}
@@ -1715,7 +1715,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     : raw;
                   onUpdateProjector({ ...pj, throwRatio: clamped });
                 }}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white disabled:opacity-50"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-white disabled:opacity-50"
               />
             </label>
             <label className="block">
@@ -1738,7 +1738,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     : raw;
                   onUpdateProjector({ ...pj, vShiftPct: clamped });
                 }}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white disabled:opacity-50"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-white disabled:opacity-50"
               />
             </label>
             <label className="block">
@@ -1761,7 +1761,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     : raw;
                   onUpdateProjector({ ...pj, hShiftPct: clamped });
                 }}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white disabled:opacity-50"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-white disabled:opacity-50"
               />
             </label>
           </div>
@@ -1785,7 +1785,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         : pj.brightnessFactorPct ?? 85,
                   });
                 }}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-1.5 py-1 text-[11px] text-white disabled:opacity-50"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-1.5 py-1 text-[11px] text-white disabled:opacity-50"
               >
                 <option value="normal">Normal 100% ({pj.lumens} lm)</option>
                 <option value="eco">
@@ -1794,7 +1794,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <option value="custom">Custom Dimmer %</option>
               </select>
             </label>
-            <div className="flex flex-col justify-end rounded border border-slate-800 bg-[#0d131f] px-2 py-1">
+            <div className="flex flex-col justify-end rounded border border-white/[0.08] bg-[#0d131f] px-2 py-1">
               <span className="text-[9px] uppercase text-slate-400">Effective Output</span>
               <span data-testid="inspector-effective-lumens" className="font-mono text-xs font-semibold text-amber-300">
                 {effLumens} ANSI lm
@@ -1819,7 +1819,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     brightnessFactorPct: Math.max(10, Math.min(100, Number(e.target.value) || 100)),
                   })
                 }
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white disabled:opacity-50"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-white disabled:opacity-50"
               />
             </label>
             <label className="block">
@@ -1831,7 +1831,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 disabled={isSimulate}
                 value={pj.stackCount ?? 1}
                 onChange={(e) => onUpdateProjector({ ...pj, stackCount: Number(e.target.value) })}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-white disabled:opacity-50"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-white disabled:opacity-50"
               />
             </label>
             <label className="block">
@@ -1845,7 +1845,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     patternOverlay: e.target.value as ProjectorPatternOverlay,
                   })
                 }
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-1.5 py-1 text-white disabled:opacity-50"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-1.5 py-1 text-white disabled:opacity-50"
               >
                 <option value="none">None</option>
                 <option value="border">Border</option>
@@ -1883,7 +1883,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           return (
             <div
               data-testid="inspector-digital-adjustments"
-              className="space-y-2 rounded-md border border-cyan-500/30 bg-[#090d14] p-2.5"
+              className="space-y-2 rounded-md border border-cyan-500/30 bg-[#0C0D10] p-2.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold uppercase tracking-wider text-cyan-300">
@@ -1921,24 +1921,24 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 data-testid="inspector-digital-spec-badges"
                 className="flex flex-wrap gap-1 text-[9px] font-medium"
               >
-                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-cyan-200">
+                <span className="rounded bg-[#1F222A] px-1.5 py-0.5 text-cyan-200">
                   H/V Keystone ±{khMax}° / ±{kvMax}°
                 </span>
-                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-emerald-200">
+                <span className="rounded bg-[#1F222A] px-1.5 py-0.5 text-emerald-200">
                   {has4Corner ? '4-Corner Adjustment ✓' : 'No 4-Corner'}
                 </span>
-                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-purple-200">
+                <span className="rounded bg-[#1F222A] px-1.5 py-0.5 text-purple-200">
                   Digital Zoom {dzMin.toFixed(1)}×–{dzMax.toFixed(2).replace(/\.?0+$/, '')}×
                 </span>
                 {spec?.hasDigitalImageShift !== false && (
-                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-amber-200">
+                  <span className="rounded bg-[#1F222A] px-1.5 py-0.5 text-amber-200">
                     Digital Shift ±{dShiftMax}%
                   </span>
                 )}
               </div>
 
               {/* 1. Digital H/V Keystone Correction */}
-              <div className="space-y-1.5 rounded border border-slate-800 bg-[#0d131f] p-2">
+              <div className="space-y-1.5 rounded border border-white/[0.08] bg-[#0d131f] p-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-semibold text-slate-200">
                     H / V Keystone Correction
@@ -1984,7 +1984,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           keystoneVDeg: Math.max(-kvMax, Math.min(kvMax, Number(e.target.value))),
                         })
                       }
-                      className="mt-0.5 w-full accent-cyan-400"
+                      className="mt-0.5 w-full accent-[#2EE6A6]"
                     />
                   </label>
                   <label className="block">
@@ -2007,14 +2007,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           keystoneHDeg: Math.max(-khMax, Math.min(khMax, Number(e.target.value))),
                         })
                       }
-                      className="mt-0.5 w-full accent-cyan-400"
+                      className="mt-0.5 w-full accent-[#2EE6A6]"
                     />
                   </label>
                 </div>
               </div>
 
               {/* 2. Digital Zoom & Digital Image Shift (Visible & Active on Fixed-Lens Projectors too!) */}
-              <div className="space-y-1.5 rounded border border-slate-800 bg-[#0d131f] p-2">
+              <div className="space-y-1.5 rounded border border-white/[0.08] bg-[#0d131f] p-2">
                 <label className="block">
                   <div className="flex justify-between text-[10px] text-slate-300">
                     <span>
@@ -2107,7 +2107,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
               {/* 3. Direct 4-Corner Geometric Adjustment (NW, NE, SW, SE) */}
               {has4Corner && (
-                <div className="space-y-1.5 rounded border border-slate-800 bg-[#0d131f] p-2">
+                <div className="space-y-1.5 rounded border border-white/[0.08] bg-[#0d131f] p-2">
                   <div className="flex flex-wrap items-center justify-between gap-1">
                     <label className="flex min-h-[24px] cursor-pointer items-center gap-1.5 text-[10px] font-semibold text-slate-200">
                       <input
@@ -2169,7 +2169,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         ['sw', 'Bot-Left (SW)'],
                         ['se', 'Bot-Right (SE)'],
                       ] as const).map(([ck, cLabel]) => (
-                        <div key={ck} className="rounded border border-slate-800 bg-[#090d14] p-1.5">
+                        <div key={ck} className="rounded border border-white/[0.08] bg-[#0C0D10] p-1.5">
                           <div className="mb-1 font-semibold text-emerald-300">{cLabel}</div>
                           <div className="grid grid-cols-2 gap-1">
                             <label className="block">
@@ -2193,7 +2193,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                                     },
                                   });
                                 }}
-                                className="w-full rounded border border-slate-700 bg-[#0f141e] px-1 py-0.5 font-mono text-white"
+                                className="w-full rounded border border-white/[0.1] bg-[#1F222A] px-1 py-0.5 font-mono text-white"
                               />
                             </label>
                             <label className="block">
@@ -2217,7 +2217,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                                     },
                                   });
                                 }}
-                                className="w-full rounded border border-slate-700 bg-[#0f141e] px-1 py-0.5 font-mono text-white"
+                                className="w-full rounded border border-white/[0.1] bg-[#1F222A] px-1 py-0.5 font-mono text-white"
                               />
                             </label>
                           </div>
@@ -2232,7 +2232,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         })()}
 
         {/* Full-Width Coordinates & Orientation */}
-        <div className="space-y-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
+        <div className="space-y-2 rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5">
           <div className="flex items-center justify-between">
             <span className="font-semibold uppercase tracking-wider text-slate-300">
               Position & Attitude ({project.displayUnit})
@@ -2243,7 +2243,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 disabled={isSimulate}
                 checked={Boolean(pj.isPortrait)}
                 onChange={(e) => onUpdateProjector({ ...pj, isPortrait: e.target.checked })}
-                className="accent-cyan-400"
+                className="accent-[#2EE6A6]"
               />
               Portrait 90°
             </label>
@@ -2278,7 +2278,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         });
                       }
                     }}
-                    className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                    className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
                   />
                 </label>
               );
@@ -2300,7 +2300,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 }
                 value={pj.mountMode === 'nadir' ? -90 : pj.pitchDeg}
                 onChange={(e) => onUpdateProjector({ ...pj, pitchDeg: Number(e.target.value) })}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
               />
             </label>
             <label className="block">
@@ -2315,7 +2315,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 }
                 value={pj.yawDeg}
                 onChange={(e) => onUpdateProjector({ ...pj, yawDeg: Number(e.target.value) })}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
               />
             </label>
             <label className="block">
@@ -2332,7 +2332,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 }
                 value={pj.rollDeg}
                 onChange={(e) => onUpdateProjector({ ...pj, rollDeg: Number(e.target.value) })}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
               />
             </label>
           </div>
@@ -2350,18 +2350,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       tabIndex={-1}
       aria-label="Stage fixture inspector"
       style={asideStyle}
-      className="flex h-full w-80 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-[#0d121b] p-3 text-xs space-y-3"
+      className="flex h-full w-80 shrink-0 flex-col space-y-3 overflow-y-auto rounded-2xl border border-white/[0.09] bg-[#15171C]/92 p-3 text-xs shadow-[0_12px_32px_rgba(0,0,0,0.45)] backdrop-blur-md"
     >
       {isSimulate && (
         <p
           data-testid="inspector-simulate-notice"
-          className="rounded border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-[11px] leading-snug text-amber-200"
+          className="rounded-xl border border-[#C084FC]/45 bg-[#C084FC]/14 px-2.5 py-1.5 text-[11px] leading-snug text-[#E9D5FF]"
         >
           <span className="font-semibold">Simulate mode</span> — design edits are locked. Switch
           back to Design to edit (Shift+1 or the TopBar toggle).
         </p>
       )}
-      <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+      <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             {onSelectObject && (
@@ -2371,7 +2371,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 onClick={() => onSelectObject(null)}
                 aria-label="Back to Venue and Environment settings"
                 title="Return to Venue Studio (Esc)"
-                className="inline-flex min-h-[26px] shrink-0 items-center rounded border border-slate-700 bg-slate-800/90 px-2 py-0.5 text-[10px] font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200"
+                className="inline-flex min-h-[26px] shrink-0 items-center rounded-full border border-white/[0.09] bg-[#1F222A] px-2.5 py-0.5 text-[10px] font-medium text-[#F5F6FA] transition hover:border-[#FF7849]/60 hover:text-[#FF7849]"
               >
                 ← Venue
               </button>
@@ -2388,7 +2388,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             aria-label="Toggle fixture power"
             aria-pressed={fx!.power}
             className={`inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1.5 disabled:opacity-40 ${
-              fx!.power ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-500'
+              fx!.power ? 'bg-emerald-500/20 text-emerald-300' : 'bg-[#1F222A] text-slate-500'
             }`}
           >
             <Power className="h-3.5 w-3.5" />
@@ -2405,7 +2405,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
       </div>
 
-      <div className="space-y-2 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
+      <div className="space-y-2 rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5">
         <div className="font-semibold uppercase tracking-wider text-slate-300">
           Mount Position ({project.displayUnit})
         </div>
@@ -2433,7 +2433,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     });
                   }
                 }}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
               />
             </label>
           ))}
@@ -2456,7 +2456,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     target: { ...fx!.target, [axis]: parse(e.target.value) },
                   })
                 }
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
               />
             </label>
           ))}
@@ -2470,7 +2470,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               disabled={isSimulate}
               value={fx!.colorHex}
               onChange={(e) => onUpdateFixture({ ...fx!, colorHex: e.target.value })}
-              className="mt-0.5 h-8 w-full cursor-pointer rounded border border-slate-700 bg-[#0f141e] disabled:opacity-50"
+              className="mt-0.5 h-8 w-full cursor-pointer rounded border border-white/[0.1] bg-[#1F222A] disabled:opacity-50"
             />
           </label>
           <label className="block">
@@ -2482,7 +2482,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               disabled={isSimulate}
               value={fx!.intensity}
               onChange={(e) => onUpdateFixture({ ...fx!, intensity: Number(e.target.value) })}
-              className="mt-2 w-full accent-cyan-400 disabled:opacity-50"
+              className="mt-2 w-full accent-[#2EE6A6] disabled:opacity-50"
             />
           </label>
         </div>
@@ -2502,7 +2502,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           const simResult = simulateStageLightingScenario([fx!], project.venue).results[0];
 
           return (
-            <div className="space-y-2 border-t border-slate-800 pt-2">
+            <div className="space-y-2 border-t border-white/[0.08] pt-2">
               <label className="block">
                 <span className="text-[10px] text-slate-400">Catalog Spec (Datasheet)</span>
                 <select
@@ -2523,7 +2523,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       powerWatts: nextLight?.powerWattsMax.value ?? fx!.powerWatts,
                     });
                   }}
-                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-xs text-white disabled:opacity-50"
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-xs text-white disabled:opacity-50"
                 >
                   <option value="">Custom / Unlinked Spec</option>
                   {catalogEntries.map((spec) => (
@@ -2552,7 +2552,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           dmxUniverse: raw === '' ? undefined : Math.max(1, Math.round(Number(raw) || 1)),
                         });
                       }}
-                      className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                      className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
                     />
                   </label>
                   <label className="block">
@@ -2575,7 +2575,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                               : Math.max(1, Math.min(512, Math.round(Number(raw) || 1))),
                         });
                       }}
-                      className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                      className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
                     />
                   </label>
                 </div>
@@ -2591,7 +2591,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onChange={(e) =>
                       onUpdateFixture({ ...fx!, dmxModeName: e.target.value })
                     }
-                    className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 text-xs text-white disabled:opacity-50"
+                    className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-xs text-white disabled:opacity-50"
                   >
                     {selectedLightSpec.dmxModes.map((m) => (
                       <option key={m.name} value={m.name}>
@@ -2615,7 +2615,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       onChange={(e) =>
                         onUpdateFixture({ ...fx!, beamAngleDeg: Number(e.target.value) })
                       }
-                      className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                      className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
                     />
                   </label>
                   <label className="block">
@@ -2629,7 +2629,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       onChange={(e) =>
                         onUpdateFixture({ ...fx!, fieldAngleDeg: Number(e.target.value) })
                       }
-                      className="mt-0.5 w-full rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
+                      className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-mono text-xs text-white disabled:opacity-50"
                     />
                   </label>
                 </div>
@@ -2653,7 +2653,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               {simResult && (
                 <div
                   data-testid="fixture-sim-readout"
-                  className="rounded border border-slate-800 bg-[#090d14] px-2 py-1 font-mono text-[10px] text-slate-300"
+                  className="rounded border border-white/[0.08] bg-[#0C0D10] px-2 py-1 font-mono text-[10px] text-slate-300"
                 >
                   Throw {simResult.distanceM} m · Beam Ø{' '}
                   {simResult.beamDiameterM !== null ? `${simResult.beamDiameterM} m` : 'Unknown'} ·
@@ -2676,7 +2676,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               disabled={isSimulate}
               checked={fx!.castsShadow}
               onChange={(e) => onUpdateFixture({ ...fx!, castsShadow: e.target.checked })}
-              className="accent-cyan-400"
+              className="accent-[#2EE6A6]"
             />
           </label>
         )}

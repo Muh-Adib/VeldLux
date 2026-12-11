@@ -66,9 +66,9 @@ export const HeatmapOverlayPanel: React.FC<{
     <div
       role="region"
       aria-label="Photometric Heatmap controls"
-      className="pointer-events-auto absolute right-3 top-14 z-20 w-72 rounded-lg border border-slate-700 bg-[#0d121b]/95 p-3 text-xs shadow-2xl backdrop-blur"
+      className="pointer-events-auto absolute right-3 top-14 z-20 w-72 rounded-lg border border-white/[0.1] bg-[#15171C]/95 p-3 text-xs shadow-2xl backdrop-blur"
     >
-      <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+      <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
         <span className="flex items-center gap-1.5 font-semibold text-white">
           <Flame className="h-3.5 w-3.5 text-amber-400" />
           Photometric Heatmap
@@ -77,7 +77,7 @@ export const HeatmapOverlayPanel: React.FC<{
           type="button"
           onClick={onClose}
           aria-label="Close Heatmap panel"
-          className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+          className="rounded p-1 text-slate-400 hover:bg-[#1F222A] hover:text-white"
         >
           <X className="h-3.5 w-3.5" />
         </button>
@@ -103,7 +103,7 @@ export const HeatmapOverlayPanel: React.FC<{
                 className={`rounded px-2 py-1.5 text-left text-[11px] font-medium transition ${
                   mode === m
                     ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40'
-                    : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800'
+                    : 'bg-[#1F222A] text-slate-300 hover:bg-[#1F222A]'
                 }`}
               >
                 {label}
@@ -129,7 +129,7 @@ export const HeatmapOverlayPanel: React.FC<{
                 className={`rounded px-2 py-1 font-medium ${
                   scale === sc
                     ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/40'
-                    : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800'
+                    : 'bg-[#1F222A] text-slate-300 hover:bg-[#1F222A]'
                 }`}
               >
                 {label}
@@ -148,7 +148,7 @@ export const HeatmapOverlayPanel: React.FC<{
               step={25}
               value={project.heatmapMaxLux ?? 380}
               onChange={(e) => onPatchEnvironment({ heatmapMaxLux: Number(e.target.value) })}
-              className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+              className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
             />
           </label>
           <label className="block">
@@ -160,13 +160,13 @@ export const HeatmapOverlayPanel: React.FC<{
               step={10}
               value={project.heatmapTargetLux ?? 220}
               onChange={(e) => onPatchEnvironment({ heatmapTargetLux: Number(e.target.value) })}
-              className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+              className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
             />
           </label>
         </div>
 
         {/* False-color legend */}
-        <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+        <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-2">
           <div
             className="h-2.5 w-full rounded"
             style={{
@@ -193,7 +193,7 @@ export const HeatmapOverlayPanel: React.FC<{
             type="checkbox"
             checked={Boolean(project.showHeatmapValues)}
             onChange={(e) => onPatchEnvironment({ showHeatmapValues: e.target.checked })}
-            className="accent-cyan-400"
+            className="accent-[#2EE6A6]"
           />
         </label>
       </div>
@@ -224,11 +224,11 @@ export const LensViewModal: React.FC<{
       aria-label={`13-Point Lens View for ${head.name}`}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
     >
-      <div className="w-full max-w-xl rounded-xl border border-slate-700 bg-[#0d121b] p-4 text-xs shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div className="w-full max-w-xl rounded-2xl border border-white/[0.1] bg-[#15171C] p-4 text-xs shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
           <div>
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-              <Eye className="h-4 w-4 text-cyan-400" />
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-[#F5F6FA]">
+              <Eye className="h-4 w-4 text-[#FF7849]" />
               Lens View · 13-Point Distribution — {head.name}
             </h2>
             <p className="mt-0.5 text-[11px] text-slate-400">
@@ -240,7 +240,7 @@ export const LensViewModal: React.FC<{
             type="button"
             onClick={onClose}
             aria-label="Close Lens View"
-            className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded p-1.5 text-slate-400 hover:bg-[#1F222A] hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -248,21 +248,21 @@ export const LensViewModal: React.FC<{
 
         {/* Summary KPIs */}
         <div className="mt-3 grid grid-cols-4 gap-2">
-          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+          <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-2">
             <div className="text-[10px] uppercase text-slate-400">Center (C)</div>
             <div className="font-mono text-sm font-semibold text-amber-300">{dist.centerLux} lx</div>
           </div>
-          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+          <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-2">
             <div className="text-[10px] uppercase text-slate-400">ANSI 9 Avg</div>
             <div className="font-mono text-sm font-semibold text-white">{dist.averageLux} lx</div>
           </div>
-          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+          <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-2">
             <div className="text-[10px] uppercase text-slate-400">Uniformity (U)</div>
             <div className="font-mono text-sm font-semibold text-cyan-300">
               {Math.round(dist.uniformity * 100)}%
             </div>
           </div>
-          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+          <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-2">
             <div className="text-[10px] uppercase text-slate-400">Off-Face Rays</div>
             <div
               className={`font-mono text-sm font-semibold ${
@@ -288,7 +288,7 @@ export const LensViewModal: React.FC<{
                 key={s.id}
                 className={`flex flex-col items-center justify-center rounded border p-1.5 ${
                   s.onFace
-                    ? 'border-slate-700/80 bg-slate-900/80 text-slate-100'
+                    ? 'border-white/[0.1] bg-[#0C0D10]/80 text-slate-100'
                     : 'border-rose-500/60 bg-rose-950/40 text-rose-200'
                 }`}
               >
@@ -629,8 +629,8 @@ export const FloorPlanStudioModal: React.FC<{
       aria-label="2D Floor Plan to 3D Wall Extrusion Studio"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
     >
-      <div className="flex w-full max-w-4xl flex-col rounded-xl border border-slate-700 bg-[#0d121b] p-4 text-xs shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div className="flex w-full max-w-4xl flex-col rounded-2xl border border-white/[0.1] bg-[#15171C] p-4 text-xs shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
           <div>
             <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
               <Ruler className="h-4 w-4 text-cyan-400" />
@@ -645,7 +645,7 @@ export const FloorPlanStudioModal: React.FC<{
             type="button"
             onClick={onClose}
             aria-label="Close 2D Floor Plan Studio"
-            className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded p-1.5 text-slate-400 hover:bg-[#1F222A] hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -653,7 +653,7 @@ export const FloorPlanStudioModal: React.FC<{
 
         <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-[1fr_270px]">
           {/* Interactive 2D CAD Canvas */}
-          <div className="overflow-hidden rounded-lg border border-slate-800 bg-[#070a10]">
+          <div className="overflow-hidden rounded-lg border border-white/[0.08] bg-[#070a10]">
             <svg
               viewBox="0 0 600 520"
               onClick={handleSvgClick}
@@ -774,7 +774,7 @@ export const FloorPlanStudioModal: React.FC<{
                   type="text"
                   value={venueName}
                   onChange={(e) => setVenueName(e.target.value)}
-                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2.5 py-1.5 text-white"
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2.5 py-1.5 text-white"
                 />
               </label>
 
@@ -788,7 +788,7 @@ export const FloorPlanStudioModal: React.FC<{
                     const f = e.target.files?.[0];
                     if (f) void handleUploadDrawing(f);
                   }}
-                  className="mt-1 block w-full text-[11px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-slate-800 file:px-2.5 file:py-1 file:text-xs file:text-cyan-300"
+                  className="mt-1 block w-full text-[11px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-[#1F222A] file:px-2.5 file:py-1 file:text-xs file:text-cyan-300"
                 />
               </label>
 
@@ -807,7 +807,7 @@ export const FloorPlanStudioModal: React.FC<{
               )}
 
               {cadSpec ? (
-                <div className="space-y-2 rounded border border-slate-800 bg-[#090d14] p-2.5">
+                <div className="space-y-2 rounded border border-white/[0.08] bg-[#0C0D10] p-2.5">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-200">CAD Scale Unit</span>
                     <select
@@ -817,7 +817,7 @@ export const FloorPlanStudioModal: React.FC<{
                       onChange={(e) =>
                         setCadUnitOverride(e.target.value as 'auto' | '1' | '0.01' | '0.001')
                       }
-                      className="rounded border border-slate-700 bg-[#0d121b] px-1.5 py-0.5 text-[11px] text-cyan-200"
+                      className="rounded border border-white/[0.1] bg-[#15171C] px-1.5 py-0.5 text-[11px] text-cyan-200"
                     >
                       <option value="auto">Auto ($INSUNITS)</option>
                       <option value="0.001">Millimeters (0.001×)</option>
@@ -842,7 +842,7 @@ export const FloorPlanStudioModal: React.FC<{
                               onChange={(e) =>
                                 setEnabledCadLayers((prev) => ({ ...prev, [ln]: e.target.checked }))
                               }
-                              className="accent-cyan-400"
+                              className="accent-[#2EE6A6]"
                             />
                             <span className="truncate font-mono">{ln}</span>
                           </label>
@@ -857,20 +857,20 @@ export const FloorPlanStudioModal: React.FC<{
                       setRawDxfText(null);
                       setCadNotice(null);
                     }}
-                    className="w-full rounded bg-slate-800 py-1 text-[10px] text-slate-300 hover:bg-slate-700"
+                    className="w-full rounded bg-[#1F222A] py-1 text-[10px] text-slate-300 hover:bg-white/[0.1]"
                   >
                     Switch Back to Manual 2D Trace
                   </button>
                 </div>
               ) : (
-                <div className="space-y-1.5 rounded border border-slate-800 bg-[#090d14] p-2.5">
+                <div className="space-y-1.5 rounded border border-white/[0.08] bg-[#0C0D10] p-2.5">
                   <div className="font-semibold text-slate-200">Active Canvas Tool</div>
                   <div className="grid grid-cols-2 gap-1">
                     <button
                       type="button"
                       onClick={() => setTool('trace-room')}
                       className={`rounded px-2 py-1 font-medium ${
-                        tool === 'trace-room' ? 'bg-cyan-500/25 text-cyan-200' : 'bg-slate-800 text-slate-300'
+                        tool === 'trace-room' ? 'bg-cyan-500/25 text-cyan-200' : 'bg-[#1F222A] text-slate-300'
                       }`}
                     >
                       + Wall Vertex
@@ -879,7 +879,7 @@ export const FloorPlanStudioModal: React.FC<{
                       type="button"
                       onClick={() => setTool('ruler-p1')}
                       className={`rounded px-2 py-1 font-medium ${
-                        tool.startsWith('ruler') ? 'bg-rose-500/25 text-rose-200' : 'bg-slate-800 text-slate-300'
+                        tool.startsWith('ruler') ? 'bg-rose-500/25 text-rose-200' : 'bg-[#1F222A] text-slate-300'
                       }`}
                     >
                       Pick 2-Pt Ruler
@@ -888,7 +888,7 @@ export const FloorPlanStudioModal: React.FC<{
                       type="button"
                       onClick={() => setTool('add-pillar')}
                       className={`rounded px-2 py-1 font-medium ${
-                        tool === 'add-pillar' ? 'bg-amber-500/25 text-amber-200' : 'bg-slate-800 text-slate-300'
+                        tool === 'add-pillar' ? 'bg-amber-500/25 text-amber-200' : 'bg-[#1F222A] text-slate-300'
                       }`}
                     >
                       + Column
@@ -899,7 +899,7 @@ export const FloorPlanStudioModal: React.FC<{
                         setPolyPts([]);
                         setPillars([]);
                       }}
-                      className="rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700"
+                      className="rounded bg-[#1F222A] px-2 py-1 text-slate-300 hover:bg-white/[0.1]"
                     >
                       Clear Trace
                     </button>
@@ -917,7 +917,7 @@ export const FloorPlanStudioModal: React.FC<{
                     disabled={Boolean(cadSpec)}
                     value={realDistanceM}
                     onChange={(e) => setRealDistanceM(Number(e.target.value))}
-                    className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white disabled:opacity-40"
+                    className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white disabled:opacity-40"
                   />
                 </label>
                 <label className="block">
@@ -928,7 +928,7 @@ export const FloorPlanStudioModal: React.FC<{
                     min="1.5"
                     value={wallHeightM}
                     onChange={(e) => setWallHeightM(Number(e.target.value))}
-                    className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                    className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
                   />
                 </label>
                 <label className="block">
@@ -939,7 +939,7 @@ export const FloorPlanStudioModal: React.FC<{
                     min="0.08"
                     value={wallThicknessM}
                     onChange={(e) => setWallThicknessM(Number(e.target.value))}
-                    className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                    className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
                   />
                 </label>
               </div>
@@ -956,7 +956,7 @@ export const FloorPlanStudioModal: React.FC<{
                   : polyPts.length < 3)
               }
               onClick={handleApplyExtrude}
-              className="w-full rounded-md bg-cyan-600 py-2 font-semibold text-white hover:bg-cyan-500 disabled:opacity-40"
+              className="w-full rounded-md bg-[#FF7849] py-2 font-semibold text-[#0C0D10] hover:bg-[#ff8a61] disabled:opacity-40"
             >
               {filteredCadSpec
                 ? `Extrude CAD to 3D Venue (${filteredCadSpec.walls.length} walls)`
@@ -1054,8 +1054,8 @@ export const PlacementToolModal: React.FC<{
       aria-label="Automated Projector Array Placement Tool"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
     >
-      <div className="w-full max-w-md rounded-xl border border-slate-700 bg-[#0d121b] p-4 text-xs shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+      <div className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#15171C] p-4 text-xs shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-2.5">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
             <Grid className="h-4 w-4 text-cyan-400" />
             Projector Array Placement Solver
@@ -1064,7 +1064,7 @@ export const PlacementToolModal: React.FC<{
             type="button"
             onClick={onClose}
             aria-label="Close Placement Tool"
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded p-1 text-slate-400 hover:bg-[#1F222A] hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -1081,7 +1081,7 @@ export const PlacementToolModal: React.FC<{
               className={`rounded py-1.5 font-medium ${
                 kind === 'floor-grid'
                   ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40'
-                  : 'bg-slate-800 text-slate-300'
+                  : 'bg-[#1F222A] text-slate-300'
               }`}
             >
               Nadir Floor Grid (18–24%)
@@ -1095,7 +1095,7 @@ export const PlacementToolModal: React.FC<{
               className={`rounded py-1.5 font-medium ${
                 kind === 'wall-span'
                   ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40'
-                  : 'bg-slate-800 text-slate-300'
+                  : 'bg-[#1F222A] text-slate-300'
               }`}
             >
               Zero-Keystone Wall Span
@@ -1109,7 +1109,7 @@ export const PlacementToolModal: React.FC<{
               className={`rounded py-1.5 font-medium ${
                 kind === 'circular'
                   ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40'
-                  : 'bg-slate-800 text-slate-300'
+                  : 'bg-[#1F222A] text-slate-300'
               }`}
             >
               Circular Array
@@ -1120,7 +1120,7 @@ export const PlacementToolModal: React.FC<{
               className={`rounded py-1.5 font-medium ${
                 kind === 'mirror'
                   ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40'
-                  : 'bg-slate-800 text-slate-300'
+                  : 'bg-[#1F222A] text-slate-300'
               }`}
             >
               Mirror Existing
@@ -1133,7 +1133,7 @@ export const PlacementToolModal: React.FC<{
               <select
                 value={groupId}
                 onChange={(e) => setGroupId(e.target.value)}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-white"
               >
                 <option value="">Independent (No Group)</option>
                 {project.groups.map((g) => (
@@ -1148,7 +1148,7 @@ export const PlacementToolModal: React.FC<{
               <select
                 value={specId}
                 onChange={(e) => setSpecId(e.target.value)}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-white"
               >
                 {Object.values(PROJECTOR_CATALOG).map((s) => (
                   <option key={s.id} value={s.id}>
@@ -1162,7 +1162,7 @@ export const PlacementToolModal: React.FC<{
           {selectedPlacementSpec && (
             <div
               data-testid="placement-spec-bounds"
-              className="flex flex-wrap items-center justify-between gap-1 rounded border border-slate-800 bg-[#090d14] px-2 py-1 font-mono text-[10px] text-slate-300"
+              className="flex flex-wrap items-center justify-between gap-1 rounded border border-white/[0.08] bg-[#0C0D10] px-2 py-1 font-mono text-[10px] text-slate-300"
             >
               <span className="text-cyan-300">
                 TR{' '}
@@ -1189,7 +1189,7 @@ export const PlacementToolModal: React.FC<{
                 type="text"
                 value={namePrefix}
                 onChange={(e) => setNamePrefix(e.target.value)}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 text-white"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 text-white"
               />
             </label>
             <label className="block">
@@ -1199,7 +1199,7 @@ export const PlacementToolModal: React.FC<{
                 step="0.1"
                 value={yRig}
                 onChange={(e) => setYRig(Number(e.target.value))}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
               />
             </label>
             {kind === 'wall-span' && (
@@ -1210,7 +1210,7 @@ export const PlacementToolModal: React.FC<{
                   step="0.2"
                   value={throwDist}
                   onChange={(e) => setThrowDist(Number(e.target.value))}
-                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
                 />
               </label>
             )}
@@ -1224,7 +1224,7 @@ export const PlacementToolModal: React.FC<{
                   type="number"
                   value={circCenterX}
                   onChange={(e) => setCircCenterX(Number(e.target.value))}
-                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
                 />
               </label>
               <label className="block">
@@ -1233,7 +1233,7 @@ export const PlacementToolModal: React.FC<{
                   type="number"
                   value={circCenterZ}
                   onChange={(e) => setCircCenterZ(Number(e.target.value))}
-                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
                 />
               </label>
               <label className="block">
@@ -1243,7 +1243,7 @@ export const PlacementToolModal: React.FC<{
                   step="0.5"
                   value={circRadius}
                   onChange={(e) => setCircRadius(Number(e.target.value))}
-                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
                 />
               </label>
               <label className="block">
@@ -1254,7 +1254,7 @@ export const PlacementToolModal: React.FC<{
                   max={24}
                   value={circCount}
                   onChange={(e) => setCircCount(Number(e.target.value))}
-                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
                 />
               </label>
             </div>
@@ -1267,7 +1267,7 @@ export const PlacementToolModal: React.FC<{
                 <select
                   value={mirrorAxis}
                   onChange={(e) => setMirrorAxis(e.target.value as 'x' | 'z')}
-                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-white"
                 >
                   <option value="z">Z (X → -X)</option>
                   <option value="x">X (Z → -Z)</option>
@@ -1278,7 +1278,7 @@ export const PlacementToolModal: React.FC<{
                 <select
                   value={mirrorSelection.length > 0 ? mirrorSelection[0] : groupId}
                   onChange={(e) => setMirrorSelection([])}
-                  className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-white"
                 >
                   <option value={groupId}>All heads in selected group</option>
                 </select>
@@ -1293,7 +1293,7 @@ export const PlacementToolModal: React.FC<{
                 type="number"
                 value={xMin}
                 onChange={(e) => setXMin(Number(e.target.value))}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
               />
             </label>
             <label className="block">
@@ -1302,7 +1302,7 @@ export const PlacementToolModal: React.FC<{
                 type="number"
                 value={xMax}
                 onChange={(e) => setXMax(Number(e.target.value))}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
               />
             </label>
             <label className="block">
@@ -1311,7 +1311,7 @@ export const PlacementToolModal: React.FC<{
                 type="number"
                 value={zMin}
                 onChange={(e) => setZMin(Number(e.target.value))}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
               />
             </label>
             <label className="block">
@@ -1320,12 +1320,12 @@ export const PlacementToolModal: React.FC<{
                 type="number"
                 value={zMax}
                 onChange={(e) => setZMax(Number(e.target.value))}
-                className="mt-0.5 w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1 font-mono text-white"
+                className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 font-mono text-white"
               />
             </label>
           </div>
 
-          <div className="rounded border border-slate-800 bg-[#090d14] p-2.5 text-slate-300">
+          <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-2.5 text-slate-300">
             Synthesizes <strong className="font-mono text-cyan-300">{previewHeads.length}</strong>{' '}
             calibrated Projector Heads with healthy 18–22% seams.
           </div>
@@ -1336,7 +1336,7 @@ export const PlacementToolModal: React.FC<{
               onApplyHeads(previewHeads);
               onClose();
             }}
-            className="flex w-full items-center justify-center gap-1.5 rounded-md bg-cyan-600 py-2 font-semibold text-white hover:bg-cyan-500"
+            className="flex w-full items-center justify-center gap-1.5 rounded-md bg-[#FF7849] py-2 font-semibold text-[#0C0D10] hover:bg-[#ff8a61]"
           >
             <Plus className="h-4 w-4" />
             Add {previewHeads.length} Projectors to Scene
@@ -1364,8 +1364,8 @@ export const QcAuditModal: React.FC<{
       aria-label="Engineering QC Audit Report"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
     >
-      <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-[#0d121b] p-4 text-xs shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+      <div className="w-full max-w-lg rounded-2xl border border-white/[0.1] bg-[#15171C] p-4 text-xs shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-2.5">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
             {qc.passed ? (
               <CheckCircle2 className="h-4 w-4 text-emerald-400" />
@@ -1378,28 +1378,28 @@ export const QcAuditModal: React.FC<{
             type="button"
             onClick={onClose}
             aria-label="Close QC Audit Report"
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded p-1 text-slate-400 hover:bg-[#1F222A] hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <p className="mt-2.5 rounded border border-slate-800 bg-[#090d14] p-2.5 text-slate-200">
+        <p className="mt-2.5 rounded border border-white/[0.08] bg-[#0C0D10] p-2.5 text-slate-200">
           {qc.summary}
         </p>
 
         <div className="mt-3 grid grid-cols-3 gap-2">
-          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+          <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-2">
             <div className="text-[10px] text-slate-400">Floor Coverage</div>
             <div className="font-mono text-sm font-semibold text-cyan-300">{qc.floorCoveragePct}%</div>
           </div>
-          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+          <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-2">
             <div className="text-[10px] text-slate-400">Wall Alignment</div>
             <div className="font-mono text-sm font-semibold text-emerald-300">
               {qc.wallCoveragePct ?? 100}%
             </div>
           </div>
-          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+          <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-2">
             <div className="text-[10px] text-slate-400">Avg Contrast (CR)</div>
             <div className="font-mono text-sm font-semibold text-amber-300">
               {qc.avgContrastRatio ?? 12}:1
@@ -1433,13 +1433,13 @@ export const QcAuditModal: React.FC<{
         )}
 
         {qc.floorGaps.length > 0 && (
-          <div className="mt-3 max-h-32 overflow-y-auto rounded border border-slate-800 bg-[#090d14] p-2">
+          <div className="mt-3 max-h-32 overflow-y-auto rounded border border-white/[0.08] bg-[#0C0D10] p-2">
             <div className="font-semibold text-amber-300">
               Uncovered Floor Sample Coordinates ({qc.floorGaps.length})
             </div>
             <div className="mt-1 flex flex-wrap gap-1 font-mono text-[10px] text-slate-400">
               {qc.floorGaps.slice(0, 16).map((g, i) => (
-                <span key={i} className="rounded bg-slate-800 px-1.5 py-0.5">
+                <span key={i} className="rounded bg-[#1F222A] px-1.5 py-0.5">
                   ({g.x}m, {g.z}m · {g.sectorHint})
                 </span>
               ))}
@@ -1560,19 +1560,19 @@ export const McpStatusModal: React.FC<{
       data-testid="mcp-status-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
     >
-      <div className="w-full max-w-xl rounded-xl border border-slate-700 bg-[#0d121b] p-4 text-xs shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+      <div className="w-full max-w-xl rounded-2xl border border-white/[0.1] bg-[#15171C] p-4 text-xs shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-2.5">
           <div className="flex items-center gap-2">
-            <Radio className={`h-4 w-4 ${mcpConnected || health?.ok ? 'text-cyan-400' : 'text-slate-400'}`} />
-            <h2 className="text-sm font-semibold text-white">
-              VeldLux MCP Bridge & Streamable HTTP
+            <Radio className={`h-4 w-4 ${mcpConnected || health?.ok ? 'text-[#2EE6A6]' : 'text-[#A6ABB8]'}`} />
+            <h2 className="text-sm font-semibold text-[#F5F6FA]">
+              PrismLux MCP Bridge & Streamable HTTP
             </h2>
             <span
               data-testid="mcp-auth-badge"
               className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium ${
                 authActive
                   ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                  : 'border border-slate-700 bg-slate-800 text-slate-300'
+                  : 'border border-white/[0.1] bg-[#1F222A] text-slate-300'
               }`}
             >
               <ShieldCheck className="h-3 w-3" />
@@ -1583,26 +1583,26 @@ export const McpStatusModal: React.FC<{
             type="button"
             onClick={onClose}
             aria-label="Close MCP Status Modal"
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded p-1 text-slate-400 hover:bg-[#1F222A] hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="mt-3 grid grid-cols-3 gap-2">
-          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+          <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-2">
             <div className="text-[10px] text-slate-400">LiveSync WS</div>
             <div className={`font-mono text-xs font-semibold ${mcpConnected ? 'text-cyan-300' : 'text-slate-400'}`}>
               {mcpConnected ? 'CONNECTED' : health?.ok ? 'READY' : 'OFFLINE'}
             </div>
           </div>
-          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+          <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-2">
             <div className="text-[10px] text-slate-400">MCP Tools</div>
             <div className="font-mono text-xs font-semibold text-emerald-300">
               {health?.toolCount ?? 28} Tools
             </div>
           </div>
-          <div className="rounded border border-slate-800 bg-[#090d14] p-2">
+          <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-2">
             <div className="text-[10px] text-slate-400">DWG Converter</div>
             <div
               className={`font-mono text-xs font-semibold ${
@@ -1615,7 +1615,7 @@ export const McpStatusModal: React.FC<{
         </div>
 
         {authActive && (
-          <div className="mt-3 space-y-2 rounded-lg border border-cyan-500/25 bg-[#090d14] p-2.5">
+          <div className="mt-3 space-y-2 rounded-lg border border-cyan-500/25 bg-[#0C0D10] p-2.5">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <div className="text-[10px] text-slate-400">Isolated Session ID (Terikat ke Aset 3D Tab Ini)</div>
@@ -1629,7 +1629,7 @@ export const McpStatusModal: React.FC<{
                   data-testid="mcp-new-session-btn"
                   disabled={busyAction !== null}
                   onClick={() => void handleNewSession()}
-                  className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-[10px] text-slate-200 hover:bg-white/[0.1] disabled:opacity-50"
                 >
                   <Plus className="h-3 w-3" />
                   {busyAction === 'new' ? 'Membuat…' : 'New Session'}
@@ -1639,7 +1639,7 @@ export const McpStatusModal: React.FC<{
 
             <div>
               <div className="mb-0.5 text-[10px] text-slate-400">Session Bearer Token</div>
-              <div className="flex items-center gap-1.5 rounded border border-slate-800 bg-[#070a10] px-2 py-1.5 font-mono text-[11px] text-emerald-200">
+              <div className="flex items-center gap-1.5 rounded border border-white/[0.08] bg-[#070a10] px-2 py-1.5 font-mono text-[11px] text-emerald-200">
                 <span data-testid="mcp-bearer-token" className="min-w-0 flex-1 truncate">
                   {maskedToken}
                 </span>
@@ -1649,7 +1649,7 @@ export const McpStatusModal: React.FC<{
                       type="button"
                       data-testid="mcp-toggle-token-btn"
                       onClick={() => setRevealToken((v) => !v)}
-                      className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+                      className="inline-flex items-center gap-1 rounded bg-[#1F222A] px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-white/[0.1]"
                     >
                       {revealToken ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
                       {revealToken ? 'Hide' : 'Reveal'}
@@ -1658,7 +1658,7 @@ export const McpStatusModal: React.FC<{
                       type="button"
                       data-testid="mcp-copy-token-btn"
                       onClick={() => copyText('token', sessionInfo.token)}
-                      className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+                      className="inline-flex items-center gap-1 rounded bg-[#1F222A] px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-white/[0.1]"
                     >
                       <Copy className="h-3 w-3" />
                       {copied === 'token' ? 'Copied' : 'Copy'}
@@ -1669,7 +1669,7 @@ export const McpStatusModal: React.FC<{
                         data-testid="mcp-rotate-token-btn"
                         disabled={busyAction !== null}
                         onClick={() => void handleRotate()}
-                        className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-amber-200 hover:bg-slate-700 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded bg-[#1F222A] px-1.5 py-0.5 text-[10px] text-amber-200 hover:bg-white/[0.1] disabled:opacity-50"
                       >
                         <RefreshCw className={`h-3 w-3 ${busyAction === 'rotate' ? 'animate-spin' : ''}`} />
                         Rotate
@@ -1685,12 +1685,12 @@ export const McpStatusModal: React.FC<{
         <div className="mt-3 space-y-2">
           <div>
             <div className="mb-0.5 text-[10px] text-slate-400">Streamable HTTP MCP Endpoint</div>
-            <div className="flex items-center gap-1.5 rounded border border-slate-800 bg-[#090d14] px-2.5 py-1.5 font-mono text-[11px] text-cyan-200">
+            <div className="flex items-center gap-1.5 rounded border border-white/[0.08] bg-[#0C0D10] px-2.5 py-1.5 font-mono text-[11px] text-cyan-200">
               <span data-testid="mcp-endpoint-url" className="min-w-0 flex-1 truncate">{mcpUrl}</span>
               <button
                 type="button"
                 onClick={() => copyText('mcp', mcpUrl)}
-                className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+                className="inline-flex items-center gap-1 rounded bg-[#1F222A] px-2 py-0.5 text-[10px] text-slate-200 hover:bg-white/[0.1]"
               >
                 <Copy className="h-3 w-3" />
                 {copied === 'mcp' ? 'Copied' : 'Copy'}
@@ -1699,12 +1699,12 @@ export const McpStatusModal: React.FC<{
           </div>
           <div>
             <div className="mb-0.5 text-[10px] text-slate-400">LiveSync WebSocket Endpoint</div>
-            <div className="flex items-center gap-1.5 rounded border border-slate-800 bg-[#090d14] px-2.5 py-1.5 font-mono text-[11px] text-slate-200">
+            <div className="flex items-center gap-1.5 rounded border border-white/[0.08] bg-[#0C0D10] px-2.5 py-1.5 font-mono text-[11px] text-slate-200">
               <span className="min-w-0 flex-1 truncate">{wsUrl}</span>
               <button
                 type="button"
                 onClick={() => copyText('ws', wsUrl)}
-                className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+                className="inline-flex items-center gap-1 rounded bg-[#1F222A] px-2 py-0.5 text-[10px] text-slate-200 hover:bg-white/[0.1]"
               >
                 <Copy className="h-3 w-3" />
                 {copied === 'ws' ? 'Copied' : 'Copy'}
@@ -1722,7 +1722,7 @@ export const McpStatusModal: React.FC<{
                 {copied === 'json' ? 'Copied JSON' : 'Copy JSON'}
               </button>
             </div>
-            <pre data-testid="mcp-config-snippet" className="overflow-x-auto rounded border border-slate-800 bg-[#070a10] p-2 font-mono text-[10px] text-slate-300">
+            <pre data-testid="mcp-config-snippet" className="overflow-x-auto rounded border border-white/[0.08] bg-[#070a10] p-2 font-mono text-[10px] text-slate-300">
               {snippet}
             </pre>
           </div>

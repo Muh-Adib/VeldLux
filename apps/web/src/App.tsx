@@ -33,6 +33,7 @@ import {
   type ViewportVisualMode,
 } from '@veldlux/core';
 import { InspectorPanel } from './components/InspectorPanel';
+import LeftToolRail from './components/LeftToolRail';
 import type { GizmoTransformMode } from './components/ProjectionGizmo';
 import { LayersPanel } from './components/LayersPanel';
 import { PlayDock } from './components/PlayDock';
@@ -1049,7 +1050,7 @@ export const App: React.FC = () => {
         raw = JSON.parse(txt) as Record<string, unknown>;
       }
       if (raw.version === '2.0' && raw.venue && raw.projectors) {
-        await handleOpenValidatedSnapshot(raw, `Opened VeldLux 2.0 project "${file.name}"`);
+        await handleOpenValidatedSnapshot(raw, `Opened PrismLux 2.0 project "${file.name}"`);
       } else {
         const converted = importFlxJson(raw, project.venue);
         const rehydr = await rehydrateProjectAssets(converted);
@@ -1257,7 +1258,7 @@ export const App: React.FC = () => {
   const lensViewHead = project.projectors.find((p) => p.id === lensViewHeadId);
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0b0e14] text-slate-100">
+    <div className="flex h-screen w-screen flex-col gap-1.5 overflow-hidden bg-[#0C0D10] p-1.5 text-[#F5F6FA]">
       {/* WCAG 2.4.1 Bypass Blocks — keyboard skip links directly to Projector Settings, 3D Viewport, and Scene Layers */}
       <nav aria-label="Skip navigation">
         <a
@@ -1426,16 +1427,39 @@ export const App: React.FC = () => {
         activeProfileLabel={profiles.find((p) => p.active)?.displayName?.split(' ')[0] ?? 'Profile'}
       />
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 gap-1.5 overflow-hidden">
+        <LeftToolRail
+          viewportTool={viewportTool}
+          onChangeViewportTool={handleViewportToolChange}
+          gizmoMode={gizmoMode}
+          onChangeGizmoMode={setGizmoMode}
+          measureMode={measureMode}
+          onToggleMeasure={() => {
+            const next = !measureMode;
+            setMeasureMode(next);
+            setMeasurePts({ p1: null, p2: null });
+            setViewportTool(next ? 'measure' : 'select');
+            setPendingMountPoint(null);
+          }}
+          heatmapOpen={heatmapOpen}
+          onToggleHeatmap={() => setHeatmapOpen((h) => !h)}
+          calibration1to1={project.projectors.some((p) => p.mediaMode === 'calibration-1to1')}
+          onToggleCalibration1to1={() => dispatch({ type: 'ENABLE_CALIBRATION_1TO1' })}
+          onOpenAddProjector={() => setAddProjectorOpen(true)}
+          onOpenFloorPlan={() => setFloorPlanModalOpen(true)}
+          onOpenAutoPlace={() => setPlacementModalOpen(true)}
+          onAddScaleFigure={handleAddScaleFigure}
+          onOpenMedia={() => setMediaManagerOpen(true)}
+        />
         {layoutPrefs.leftCollapsed ? (
-          <div className="flex w-7 shrink-0 flex-col items-center border-r border-slate-800 bg-[#0d121b] py-2">
+          <div className="flex w-8 shrink-0 flex-col items-center rounded-2xl border border-white/[0.09] bg-[#15171C]/92 py-2 backdrop-blur-md">
             <button
               type="button"
               data-testid="toggle-left-panel"
               onClick={() => updateLayoutPrefs({ leftCollapsed: false })}
               title="Expand Scene Layers panel"
               aria-label="Expand Scene Layers panel"
-              className="rounded px-1 py-2 text-[11px] font-bold text-slate-300 hover:bg-slate-800 hover:text-cyan-300"
+              className="rounded-lg px-1.5 py-2 text-[11px] font-bold text-[#A6ABB8] transition hover:bg-white/[0.08] hover:text-[#FF7849]"
             >
               »
             </button>
@@ -1529,7 +1553,7 @@ export const App: React.FC = () => {
               aria-orientation="vertical"
               data-testid="resize-left-handle"
               onMouseDown={(e) => startPanelResize('left', e)}
-              className="group relative w-1 shrink-0 cursor-col-resize bg-slate-800/70 hover:bg-cyan-500/60"
+              className="group relative w-1 shrink-0 cursor-col-resize rounded-full bg-white/[0.04] transition hover:bg-[#FF7849]/60"
             >
               <button
                 type="button"
@@ -1540,7 +1564,7 @@ export const App: React.FC = () => {
                 }}
                 title="Collapse Scene Layers panel"
                 aria-label="Collapse Scene Layers panel"
-                className="absolute left-0 top-2 z-20 inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-r bg-slate-800 px-1 py-1 text-[10px] text-slate-300 opacity-85 hover:bg-cyan-600 hover:text-white"
+                className="absolute left-0 top-2 z-20 inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-r-lg border border-white/[0.08] bg-[#1F222A] px-1 py-1 text-[10px] text-[#A6ABB8] opacity-90 transition hover:bg-[#FF7849] hover:text-[#0C0D10]"
               >
                 «
               </button>
@@ -1548,42 +1572,46 @@ export const App: React.FC = () => {
           </>
         )}
 
-        <main id="main-viewport" tabIndex={-1} className="relative flex min-w-0 flex-1 flex-col">
+        <main
+          id="main-viewport"
+          tabIndex={-1}
+          className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0C0D10] shadow-[0_12px_36px_rgba(0,0,0,0.45)]"
+        >
           {/* Viewport Overlay Toggles */}
-          <div className="pointer-events-auto absolute left-3 top-3 z-10 flex items-center gap-2 rounded-md border border-slate-800 bg-[#0d121b]/90 px-2.5 py-1 text-[11px] backdrop-blur">
-            <label className="flex min-h-[24px] cursor-pointer items-center gap-1.5 text-slate-200">
+          <div className="pointer-events-auto absolute left-3 top-3 z-10 flex items-center gap-2 rounded-full border border-white/[0.09] bg-[#15171C]/90 px-3 py-1 text-[11px] shadow-lg backdrop-blur-md">
+            <label className="flex min-h-[24px] cursor-pointer items-center gap-1.5 text-[#F5F6FA]">
               <input
                 type="checkbox"
                 checked={showTrusses}
                 onChange={(e) => setShowTrusses(e.target.checked)}
-                className="accent-cyan-400"
+                className="accent-[#2EE6A6]"
               />
               Trusses
             </label>
-            <span className="text-slate-700">|</span>
-            <label className="flex min-h-[24px] cursor-pointer items-center gap-1.5 text-slate-200">
+            <span className="text-white/15">|</span>
+            <label className="flex min-h-[24px] cursor-pointer items-center gap-1.5 text-[#F5F6FA]">
               <input
                 type="checkbox"
                 checked={showSoffits}
                 onChange={(e) => setShowSoffits(e.target.checked)}
-                className="accent-amber-400"
+                className="accent-[#FF7849]"
               />
               Soffits
             </label>
-            <span className="text-slate-700">|</span>
-            <label className="flex min-h-[24px] cursor-pointer items-center gap-1.5 text-slate-200">
+            <span className="text-white/15">|</span>
+            <label className="flex min-h-[24px] cursor-pointer items-center gap-1.5 text-[#F5F6FA]">
               <input
                 type="checkbox"
                 checked={showBeams}
                 onChange={(e) => setShowBeams(e.target.checked)}
-                className="accent-cyan-400"
+                className="accent-[#2EE6A6]"
               />
               Beams
             </label>
             {measureMode && (
               <>
-                <span className="text-slate-700">|</span>
-                <span className="font-medium text-rose-300">
+                <span className="text-white/15">|</span>
+                <span className="font-medium text-[#2EE6A6]">
                   Click 2 points on 3D Venue to measure
                 </span>
               </>
@@ -1594,16 +1622,16 @@ export const App: React.FC = () => {
           {missingAssets.length > 0 && (
             <div
               role="alert"
-              className="pointer-events-auto absolute left-3 top-12 z-20 max-w-md rounded-lg border border-amber-500/50 bg-[#1a1309]/95 p-3 text-xs text-amber-100 shadow-xl backdrop-blur"
+              className="pointer-events-auto absolute left-3 top-12 z-20 max-w-md rounded-2xl border border-[#FACC15]/45 bg-[#15171C]/95 p-3 text-xs text-[#FEF08A] shadow-2xl backdrop-blur-md"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-amber-300">
+                <span className="font-semibold text-[#FACC15]">
                   {missingAssets.length} Aset Lokal Hilang (Perlu Relink)
                 </span>
                 <button
                   type="button"
                   onClick={() => setMissingAssets([])}
-                  className="rounded px-1.5 py-0.5 text-[10px] text-amber-300 hover:bg-amber-900/40"
+                  className="rounded-lg px-2 py-0.5 text-[10px] text-[#FACC15] hover:bg-white/[0.08]"
                 >
                   Tutup
                 </button>
@@ -1612,13 +1640,13 @@ export const App: React.FC = () => {
                 {missingAssets.map((m) => (
                   <li
                     key={`${m.assetId}-${m.location}`}
-                    className="flex items-center justify-between gap-2 rounded bg-black/30 px-2 py-1"
+                    className="flex items-center justify-between gap-2 rounded-xl bg-[#0C0D10]/70 px-2.5 py-1"
                   >
-                    <span className="truncate text-[11px]">
+                    <span className="truncate text-[11px] text-[#F5F6FA]">
                       {m.location}
                       {m.expectedName ? ` (${m.expectedName})` : ''}
                     </span>
-                    <label className="shrink-0 cursor-pointer rounded bg-amber-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-amber-500">
+                    <label className="shrink-0 cursor-pointer rounded-full bg-[#FACC15] px-2.5 py-0.5 text-[10px] font-semibold text-[#0C0D10] hover:bg-[#fde047]">
                       Relink
                       <input
                         type="file"
@@ -1719,7 +1747,7 @@ export const App: React.FC = () => {
             data-testid="studio-status-live-region"
             className={
               statusNotice
-                ? 'pointer-events-none absolute left-3 top-12 z-30 rounded-full border border-cyan-500/40 bg-[#0d121b]/95 px-3.5 py-1 text-xs font-medium text-cyan-200 shadow-lg'
+                ? 'pointer-events-none absolute left-3 top-12 z-30 rounded-full border border-[#2EE6A6]/45 bg-[#15171C]/95 px-3.5 py-1 text-xs font-medium text-[#2EE6A6] shadow-lg backdrop-blur-md'
                 : 'sr-only'
             }
           >
@@ -1923,11 +1951,11 @@ export const App: React.FC = () => {
           <div
             role="dialog"
             aria-label="Save As"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
             onClick={(e) => e.target === e.currentTarget && setSaveAsOpen(false)}
           >
             <form
-              className="w-full max-w-sm rounded-xl border border-slate-700 bg-[#0b0e14] p-4 shadow-2xl"
+              className="w-full max-w-sm rounded-2xl border border-white/[0.1] bg-[#15171C] p-4 shadow-2xl"
               onSubmit={async (e) => {
                 e.preventDefault();
                 const trimmed = saveAsName.trim();
@@ -1948,8 +1976,8 @@ export const App: React.FC = () => {
                 }
               }}
             >
-              <h3 className="text-sm font-semibold text-white">Save As — Salinan Proyek Baru</h3>
-              <p className="mt-1 text-[11px] text-slate-400">
+              <h3 className="text-sm font-semibold text-[#F5F6FA]">Save As — Salinan Proyek Baru</h3>
+              <p className="mt-1 text-[11px] text-[#A6ABB8]">
                 Membuat ID proyek baru tanpa mengubah proyek asal.
               </p>
               <input
@@ -1958,19 +1986,19 @@ export const App: React.FC = () => {
                 onChange={(e) => setSaveAsName(e.target.value)}
                 autoFocus
                 aria-label="New project copy name"
-                className="mt-3 w-full rounded border border-slate-600 bg-[#090d14] px-2.5 py-1.5 text-xs text-white"
+                className="mt-3 w-full rounded-xl border border-white/[0.12] bg-[#0C0D10] px-3 py-1.5 text-xs text-[#F5F6FA]"
               />
               <div className="mt-3 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setSaveAsOpen(false)}
-                  className="rounded bg-slate-800 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-700"
+                  className="rounded-xl bg-[#1F222A] px-3 py-1.5 text-xs text-[#A6ABB8] transition hover:text-[#F5F6FA]"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="rounded bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500"
+                  className="rounded-xl bg-[#FF7849] px-3 py-1.5 text-xs font-semibold text-[#0C0D10] transition hover:bg-[#ff8a61]"
                 >
                   Simpan Salinan
                 </button>
@@ -1980,14 +2008,14 @@ export const App: React.FC = () => {
         )}
 
         {layoutPrefs.rightCollapsed ? (
-          <div className="flex w-7 shrink-0 flex-col items-center border-l border-slate-800 bg-[#0d121b] py-2">
+          <div className="flex w-8 shrink-0 flex-col items-center rounded-2xl border border-white/[0.09] bg-[#15171C]/92 py-2 backdrop-blur-md">
             <button
               type="button"
               data-testid="toggle-right-panel"
               onClick={() => updateLayoutPrefs({ rightCollapsed: false })}
               title="Expand Inspector panel"
               aria-label="Expand Inspector panel"
-              className="rounded px-1 py-2 text-[11px] font-bold text-slate-300 hover:bg-slate-800 hover:text-cyan-300"
+              className="rounded-lg px-1.5 py-2 text-[11px] font-bold text-[#A6ABB8] transition hover:bg-white/[0.08] hover:text-[#FF7849]"
             >
               «
             </button>
@@ -1999,7 +2027,7 @@ export const App: React.FC = () => {
               aria-orientation="vertical"
               data-testid="resize-right-handle"
               onMouseDown={(e) => startPanelResize('right', e)}
-              className="group relative w-1 shrink-0 cursor-col-resize bg-slate-800/70 hover:bg-cyan-500/60"
+              className="group relative w-1 shrink-0 cursor-col-resize rounded-full bg-white/[0.04] transition hover:bg-[#FF7849]/60"
             >
               <button
                 type="button"
@@ -2010,7 +2038,7 @@ export const App: React.FC = () => {
                 }}
                 title="Collapse Inspector panel"
                 aria-label="Collapse Inspector panel"
-                className="absolute right-0 top-2 z-20 inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-l bg-slate-800 px-1 py-1 text-[10px] text-slate-300 opacity-85 hover:bg-cyan-600 hover:text-white"
+                className="absolute right-0 top-2 z-20 inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-l-lg border border-white/[0.08] bg-[#1F222A] px-1 py-1 text-[10px] text-[#A6ABB8] opacity-90 transition hover:bg-[#FF7849] hover:text-[#0C0D10]"
               >
                 »
               </button>
@@ -2095,7 +2123,7 @@ export const App: React.FC = () => {
           aria-orientation="horizontal"
           data-testid="resize-dock-handle"
           onMouseDown={(e) => startPanelResize('dock', e)}
-          className="h-1 shrink-0 cursor-row-resize bg-slate-800/70 hover:bg-cyan-500/60"
+          className="h-1 shrink-0 cursor-row-resize rounded-full bg-white/[0.04] transition hover:bg-[#FF7849]/60"
         />
       )}
 

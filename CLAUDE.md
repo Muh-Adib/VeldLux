@@ -1,9 +1,10 @@
-# CLAUDE.md — VeldLux Studio 2.0
+# CLAUDE.md — PrismLux Studio 2.0 (VeldLux Repo)
 
-Ikuti seluruh aturan pada [AGENTS.md](./AGENTS.md) dan panduan operasional di [.agents/skills/veldlux-ops/SKILL.md](./.agents/skills/veldlux-ops/SKILL.md).
+Ikuti seluruh aturan pada [AGENTS.md](./AGENTS.md), sistem desain pada [DESIGN.md](./DESIGN.md), dan panduan operasional di [.agents/skills/veldlux-ops/SKILL.md](./.agents/skills/veldlux-ops/SKILL.md).
 
 Ringkasan perintah wajib:
 - `bun run typecheck && bun run test && bun run build`
+- Sistem desain & token UI (`Prism Carbon`): [DESIGN.md](./DESIGN.md)
 - Istilah domain kanonik: [GLOSSARY.md](./GLOSSARY.md)
 - Arsitektur & ADR: [ARCHITECTURE.md](./ARCHITECTURE.md), [docs/SPECIFICATION.md](./docs/SPECIFICATION.md), [docs/adr/](./docs/adr/)
 

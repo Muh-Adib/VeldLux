@@ -316,11 +316,11 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
       aria-modal="false"
       aria-label="Partisi Target 3D & Kalkulator Kelayakan Proyektor"
       data-testid="feasibility-planner-modal"
-      className="fixed bottom-0 right-0 top-11 z-40 flex w-[540px] max-w-[95vw] flex-col border-l border-slate-700 bg-[#0b1019]/95 text-slate-100 shadow-2xl backdrop-blur"
+      className="fixed bottom-1.5 right-1.5 top-12 z-40 flex w-[540px] max-w-[95vw] flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-[#15171C]/96 text-[#F5F6FA] shadow-2xl backdrop-blur-md"
     >
       <div className="flex h-full w-full flex-col overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 bg-[#0f1624] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#0f1624] px-4 py-3">
           <div className="min-w-0">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
               <Sparkles className="h-4 w-4 shrink-0 text-cyan-400" />
@@ -343,7 +343,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
             type="button"
             onClick={onClose}
             aria-label="Tutup dialog"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-[#1F222A] hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -352,7 +352,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
         {/* Body */}
         <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
           {/* 1. Partisi Target Tembak 3D */}
-          <section className="rounded-lg border border-slate-800 bg-[#0e1420] p-3">
+          <section className="rounded-lg border border-white/[0.08] bg-[#0e1420] p-3">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-semibold text-white">
                 <Layers className="h-4 w-4 text-cyan-400" />
@@ -360,7 +360,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
               </div>
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
                 {selectedLayerId && (
-                  <div className="flex overflow-hidden rounded border border-slate-700">
+                  <div className="flex overflow-hidden rounded border border-white/[0.1]">
                     <button
                       type="button"
                       data-testid="planner-scope-selected"
@@ -397,7 +397,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                       setIncludePillars(e.target.checked);
                       handleRedetect(e.target.checked, includeCeiling);
                     }}
-                    className="accent-cyan-400"
+                    className="accent-[#2EE6A6]"
                   />
                   Sertakan Pilar/Kolom
                 </label>
@@ -409,7 +409,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                       setIncludeCeiling(e.target.checked);
                       handleRedetect(includePillars, e.target.checked);
                     }}
-                    className="accent-cyan-400"
+                    className="accent-[#2EE6A6]"
                   />
                   Sertakan Plafon
                 </label>
@@ -421,7 +421,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                     max={45}
                     value={targetOverlapPct}
                     onChange={(e) => setTargetOverlapPct(Math.max(0, Math.min(45, Number(e.target.value) || 0)))}
-                    className="w-12 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-right font-mono text-white"
+                    className="w-12 rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-0.5 text-right font-mono text-white"
                   />
                   %
                 </label>
@@ -436,7 +436,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded border border-slate-800/90 bg-[#090d14]">
+            <div className="overflow-x-auto rounded border border-white/[0.08]/90 bg-[#0C0D10]">
               <table className="w-full border-collapse text-left text-[11px]">
                 <thead className="bg-[#121927] text-slate-400">
                   <tr>
@@ -455,14 +455,14 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                       key={part.id}
                       onMouseEnter={() => onHoverPartition?.(part.id)}
                       onMouseLeave={() => onHoverPartition?.(null)}
-                      className="border-t border-slate-800/70 hover:bg-cyan-500/10"
+                      className="border-t border-white/[0.07] hover:bg-cyan-500/10"
                     >
                       <td className="px-2.5 py-1.5">
                         <input
                           type="checkbox"
                           checked={part.enabled}
                           onChange={(e) => updatePartition(part.id, { enabled: e.target.checked })}
-                          className="accent-cyan-400"
+                          className="accent-[#2EE6A6]"
                         />
                       </td>
                       <td className="px-2.5 py-1.5">
@@ -485,7 +485,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                               availableThrowM: Math.max(1, Number(e.target.value) || 2),
                             })
                           }
-                          className="w-16 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-white"
+                          className="w-16 rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-0.5 font-mono text-white"
                         />{' '}
                         m
                       </td>
@@ -494,7 +494,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                           value="1x1"
                           onChange={(e) => handleSplitPartition(part.id, e.target.value)}
                           aria-label={`Pecah partisi ${part.name}`}
-                          className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[11px] text-slate-200"
+                          className="rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-0.5 text-[11px] text-slate-200"
                         >
                           <option value="1x1">Utuh (1×1)</option>
                           <option value="2x1">Bagi 2×1</option>
@@ -510,7 +510,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                               handlePartitionMaterial(part, e.target.value as SurfaceMaterialPresetId)
                             }
                             aria-label={`Material ${part.name}`}
-                            className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[11px] text-slate-200"
+                            className="rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-0.5 text-[11px] text-slate-200"
                           >
                             {Object.values(SURFACE_MATERIAL_PRESETS).map((m) => (
                               <option key={m.id} value={m.id}>
@@ -532,7 +532,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
           </section>
 
           {/* 2. Lingkungan Cahaya, Kelembaban & Kabut */}
-          <section className="rounded-lg border border-slate-800 bg-[#0e1420] p-3.5">
+          <section className="rounded-lg border border-white/[0.08] bg-[#0e1420] p-3.5">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-semibold text-white">
                 <Sun className="h-4 w-4 text-amber-400" />
@@ -550,13 +550,13 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
             </div>
 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <div className="space-y-1.5 rounded border border-slate-800 bg-[#090d14] p-2.5">
+              <div className="space-y-1.5 rounded border border-white/[0.08] bg-[#0C0D10] p-2.5">
                 <label className="block text-[11px] text-slate-400">Skenario Cahaya Sekitar</label>
                 <select
                   data-testid="lighting-scenario-select"
                   value={atmosphere.ambientScenario}
                   onChange={(e) => handleLightingScenario(e.target.value as LightingScenarioPreset)}
-                  className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-white"
+                  className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 text-white"
                 >
                   {Object.values(LIGHTING_SCENARIO_PRESETS).map((s) => (
                     <option key={s.id} value={s.id}>
@@ -580,7 +580,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                         ambientLuxProvenance: 'measured:user',
                       }));
                     }}
-                    className="w-24 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-right font-mono text-white"
+                    className="w-24 rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-0.5 text-right font-mono text-white"
                   />
                 </div>
                 <div className="text-[10px] text-slate-500">
@@ -588,13 +588,13 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                 </div>
               </div>
 
-              <div className="space-y-1.5 rounded border border-slate-800 bg-[#090d14] p-2.5">
+              <div className="space-y-1.5 rounded border border-white/[0.08] bg-[#0C0D10] p-2.5">
                 <label className="block text-[11px] text-slate-400">Preset Atmosfer / Kelembaban</label>
                 <select
                   data-testid="atmosphere-preset-select"
                   value={atmosphere.preset}
                   onChange={(e) => handleAtmospherePreset(e.target.value as AtmospherePreset)}
-                  className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-white"
+                  className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 text-white"
                 >
                   {Object.values(ATMOSPHERE_PRESETS).map((a) => (
                     <option key={a.id} value={a.id}>
@@ -619,11 +619,11 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                       relativeHumidityPct: Number(e.target.value),
                     }))
                   }
-                  className="w-full accent-cyan-400"
+                  className="w-full accent-[#2EE6A6]"
                 />
               </div>
 
-              <div className="space-y-1.5 rounded border border-slate-800 bg-[#090d14] p-2.5">
+              <div className="space-y-1.5 rounded border border-white/[0.08] bg-[#0C0D10] p-2.5">
                 <div className="flex items-center justify-between text-[11px] text-slate-300">
                   <span>Kabut / Haze:</span>
                   <span className="font-mono text-amber-300">{Math.round(atmosphere.fogDensity * 100)}%</span>
@@ -656,7 +656,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                         viewingDistanceM: Math.max(1, Number(e.target.value) || 4.5),
                       }))
                     }
-                    className="w-16 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-right font-mono text-white"
+                    className="w-16 rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-0.5 text-right font-mono text-white"
                   />
                 </div>
                 <div className="text-[10px] text-slate-400">
@@ -671,7 +671,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
           </section>
 
           {/* 3. Hitung Proyektor, Kelayakan & Komparasi Model */}
-          <section className="rounded-lg border border-slate-800 bg-[#0e1420] p-3.5">
+          <section className="rounded-lg border border-white/[0.08] bg-[#0e1420] p-3.5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-semibold text-white">
                 <Cpu className="h-4 w-4 text-emerald-400" />
@@ -682,7 +682,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                   data-testid="planner-model-select"
                   value={specId}
                   onChange={(e) => setSpecId(e.target.value)}
-                  className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-white"
+                  className="rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 text-white"
                 >
                   {Object.values(PROJECTOR_CATALOG).map((s) => (
                     <option key={s.id} value={s.id}>
@@ -695,7 +695,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                   <select
                     value={stackCount}
                     onChange={(e) => setStackCount(Number(e.target.value) || 1)}
-                    className="rounded border border-slate-700 bg-slate-900 px-1.5 py-1 font-mono text-white"
+                    className="rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-1 font-mono text-white"
                   >
                     <option value={1}>1× (Single)</option>
                     <option value={2}>2× (Dual Stack)</option>
@@ -711,7 +711,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                     max={100}
                     value={brightnessPct}
                     onChange={(e) => setBrightnessPct(Math.max(10, Math.min(100, Number(e.target.value) || 100)))}
-                    className="w-14 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-right font-mono text-white"
+                    className="w-14 rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-0.5 text-right font-mono text-white"
                   />
                   %
                 </label>
@@ -720,23 +720,23 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
 
             {/* KPI Strip */}
             <div className="mb-3 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-              <div className="rounded border border-slate-800 bg-[#090d14] p-2.5">
+              <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-2.5">
                 <div className="text-[10px] text-slate-400">Total Proyektor Dibutuhkan</div>
                 <div data-testid="planner-total-projectors" className="mt-0.5 font-mono text-lg font-bold text-cyan-300">
                   {plan.totalProjectors} unit
                 </div>
               </div>
-              <div className="rounded border border-slate-800 bg-[#090d14] p-2.5">
+              <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-2.5">
                 <div className="text-[10px] text-slate-400">Luas Target Total</div>
                 <div className="mt-0.5 font-mono text-lg font-bold text-white">{plan.totalAreaM2} m²</div>
               </div>
-              <div className="rounded border border-slate-800 bg-[#090d14] p-2.5">
+              <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-2.5">
                 <div className="text-[10px] text-slate-400">Total Beban Listrik</div>
                 <div className="mt-0.5 font-mono text-lg font-bold text-amber-300">
                   {(plan.totalPowerWatts / 1000).toFixed(2)} kW
                 </div>
               </div>
-              <div className="rounded border border-slate-800 bg-[#090d14] p-2.5">
+              <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-2.5">
                 <div className="text-[10px] text-slate-400">AVIXA Contrast Terendah</div>
                 <div data-testid="planner-worst-cr" className="mt-0.5 font-mono text-lg font-bold text-white">
                   {plan.worstContrastRatio}:1
@@ -756,7 +756,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
             </div>
 
             {/* Per-partition breakdown */}
-            <div className="mb-3 overflow-x-auto rounded border border-slate-800 bg-[#090d14]">
+            <div className="mb-3 overflow-x-auto rounded border border-white/[0.08] bg-[#0C0D10]">
               <table className="w-full border-collapse text-left text-[11px]">
                 <thead className="bg-[#121927] text-slate-400">
                   <tr>
@@ -774,7 +774,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                   {plan.partitions.map((row) => {
                     const badge = GRADE_STYLE[row.grade];
                     return (
-                      <tr key={row.partition.id} className="border-t border-slate-800/70 align-top">
+                      <tr key={row.partition.id} className="border-t border-white/[0.07] align-top">
                         <td className="px-2.5 py-1.5">
                           <div className="font-medium text-white">{row.partition.name}</div>
                           {row.recommendations.length > 0 && (
@@ -813,7 +813,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
               <div className="mb-1.5 text-[11px] font-semibold text-slate-300">
                 Komparasi Alternatif Model & Lensa Proyektor
               </div>
-              <div className="overflow-x-auto rounded border border-slate-800 bg-[#090d14]">
+              <div className="overflow-x-auto rounded border border-white/[0.08] bg-[#0C0D10]">
                 <table className="w-full border-collapse text-left text-[11px]">
                   <thead className="bg-[#121927] text-slate-400">
                     <tr>
@@ -830,7 +830,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                     {plan.modelComparisons.map((cmp) => (
                       <tr
                         key={cmp.specId}
-                        className={`border-t border-slate-800/70 ${
+                        className={`border-t border-white/[0.07] ${
                           cmp.specId === specId ? 'bg-cyan-500/10' : ''
                         }`}
                       >
@@ -850,7 +850,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
                           <button
                             type="button"
                             onClick={() => setSpecId(cmp.specId)}
-                            className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:border-cyan-500/50"
+                            className="rounded border border-white/[0.1] bg-[#1F222A] px-2 py-0.5 text-[10px] text-slate-200 hover:border-[#2EE6A6]/50"
                           >
                             {cmp.specId === specId ? 'Dipilih' : 'Pilih'}
                           </button>
@@ -865,7 +865,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-[#0f1624] px-5 py-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#0f1624] px-5 py-3 text-xs">
           <div className="text-[11px] text-slate-400">
             {isSimulate
               ? 'Mode Simulate aktif: edit penempatan proyektor terkunci (kembali ke Design untuk menerapkan).'
@@ -875,7 +875,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-slate-300 hover:bg-slate-700"
+              className="rounded-md border border-white/[0.1] bg-[#1F222A] px-3 py-1.5 text-slate-300 hover:bg-white/[0.1]"
             >
               Tutup
             </button>
@@ -884,7 +884,7 @@ export const FeasibilityPlannerModal: React.FC<FeasibilityPlannerModalProps> = (
               data-testid="planner-apply-independent-btn"
               disabled={isSimulate || plan.totalProjectors === 0}
               onClick={() => handleApplyTo3D(false)}
-              className="rounded-md bg-cyan-600 px-3 py-1.5 font-semibold text-white hover:bg-cyan-500 disabled:opacity-40"
+              className="rounded-md bg-[#FF7849] px-3 py-1.5 font-semibold text-[#0C0D10] hover:bg-[#ff8a61] disabled:opacity-40"
             >
               Terapkan {plan.totalProjectors} Proyektor ke 3D (Independen)
             </button>

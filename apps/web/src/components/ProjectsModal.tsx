@@ -254,33 +254,33 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
     <div
       role="dialog"
       aria-label="Projects"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="flex max-h-[82vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-700 bg-[#0b0e14] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+      <div className="flex max-h-[82vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-[#15171C] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
           <div>
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-              <FolderOpen className="h-4 w-4 text-cyan-400" aria-hidden="true" />
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-[#F5F6FA]">
+              <FolderOpen className="h-4 w-4 text-[#FF7849]" aria-hidden="true" />
               {historyFor ? `Version History — ${historyFor.name}` : 'Projects'}
             </h2>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-[#A6ABB8]">
               {historyFor
                 ? 'Pilih versi untuk dipulihkan. Restore membuat versi baru tanpa menimpa sejarah.'
-                : 'Proyek tersimpan permanen di browser (IndexedDB) — buka, ganti nama, riwayat versi, atau hapus.'}
+                : 'Proyek PrismLux tersimpan permanen di browser (IndexedDB) — buka, ganti nama, riwayat versi, atau hapus.'}
             </p>
           </div>
           <button
             type="button"
             aria-label="Close projects dialog"
             onClick={onClose}
-            className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-lg p-1.5 text-[#A6ABB8] hover:bg-white/[0.08] hover:text-[#F5F6FA]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.08] px-4 py-3">
           {historyFor ? (
             <button
               type="button"
@@ -288,13 +288,13 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                 setHistoryFor(null);
                 setConfirmRestoreId(null);
               }}
-              className="inline-flex items-center gap-1.5 rounded-md bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#1F222A] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.1]"
             >
               ← Kembali ke Daftar Proyek
             </button>
           ) : (
             <>
-              <div className="flex rounded-md border border-slate-800 bg-[#090d14] p-0.5 text-xs">
+              <div className="flex rounded-md border border-white/[0.08] bg-[#0C0D10] p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setView('active')}
@@ -328,7 +328,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                         onClose();
                       })
                     }
-                    className="inline-flex items-center gap-1.5 rounded-md bg-cyan-600/90 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-500"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF7849] px-3 py-2 text-xs font-semibold text-[#0C0D10] hover:bg-[#ff8a61]"
                   >
                     <Plus className="h-4 w-4" /> New Project
                   </button>
@@ -338,7 +338,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                       onClose();
                       onSaveAs();
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[#1F222A] px-3 py-2 text-xs font-medium text-slate-200 hover:bg-white/[0.1]"
                     title="Simpan salinan proyek aktif dengan ID dan nama baru (Ctrl+Shift+S)"
                   >
                     <CopyPlus className="h-3.5 w-3.5 text-cyan-400" /> Save As…
@@ -351,7 +351,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                         onClose();
                       })
                     }
-                    className="inline-flex items-center gap-1.5 rounded-md bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[#1F222A] px-3 py-2 text-xs font-medium text-slate-200 hover:bg-white/[0.1]"
                     title="Open the bundled Magic Splash sample as an editable project"
                   >
                     <FolderOpen className="h-4 w-4" /> Open Sample: Magic Splash
@@ -362,7 +362,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                 type="button"
                 aria-label="Refresh project list"
                 onClick={refresh}
-                className="inline-flex items-center gap-1.5 rounded-md bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#1F222A] px-3 py-2 text-xs font-medium text-slate-200 hover:bg-white/[0.1]"
               >
                 <RefreshCw className="h-3.5 w-3.5" /> Refresh
               </button>
@@ -394,7 +394,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
               <button
                 type="button"
                 onClick={() => setPendingAction(null)}
-                className="rounded bg-slate-800 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
+                className="rounded bg-[#1F222A] px-2.5 py-1 text-[11px] text-slate-300 hover:bg-white/[0.1]"
               >
                 Batal
               </button>
@@ -417,7 +417,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                   {versions.map((v, idx) => (
                     <li
                       key={v.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-[#0f1420] px-3 py-2"
+                      className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-[#1F222A] px-3 py-2"
                     >
                       <div className="min-w-0">
                         <p className="truncate text-xs font-medium text-white">
@@ -450,7 +450,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                             <button
                               type="button"
                               onClick={() => setConfirmRestoreId(null)}
-                              className="rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-300"
+                              className="rounded bg-[#1F222A] px-2 py-1 text-[11px] text-slate-300"
                             >
                               Batal
                             </button>
@@ -459,7 +459,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setConfirmRestoreId(v.id)}
-                            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-cyan-300 hover:bg-slate-700"
+                            className="inline-flex items-center gap-1 rounded bg-[#1F222A] px-2.5 py-1 text-[11px] font-medium text-cyan-300 hover:bg-white/[0.1]"
                           >
                             <RotateCcw className="h-3 w-3" /> Restore
                           </button>
@@ -628,7 +628,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                   className={`flex items-center justify-between rounded-lg border px-3 py-2 ${
                     p.id === currentProjectId
                       ? 'border-cyan-500/50 bg-cyan-950/20'
-                      : 'border-slate-800 bg-[#0f1420]'
+                      : 'border-white/[0.08] bg-[#1F222A]'
                   }`}
                 >
                   {renaming === p.id ? (
@@ -655,18 +655,18 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                         autoFocus
                         maxLength={500}
                         aria-label="New project name"
-                        className="min-w-0 flex-1 rounded border border-slate-600 bg-[#090d14] px-2 py-1 text-xs text-white"
+                        className="min-w-0 flex-1 rounded border border-slate-600 bg-[#0C0D10] px-2 py-1 text-xs text-white"
                       />
                       <button
                         type="submit"
-                        className="rounded bg-cyan-600 px-2 py-1 text-[11px] font-semibold text-white"
+                        className="rounded bg-[#FF7849] px-2 py-1 text-[11px] font-semibold text-[#0C0D10]"
                       >
                         Simpan
                       </button>
                       <button
                         type="button"
                         onClick={() => setRenaming(null)}
-                        className="rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-300"
+                        className="rounded bg-[#1F222A] px-2 py-1 text-[11px] text-slate-300"
                       >
                         Batal
                       </button>
@@ -690,7 +690,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                         <button
                           type="button"
                           aria-label={`Open project ${p.name}`}
-                          className="rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-cyan-300 hover:bg-slate-700"
+                          className="rounded bg-[#1F222A] px-2 py-1 text-[11px] font-medium text-cyan-300 hover:bg-white/[0.1]"
                           onClick={() =>
                             runWithUnsavedGuard(`buka "${p.name}"`, () => handleOpen(p.id))
                           }
@@ -701,7 +701,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                           type="button"
                           aria-label={`Version history for ${p.name}`}
                           title="Riwayat versi & Restore"
-                          className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-cyan-300"
+                          className="rounded p-1.5 text-slate-400 hover:bg-[#1F222A] hover:text-cyan-300"
                           onClick={() => openHistory(p.id, p.name)}
                         >
                           <History className="h-3.5 w-3.5" />
@@ -709,7 +709,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                         <button
                           type="button"
                           aria-label={`Rename project ${p.name}`}
-                          className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                          className="rounded p-1.5 text-slate-400 hover:bg-[#1F222A] hover:text-white"
                           onClick={() => {
                             setRenaming(p.id);
                             setRenameValue(p.name);
@@ -739,7 +739,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                             <button
                               type="button"
                               onClick={() => setConfirmTrashId(null)}
-                              className="rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-300"
+                              className="rounded bg-[#1F222A] px-2 py-1 text-[11px] text-slate-300"
                             >
                               Batal
                             </button>

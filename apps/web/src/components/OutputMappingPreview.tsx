@@ -247,15 +247,15 @@ const SlicePreview: React.FC<{
 
   return (
     <figure
-      className={`overflow-hidden rounded border bg-[#090d14] transition ${
+      className={`overflow-hidden rounded border bg-[#0C0D10] transition ${
         selected
           ? 'border-cyan-400 ring-1 ring-cyan-400/50'
-          : 'border-slate-700 hover:border-slate-500'
+          : 'border-white/[0.1] hover:border-slate-500'
       }`}
       style={{ width: '132px' }}
     >
       <div
-        className="relative w-full overflow-hidden bg-slate-950"
+        className="relative w-full overflow-hidden bg-[#0C0D10]"
         style={{ aspectRatio: `${Math.max(0.45, Math.min(3.2, aspect))}` }}
       >
         {url === '__none__' && procedural ? (
@@ -325,14 +325,14 @@ export const OutputMappingPreview: React.FC<OutputMappingPreviewProps> = ({
 
   if (independentHeads.length === 0 && rows.length === 0) {
     return (
-      <div className="rounded border border-slate-800 bg-[#090d14] p-3 text-center text-xs text-slate-500">
+      <div className="rounded border border-white/[0.08] bg-[#0C0D10] p-3 text-center text-xs text-slate-500">
         No projector outputs yet. Click + Add Projector to add standalone projectors cleanly.
       </div>
     );
   }
 
   return (
-    <div className="w-full space-y-2.5 overflow-y-auto rounded border border-slate-800 bg-[#090d14] p-2.5">
+    <div className="w-full space-y-2.5 overflow-y-auto rounded border border-white/[0.08] bg-[#0C0D10] p-2.5">
       <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-wide text-slate-400">
         <MonitorPlay className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
         Live Output Raster Strip — actual per-projector frames, slices & cutout masks

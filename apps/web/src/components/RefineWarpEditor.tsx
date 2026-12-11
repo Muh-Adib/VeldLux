@@ -205,7 +205,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
   };
 
   return (
-    <div className="flex w-full items-stretch gap-3 rounded-md border border-slate-800 bg-[#090d14] p-2.5">
+    <div className="flex w-full items-stretch gap-3 rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5">
       {/* Interactive Multi-Point Poly / Bezier Warp & Mask SVG */}
       <div className="flex shrink-0 flex-col gap-1">
         <svg
@@ -216,8 +216,8 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
           onPointerMove={handlePointerMove}
           onPointerUp={() => setDragTarget(null)}
           onPointerLeave={() => setDragTarget(null)}
-          className={`h-[188px] w-[300px] rounded border bg-[#05080e] select-none ${
-            drawingMaskMode ? 'cursor-crosshair border-amber-400/70' : 'border-slate-700'
+          className={`h-[188px] w-[300px] rounded border bg-[#0C0D10] select-none ${
+            drawingMaskMode ? 'cursor-crosshair border-amber-400/70' : 'border-white/[0.1]'
           }`}
           aria-label={`Multi-point mesh warp and polygon mask canvas for ${activeHead.name}`}
         >
@@ -406,7 +406,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
                   project.projectors[idx <= 0 ? project.projectors.length - 1 : idx - 1];
                 if (prev) onSelectHead(prev.id);
               }}
-              className="rounded border border-slate-700 bg-slate-800 p-1 text-slate-200 hover:border-cyan-500/40"
+              className="rounded border border-white/[0.1] bg-[#1F222A] p-1 text-slate-200 hover:border-[#2EE6A6]/40"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
@@ -414,7 +414,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
               aria-label="Active projector for warp and masking"
               value={activeHead.id}
               onChange={(e) => onSelectHead(e.target.value)}
-              className="rounded border border-slate-700 bg-[#0f141e] px-2 py-1 font-semibold text-white"
+              className="rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 font-semibold text-white"
             >
               {project.projectors.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -433,7 +433,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
                   ];
                 if (next) onSelectHead(next.id);
               }}
-              className="rounded border border-slate-700 bg-slate-800 p-1 text-slate-200 hover:border-cyan-500/40"
+              className="rounded border border-white/[0.1] bg-[#1F222A] p-1 text-slate-200 hover:border-[#2EE6A6]/40"
             >
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
@@ -450,7 +450,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
                     activeHead.masks,
                   )
                 }
-                className="accent-cyan-400"
+                className="accent-[#2EE6A6]"
               />
               Warp Enabled
             </label>
@@ -471,7 +471,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
               <button
                 type="button"
                 onClick={() => onCameraMode('lens-pov')}
-                className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:border-cyan-500/40"
+                className="rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-[11px] text-slate-200 hover:border-[#2EE6A6]/40"
               >
                 Lens POV
               </button>
@@ -490,7 +490,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
         </div>
 
         {/* Row 2: Multi-Point Poly / 2-Wall Fold & Per-Point Bezier Curve Controls */}
-        <div className="flex flex-wrap items-center gap-1.5 rounded border border-slate-800 bg-[#0c121e] px-2 py-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 rounded border border-white/[0.08] bg-[#0c121e] px-2 py-1.5">
           <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
             <Grid2x2 className="h-3 w-3 text-cyan-400" />
             Poly Mesh:
@@ -502,7 +502,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
             className={`rounded px-2 py-0.5 text-[10px] font-medium ${
               cols === 2 && rows === 2
                 ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/50'
-                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                : 'bg-[#1F222A] text-slate-300 hover:bg-white/[0.1]'
             }`}
           >
             2×2 Quad
@@ -516,7 +516,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
             className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
               cols === 3 && rows === 2
                 ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/50'
-                : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                : 'bg-[#1F222A] text-slate-200 hover:bg-white/[0.1]'
             }`}
           >
             3×2 (2-Wall Fold)
@@ -529,7 +529,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
             className={`rounded px-2 py-0.5 text-[10px] font-medium ${
               cols === 4 && rows === 3
                 ? 'bg-amber-500/25 text-amber-200 ring-1 ring-amber-500/50'
-                : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                : 'bg-[#1F222A] text-slate-200 hover:bg-white/[0.1]'
             }`}
           >
             4×3 Curved
@@ -541,7 +541,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
             onClick={() =>
               onUpdateWarpAndMasks(activeHead.id, subdivideWarpMesh(warp, 'col'), activeHead.masks)
             }
-            className="inline-flex items-center gap-0.5 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-cyan-300 hover:bg-slate-700 disabled:opacity-40"
+            className="inline-flex items-center gap-0.5 rounded bg-[#1F222A] px-1.5 py-0.5 text-[10px] text-cyan-300 hover:bg-white/[0.1] disabled:opacity-40"
           >
             <Plus className="h-3 w-3" /> Col
           </button>
@@ -552,7 +552,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
             onClick={() =>
               onUpdateWarpAndMasks(activeHead.id, subdivideWarpMesh(warp, 'row'), activeHead.masks)
             }
-            className="inline-flex items-center gap-0.5 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-cyan-300 hover:bg-slate-700 disabled:opacity-40"
+            className="inline-flex items-center gap-0.5 rounded bg-[#1F222A] px-1.5 py-0.5 text-[10px] text-cyan-300 hover:bg-white/[0.1] disabled:opacity-40"
           >
             <Plus className="h-3 w-3" /> Row
           </button>
@@ -573,7 +573,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
             className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-semibold ${
               selectedPt?.curveMode === 'bezier'
                 ? 'bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/60'
-                : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                : 'bg-[#1F222A] text-slate-200 hover:bg-white/[0.1]'
             }`}
           >
             <Spline className="h-3 w-3" />
@@ -583,7 +583,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
             type="button"
             disabled={isSimulate}
             onClick={() => setAllCurveMode('bezier')}
-            className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-amber-300 hover:bg-slate-700"
+            className="rounded bg-[#1F222A] px-1.5 py-0.5 text-[10px] text-amber-300 hover:bg-white/[0.1]"
           >
             All Bezier
           </button>
@@ -591,14 +591,14 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
             type="button"
             disabled={isSimulate}
             onClick={() => setAllCurveMode('linear')}
-            className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-700"
+            className="rounded bg-[#1F222A] px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-white/[0.1]"
           >
             All Linear
           </button>
         </div>
 
         {/* Row 3: Resolume Arena / MadMapper Output Color & Transform Controls */}
-        <div className="flex flex-wrap items-center gap-2 rounded border border-slate-800/80 bg-[#0b101b] px-2 py-1 text-[10px] text-slate-300">
+        <div className="flex flex-wrap items-center gap-2 rounded border border-white/[0.07] bg-[#0b101b] px-2 py-1 text-[10px] text-slate-300">
           <label className="flex items-center gap-1">
             <span>Opacity</span>
             <input
@@ -608,7 +608,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
               disabled={isSimulate}
               value={opacityPct}
               onChange={(e) => patchOutput({ opacityPct: Number(e.target.value) })}
-              className="w-14 accent-cyan-400"
+              className="w-14 accent-[#2EE6A6]"
             />
             <span className="w-7 font-mono text-[9.5px] text-cyan-300">{opacityPct}%</span>
           </label>
@@ -621,7 +621,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
               disabled={isSimulate}
               value={brightnessPct}
               onChange={(e) => patchOutput({ brightnessPct: Number(e.target.value) })}
-              className="w-14 accent-cyan-400"
+              className="w-14 accent-[#2EE6A6]"
             />
             <span className="w-7 font-mono text-[9.5px]">{brightnessPct}%</span>
           </label>
@@ -634,7 +634,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
               disabled={isSimulate}
               value={contrastPct}
               onChange={(e) => patchOutput({ contrastPct: Number(e.target.value) })}
-              className="w-14 accent-cyan-400"
+              className="w-14 accent-[#2EE6A6]"
             />
             <span className="w-7 font-mono text-[9.5px]">{contrastPct}%</span>
           </label>
@@ -671,7 +671,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
             onClick={() => patchOutput({ flipH: !outAdj.flipH })}
             title="Flip Horizontal"
             className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] ${
-              outAdj.flipH ? 'bg-cyan-500/25 text-cyan-200' : 'bg-slate-800 text-slate-300'
+              outAdj.flipH ? 'bg-cyan-500/25 text-cyan-200' : 'bg-[#1F222A] text-slate-300'
             }`}
           >
             <FlipHorizontal2 className="h-3 w-3" /> Flip H
@@ -682,7 +682,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
             onClick={() => patchOutput({ flipV: !outAdj.flipV })}
             title="Flip Vertical"
             className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] ${
-              outAdj.flipV ? 'bg-cyan-500/25 text-cyan-200' : 'bg-slate-800 text-slate-300'
+              outAdj.flipV ? 'bg-cyan-500/25 text-cyan-200' : 'bg-[#1F222A] text-slate-300'
             }`}
           >
             <FlipVertical2 className="h-3 w-3" /> Flip V
@@ -711,7 +711,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
                 type="text"
                 value={draftMaskName}
                 onChange={(e) => setDraftMaskName(e.target.value)}
-                className="w-28 rounded border border-slate-700 bg-[#0f141e] px-1.5 py-0.5 text-[10px] text-white"
+                className="w-28 rounded border border-white/[0.1] bg-[#1F222A] px-1.5 py-0.5 text-[10px] text-white"
               />
               <button
                 type="button"
@@ -743,7 +743,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
                   setDraftMaskPts([]);
                   setDrawingMaskMode(false);
                 }}
-                className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300"
+                className="rounded bg-[#1F222A] px-1.5 py-0.5 text-[10px] text-slate-300"
               >
                 Cancel
               </button>
@@ -796,7 +796,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
                 },
               ])
             }
-            className="rounded bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+            className="rounded bg-[#1F222A] px-2 py-1 text-slate-200 hover:bg-white/[0.1] disabled:opacity-40"
           >
             + Doorway Mask
           </button>
@@ -811,7 +811,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
                 activeHead.masks,
               )
             }
-            className="rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 disabled:opacity-40"
+            className="rounded bg-[#1F222A] px-2 py-1 text-slate-300 hover:bg-white/[0.1] disabled:opacity-40"
           >
             Reset Warp
           </button>
@@ -826,7 +826,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
                 [],
               )
             }
-            className="rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 disabled:opacity-40"
+            className="rounded bg-[#1F222A] px-2 py-1 text-slate-300 hover:bg-white/[0.1] disabled:opacity-40"
           >
             Reset Warp &amp; Masks ({activeHead.masks.length})
           </button>
@@ -838,7 +838,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
             {activeHead.masks.map((m) => (
               <span
                 key={m.id}
-                className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-[#0d131f] px-2 py-0.5 text-[10px] text-slate-200"
+                className="inline-flex items-center gap-1.5 rounded border border-white/[0.1] bg-[#0d131f] px-2 py-0.5 text-[10px] text-slate-200"
               >
                 <span className="font-medium">{m.name}</span>
                 <button
@@ -851,7 +851,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
                       activeHead.masks.map((x) => (x.id === m.id ? { ...x, invert: !x.invert } : x)),
                     )
                   }
-                  className="rounded bg-slate-800 px-1 py-0.5 text-[9px] text-cyan-300 hover:bg-slate-700"
+                  className="rounded bg-[#1F222A] px-1 py-0.5 text-[9px] text-cyan-300 hover:bg-white/[0.1]"
                 >
                   {m.invert ? 'Crop' : 'Cutout'}
                 </button>
@@ -872,7 +872,7 @@ export const RefineWarpEditor: React.FC<RefineWarpEditorProps> = ({
                         ),
                       )
                     }
-                    className="w-9 rounded border border-slate-700 bg-slate-900 px-1 text-center text-[9px] text-white"
+                    className="w-9 rounded border border-white/[0.1] bg-[#0C0D10] px-1 text-center text-[9px] text-white"
                   />
                   %
                 </label>

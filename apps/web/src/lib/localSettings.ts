@@ -68,14 +68,14 @@ export const DEFAULT_LOCAL_PROFILES: LocalAccountProfile[] = [
   {
     id: 'profile-designer',
     displayName: 'Lead Designer (Offline)',
-    organization: 'VeldLux Local Studio',
+    organization: 'PrismLux Local Studio',
     role: 'Show Designer',
     active: true,
   },
   {
     id: 'profile-td',
     displayName: 'Technical Director (Offline)',
-    organization: 'VeldLux Local Studio',
+    organization: 'PrismLux Local Studio',
     role: 'Technical Director',
     active: false,
   },

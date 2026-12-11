@@ -37,7 +37,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
 }) => {
   const [tab, setTab] = useState<TabId>('account');
   const [newName, setNewName] = useState('');
-  const [newOrg, setNewOrg] = useState('VeldLux Local Studio');
+  const [newOrg, setNewOrg] = useState('PrismLux Local Studio');
   const [newRole, setNewRole] = useState<LocalAccountProfile['role']>('Operator');
   const [storageInfo, setStorageInfo] = useState<{
     usageText: string;
@@ -121,18 +121,18 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
       role="dialog"
       aria-label={isEn ? 'Account and Settings' : 'Akun dan Pengaturan Studio'}
       data-testid="settings-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-700 bg-[#0b0e14] text-xs text-slate-200 shadow-2xl">
-        <header className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-[#15171C] text-xs text-[#F5F6FA] shadow-2xl">
+        <header className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
           <div className="flex items-center gap-2">
-            <Settings className="h-4 w-4 text-cyan-400" />
+            <Settings className="h-4 w-4 text-[#FF7849]" />
             <div>
-              <h2 className="text-sm font-semibold text-white">
-                {isEn ? 'Local Account & Studio Settings (Offline-First)' : 'Akun Lokal & Pengaturan Studio (Offline-First)'}
+              <h2 className="text-sm font-semibold text-[#F5F6FA]">
+                {isEn ? 'Local Account & PrismLux Studio Settings (Offline-First)' : 'Akun Lokal & Pengaturan PrismLux Studio (Offline-First)'}
               </h2>
-              <p className="text-[10px] text-slate-400">
+              <p className="text-[10px] text-[#A6ABB8]">
                 {activeProfile?.displayName} · {activeProfile?.role}
               </p>
             </div>
@@ -141,13 +141,13 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
             type="button"
             aria-label="Close settings dialog"
             onClick={onClose}
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-lg p-1 text-[#A6ABB8] hover:bg-white/[0.08] hover:text-[#F5F6FA]"
           >
             <X className="h-4 w-4" />
           </button>
         </header>
 
-        <nav role="tablist" className="flex flex-wrap gap-1 border-b border-slate-800 bg-[#0f141e] px-3 py-2">
+        <nav role="tablist" className="flex flex-wrap gap-1 border-b border-white/[0.08] bg-[#0C0D10]/70 px-3 py-2">
           {[
             { id: 'account' as const, label: isEn ? 'Account & Profile' : 'Akun & Profil', Icon: UserCheck },
             { id: 'workspace' as const, label: isEn ? 'Workspace & Units' : 'Workspace & Unit', Icon: Monitor },
@@ -162,10 +162,10 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
               aria-selected={tab === id}
               data-testid={`settings-tab-${id}`}
               onClick={() => setTab(id)}
-              className={`flex items-center gap-1.5 rounded px-2.5 py-1.5 text-[11px] font-medium transition ${
+              className={`flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-medium transition ${
                 tab === id
-                  ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40'
-                  : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
+                  ? 'bg-[#FF7849]/18 text-[#FF7849] ring-1 ring-[#FF7849]/45'
+                  : 'text-[#A6ABB8] hover:bg-white/[0.06] hover:text-[#F5F6FA]'
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
@@ -177,50 +177,70 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
           {tab === 'account' && (
             <div className="space-y-3">
-              <div className="rounded border border-cyan-500/30 bg-cyan-950/20 p-2.5 text-[11px] text-cyan-200">
+              <div className="rounded-xl border border-[#2EE6A6]/30 bg-[#2EE6A6]/10 p-2.5 text-[11px] text-[#2EE6A6]">
                 {isEn
                   ? 'Local Offline Operator Mode (A05): Profiles are scoped to this browser without external cloud auth or billing. Local IndexedDB projects and media remain completely offline-first.'
                   : 'Mode Operator Lokal Offline (A05): Profil tersimpan lokal di browser tanpa autentikasi cloud eksternal atau penagihan. Seluruh proyek & media IndexedDB tetap offline-first.'}
               </div>
 
               <div className="space-y-1.5">
-                <div className="font-semibold text-slate-300">
+                <div className="font-semibold text-[#F5F6FA]">
                   {isEn ? 'Active Local Profiles' : 'Daftar Profil Lokal'}
                 </div>
-                {profiles.map((p) => (
-                  <div
-                    key={p.id}
-                    className={`flex items-center justify-between rounded border px-3 py-2 ${
-                      p.active
-                        ? 'border-cyan-500/60 bg-cyan-500/10'
-                        : 'border-slate-800 bg-[#0f141e]'
-                    }`}
-                  >
-                    <div>
-                      <div className="font-medium text-white">{p.displayName}</div>
-                      <div className="text-[10px] text-slate-400">
-                        {p.role} · {p.organization}
+                {profiles.map((p) => {
+                  const initials = p.displayName
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((w) => w[0]?.toUpperCase() ?? '')
+                    .join('');
+                  return (
+                    <div
+                      key={p.id}
+                      className={`flex items-center justify-between rounded-xl border px-3 py-2 transition ${
+                        p.active
+                          ? 'border-[#FF7849]/55 bg-[#FF7849]/10'
+                          : 'border-white/[0.08] bg-[#1F222A]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          aria-hidden="true"
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                            p.active
+                              ? 'bg-[#FF7849] text-[#0C0D10]'
+                              : 'bg-[#0C0D10] text-[#A6ABB8] ring-1 ring-white/[0.1]'
+                          }`}
+                        >
+                          {initials || 'PL'}
+                        </span>
+                        <div>
+                          <div className="font-medium text-[#F5F6FA]">{p.displayName}</div>
+                          <div className="text-[10px] text-[#A6ABB8]">
+                            {p.role} · {p.organization}
+                          </div>
+                        </div>
                       </div>
+                      {p.active ? (
+                        <span className="rounded-full bg-[#2EE6A6]/20 px-2.5 py-0.5 text-[10px] font-semibold text-[#2EE6A6]">
+                          {isEn ? 'Active' : 'Aktif'}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onSwitchProfile(p.id)}
+                          className="rounded-full border border-white/[0.1] bg-[#0C0D10] px-2.5 py-1 text-[11px] font-medium text-[#F5F6FA] transition hover:border-[#2EE6A6] hover:text-[#2EE6A6]"
+                        >
+                          {isEn ? 'Switch' : 'Gunakan'}
+                        </button>
+                      )}
                     </div>
-                    {p.active ? (
-                      <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
-                        {isEn ? 'Active' : 'Aktif'}
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onSwitchProfile(p.id)}
-                        className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-200 hover:border-cyan-500"
-                      >
-                        {isEn ? 'Switch' : 'Gunakan'}
-                      </button>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
-              <form onSubmit={handleAddProfile} className="space-y-2 rounded border border-slate-800 bg-[#0f141e] p-3">
-                <div className="font-semibold text-slate-300">
+              <form onSubmit={handleAddProfile} className="space-y-2 rounded-xl border border-white/[0.08] bg-[#0C0D10]/70 p-3">
+                <div className="font-semibold text-[#F5F6FA]">
                   {isEn ? 'Add Local Operator Profile' : 'Tambah Profil Operator Lokal'}
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -230,7 +250,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                     aria-label="Profile display name"
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
-                    className="rounded border border-slate-700 bg-[#090d14] px-2 py-1 text-white"
+                    className="rounded-xl border border-white/[0.1] bg-[#15171C] px-2.5 py-1.5 text-[#F5F6FA]"
                   />
                   <input
                     type="text"
@@ -238,13 +258,13 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                     aria-label="Profile organization"
                     value={newOrg}
                     onChange={(e) => setNewOrg(e.target.value)}
-                    className="rounded border border-slate-700 bg-[#090d14] px-2 py-1 text-white"
+                    className="rounded-xl border border-white/[0.1] bg-[#15171C] px-2.5 py-1.5 text-[#F5F6FA]"
                   />
                   <select
                     aria-label="Profile role"
                     value={newRole}
                     onChange={(e) => setNewRole(e.target.value as LocalAccountProfile['role'])}
-                    className="rounded border border-slate-700 bg-[#090d14] px-2 py-1 text-white"
+                    className="rounded-xl border border-white/[0.1] bg-[#15171C] px-2.5 py-1.5 text-[#F5F6FA]"
                   >
                     <option value="Show Designer">Show Designer</option>
                     <option value="Technical Director">Technical Director</option>
@@ -253,7 +273,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                 </div>
                 <button
                   type="submit"
-                  className="rounded bg-cyan-600 px-3 py-1 font-medium text-white hover:bg-cyan-500"
+                  className="rounded-xl bg-[#FF7849] px-3 py-1.5 font-semibold text-[#0C0D10] hover:bg-[#ff8a61]"
                 >
                   {isEn ? 'Create Local Profile' : 'Simpan Profil Lokal'}
                 </button>
@@ -274,7 +294,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                       theme: e.target.value as VeldLuxSettings['theme'],
                     })
                   }
-                  className="w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+                  className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-white"
                 >
                   <option value="dark">Dark Studio (Default)</option>
                   <option value="high-contrast">High Contrast</option>
@@ -292,7 +312,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                       language: e.target.value as VeldLuxSettings['language'],
                     })
                   }
-                  className="w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+                  className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-white"
                 >
                   <option value="id">Bahasa Indonesia</option>
                   <option value="en">English</option>
@@ -310,7 +330,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                       displayUnit: e.target.value as VeldLuxSettings['displayUnit'],
                     })
                   }
-                  className="w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+                  className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-white"
                 >
                   <option value="m">Meters (m)</option>
                   <option value="cm">Centimeters (cm)</option>
@@ -328,7 +348,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                       layoutDensity: e.target.value as VeldLuxSettings['layoutDensity'],
                     })
                   }
-                  className="w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+                  className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-white"
                 >
                   <option value="comfortable">Comfortable</option>
                   <option value="compact">Compact</option>
@@ -346,7 +366,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                       gridSnapM: Number(e.target.value) as GridSnapStep,
                     })
                   }
-                  className="w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+                  className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-white"
                 >
                   <option value="0">Off (Free)</option>
                   <option value="0.1">0.10 m</option>
@@ -366,7 +386,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                       workspaceDefault: e.target.value as 'design' | 'simulate',
                     })
                   }
-                  className="w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+                  className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-white"
                 >
                   <option value="design">Design (Editable)</option>
                   <option value="simulate">Simulate (Read-Only)</option>
@@ -389,7 +409,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                         renderQuality: e.target.value as VeldLuxSettings['renderQuality'],
                       })
                     }
-                    className="w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+                    className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-white"
                   >
                     <option value="high">High (Native DPR up to 2x)</option>
                     <option value="standard">Standard (DPR 1–1.25x, Faster)</option>
@@ -412,7 +432,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                         },
                       })
                     }
-                    className="w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+                    className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-white"
                   />
                 </label>
 
@@ -433,12 +453,12 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                         },
                       })
                     }
-                    className="w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+                    className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-white"
                   />
                 </label>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 rounded border border-slate-800 bg-[#0f141e] p-3">
+              <div className="grid grid-cols-2 gap-2 rounded border border-white/[0.08] bg-[#1F222A] p-3">
                 {[
                   ['showTrusses', isEn ? 'Show Trusses' : 'Tampilkan Truss'],
                   ['showSoffits', isEn ? 'Show Soffits' : 'Tampilkan Soffit'],
@@ -457,7 +477,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                             viewportPrefs: { ...settings.viewportPrefs, [k]: e.target.checked },
                           })
                         }
-                        className="accent-cyan-400"
+                        className="accent-[#2EE6A6]"
                       />
                       {label}
                     </label>
@@ -469,25 +489,25 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
 
           {tab === 'shortcuts' && (
             <div className="space-y-3">
-              <label className="flex cursor-pointer items-center justify-between rounded border border-slate-800 bg-[#0f141e] px-3 py-2">
+              <label className="flex cursor-pointer items-center justify-between rounded border border-white/[0.08] bg-[#1F222A] px-3 py-2">
                 <span>{isEn ? 'Enable Global Studio Keyboard Shortcuts' : 'Aktifkan Pintasan Keyboard Global Studio'}</span>
                 <input
                   type="checkbox"
                   checked={settings.shortcutsEnabled}
                   onChange={(e) => onUpdateSettings({ ...settings, shortcutsEnabled: e.target.checked })}
-                  className="accent-cyan-400"
+                  className="accent-[#2EE6A6]"
                 />
               </label>
               <table className="w-full border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-800 text-left text-[10px] uppercase text-slate-400">
+                  <tr className="border-b border-white/[0.08] text-left text-[10px] uppercase text-slate-400">
                     <th className="py-1.5 pr-3">Keys</th>
                     <th className="py-1.5">Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   {KEYBOARD_SHORTCUT_REFERENCE.map((s) => (
-                    <tr key={s.keys} className="border-b border-slate-800/50">
+                    <tr key={s.keys} className="border-b border-white/[0.08]/50">
                       <td className="py-1.5 pr-3 font-mono text-cyan-300">{s.keys}</td>
                       <td className="py-1.5 text-slate-200">{isEn ? s.actionEn : s.actionId}</td>
                     </tr>
@@ -500,7 +520,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
           {tab === 'storage' && (
             <div className="space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="flex cursor-pointer items-center gap-2 rounded border border-slate-800 bg-[#0f141e] px-3 py-2">
+                <label className="flex cursor-pointer items-center gap-2 rounded border border-white/[0.08] bg-[#1F222A] px-3 py-2">
                   <input
                     type="checkbox"
                     data-testid="settings-autosave-checkbox"
@@ -508,12 +528,12 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                     onChange={(e) =>
                       onUpdateSettings({ ...settings, autosaveEnabled: e.target.checked })
                     }
-                    className="accent-cyan-400"
+                    className="accent-[#2EE6A6]"
                   />
                   <span>{isEn ? 'Enable Periodic Autosave' : 'Aktifkan Autosave Berkala'}</span>
                 </label>
 
-                <label className="flex items-center justify-between rounded border border-slate-800 bg-[#0f141e] px-3 py-2">
+                <label className="flex items-center justify-between rounded border border-white/[0.08] bg-[#1F222A] px-3 py-2">
                   <span className="text-slate-400">{isEn ? 'Autosave Interval' : 'Interval Autosave'}</span>
                   <select
                     value={String(settings.autosaveIntervalSec)}
@@ -523,7 +543,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                         autosaveIntervalSec: Number(e.target.value) as 30 | 60 | 120,
                       })
                     }
-                    className="rounded border border-slate-700 bg-[#090d14] px-2 py-1 text-white"
+                    className="rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1 text-white"
                   >
                     <option value="30">30s</option>
                     <option value="60">60s</option>
@@ -545,7 +565,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                         },
                       })
                     }
-                    className="w-full rounded border border-slate-700 bg-[#090d14] px-2 py-1.5 text-white"
+                    className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-2 py-1.5 text-white"
                   >
                     <option value="50">1:50</option>
                     <option value="100">1:100 (Standard)</option>
@@ -554,7 +574,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                 </label>
               </div>
 
-              <div className="space-y-2 rounded border border-slate-800 bg-[#0f141e] p-3">
+              <div className="space-y-2 rounded border border-white/[0.08] bg-[#1F222A] p-3">
                 <div className="font-semibold text-slate-300">
                   {isEn ? 'Browser Local Storage & Safe Management (A03)' : 'Penyimpanan Lokal Browser & Manajemen Aman (A03)'}
                 </div>
@@ -574,7 +594,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                       onClose();
                       onOpenProjects();
                     }}
-                    className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-slate-200 hover:border-cyan-500"
+                    className="rounded border border-white/[0.1] bg-[#1F222A] px-2.5 py-1 text-slate-200 hover:border-[#2EE6A6]"
                   >
                     {isEn ? 'Open Projects & Sampah' : 'Buka Daftar Proyek & Sampah'}
                   </button>
@@ -584,7 +604,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                       onClose();
                       onOpenMediaManager();
                     }}
-                    className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-slate-200 hover:border-cyan-500"
+                    className="rounded border border-white/[0.1] bg-[#1F222A] px-2.5 py-1 text-slate-200 hover:border-[#2EE6A6]"
                   >
                     {isEn ? 'Open Media Library' : 'Buka Media Library'}
                   </button>
@@ -599,18 +619,18 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
           )}
         </div>
 
-        <footer className="flex items-center justify-between border-t border-slate-800 bg-[#0f141e] px-4 py-2.5">
+        <footer className="flex items-center justify-between border-t border-white/[0.08] bg-[#1F222A] px-4 py-2.5">
           <button
             type="button"
             onClick={() => onUpdateSettings(createDefaultSettings())}
-            className="rounded border border-slate-700 px-2.5 py-1 text-slate-300 hover:border-slate-500"
+            className="rounded border border-white/[0.1] px-2.5 py-1 text-slate-300 hover:border-slate-500"
           >
             {isEn ? 'Reset Defaults' : 'Reset Default'}
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="rounded bg-cyan-600 px-3 py-1 font-medium text-white hover:bg-cyan-500"
+            className="rounded bg-[#FF7849] px-3 py-1 font-medium text-[#0C0D10] hover:bg-[#ff8a61]"
           >
             {isEn ? 'Done' : 'Selesai'}
           </button>
