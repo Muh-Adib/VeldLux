@@ -1,4 +1,5 @@
-import { PROJECTOR_CATALOG, resolveProjectorSpec } from './catalog';
+import { PROJECTOR_CATALOG, resolveEquipmentMainsDrawW, resolveProjectorSpec } from './catalog';
+import { AUDIO_CATALOG } from './catalogs/audio';
 import {
   AVOIP_CATALOG,
   CABLE_CATALOG,
@@ -9,7 +10,11 @@ import {
   SWITCH_CATALOG,
 } from './catalogs/infrastructure';
 import { SENSOR_CATALOG } from './catalogs/sensors';
-import { computePowerAndNetworkSummary } from './equipmentP0';
+import {
+  ATMOSPHERE_CATALOG,
+  evaluateLedWallGroup,
+  LIGHTING_CATALOG,
+} from './equipmentP0';
 import type {
   AvRigLink,
   AvRigNode,
@@ -40,12 +45,22 @@ export interface SignalChainAuditFinding {
   affectedIds?: string[];
 }
 
+export interface ElectricalCircuitAllocation {
+  circuitId: string;
+  phase?: 'L1' | 'L2' | 'L3';
+  loadW: number;
+  safeCeilingW: number;
+  marginW: number;
+  deviceLabels: string[];
+}
+
 export interface SignalChainAuditReport {
   method: InfrastructureMethod;
   powerControl: PowerControlMethod;
   valid: boolean;
   errorCount: number;
   warningCount: number;
+  circuits?: ElectricalCircuitAllocation[];
   findings: SignalChainAuditFinding[];
   summary: {
     projectorCount: number;
@@ -663,29 +678,115 @@ export function auditSignalChain(
 ): SignalChainAuditReport {
   const rig = overrideRig ?? project.avRig ?? synthesizeAvRigForProject(project, 'mediaserver-gpu');
   const findings: SignalChainAuditFinding[] = [];
-  const powerNet = computePowerAndNetworkSummary(project.projectors, project.fixtures, project.ledWalls ?? []);
-  const mcb = POWER_CATALOG['power-id-220v-16a-mcb']!;
-  const breakerNominalW = mcb.maxContinuousW; // 3520 W (220V * 16A)
-  const breakerSafeW = Math.round(breakerNominalW * 0.8); // 2816 W continuous 80% rule
+  const defaultMcb = POWER_CATALOG['power-id-220v-16a-mcb']!;
+  const voltageV = Math.max(100, project.electricalConfig?.voltageV ?? defaultMcb.voltageV ?? 220);
+  const breakerAmps = Math.max(1, project.electricalConfig?.breakerAmps ?? defaultMcb.breakerAmps ?? 16);
+  const continuousFactor = Math.max(0.5, Math.min(1.0, project.electricalConfig?.continuousFactor ?? 0.8));
+  const supplyPhase = project.electricalConfig?.phase ?? '1P';
+  const breakerNominalW = Math.round(voltageV * breakerAmps);
+  const breakerSafeW = Math.round(breakerNominalW * continuousFactor);
 
-  let extraInfraW = 0;
+  // Per-device AC mains loads for First-Fit Decreasing (FFD) circuit bin-packing
+  const acDevices: Array<{ id: string; label: string; watts: number; inrushFactor?: number }> = [];
+  for (const h of project.projectors) {
+    const spec = resolveProjectorSpec(h.specId).spec;
+    const stack = Math.max(1, h.stackCount ?? 1);
+    const unitW = spec.powerWattsMax ?? spec.powerWatts;
+    if (unitW > 0) {
+      acDevices.push({
+        id: h.id,
+        label: stack > 1 ? `${h.name} (x${stack})` : h.name,
+        watts: Math.round(unitW * stack),
+        inrushFactor: spec.inrushFactor,
+      });
+    }
+  }
+  for (const fx of project.fixtures) {
+    const lightSpec = fx.specId ? LIGHTING_CATALOG[fx.specId] : undefined;
+    const atmoSpec = fx.specId ? ATMOSPHERE_CATALOG[fx.specId] : undefined;
+    const audioSpec = fx.specId ? AUDIO_CATALOG[fx.specId] : undefined;
+    const w = lightSpec
+      ? lightSpec.powerWattsMax.value
+      : atmoSpec
+        ? atmoSpec.powerWattsMax.value
+        : audioSpec
+          ? resolveEquipmentMainsDrawW(audioSpec)
+          : fx.powerWatts > 0
+            ? fx.powerWatts
+            : null;
+    if (typeof w === 'number' && w > 0) {
+      acDevices.push({ id: fx.id, label: fx.name, watts: Math.round(w) });
+    }
+  }
+  for (const wall of project.ledWalls ?? []) {
+    const wallW = evaluateLedWallGroup(wall).powerWattsMax.value;
+    if (typeof wallW === 'number' && wallW > 0) {
+      acDevices.push({ id: wall.id, label: wall.name, watts: Math.round(wallW) });
+    }
+  }
   for (const n of rig.nodes) {
     if (n.category === 'projector-endpoint' || n.category === 'sensor-endpoint' || n.category === 'audio-endpoint') {
       continue;
     }
-    const spec = findSpec(n.specId);
-    extraInfraW += spec?.powerW?.value ?? 0;
+    const w = resolveEquipmentMainsDrawW(findSpec(n.specId));
+    if (typeof w === 'number' && w > 0) {
+      acDevices.push({ id: n.id, label: n.label, watts: Math.round(w) });
+    }
   }
-  const totalPowerWatts = powerNet.installedLoadW + Math.round(extraInfraW);
-  const circuits220v16a = Math.max(1, Math.ceil(totalPowerWatts / breakerSafeW));
+
+  acDevices.sort((a, b) => b.watts - a.watts || a.label.localeCompare(b.label));
+  const packedBins: Array<{ loadW: number; deviceLabels: string[] }> = [];
+  for (const dev of acDevices) {
+    if (dev.watts > breakerSafeW) {
+      findings.push({
+        id: `circuit-single-device-overload-${dev.id}`,
+        severity: 'error',
+        category: 'power-circuit',
+        message: `Device "${dev.label}" draws ${dev.watts} W, exceeding single ${voltageV}V/${breakerAmps}A breaker safe ceiling (${breakerSafeW} W).`,
+        recommendation: 'Move this high-draw unit to a dedicated higher-ampere (e.g. 32 A) or 3-phase power feed.',
+        affectedIds: [dev.id],
+      });
+      packedBins.push({ loadW: dev.watts, deviceLabels: [dev.label] });
+      continue;
+    }
+    const targetBin = packedBins.find((bin) => bin.loadW + dev.watts <= breakerSafeW);
+    if (targetBin) {
+      targetBin.loadW += dev.watts;
+      targetBin.deviceLabels.push(dev.label);
+    } else {
+      packedBins.push({ loadW: dev.watts, deviceLabels: [dev.label] });
+    }
+  }
+
+  const phases: Array<'L1' | 'L2' | 'L3'> = ['L1', 'L2', 'L3'];
+  const circuits: ElectricalCircuitAllocation[] = packedBins.map((bin, idx) => ({
+    circuitId: `circuit-${idx + 1}`,
+    ...(supplyPhase === '3P' ? { phase: phases[idx % 3] } : {}),
+    loadW: bin.loadW,
+    safeCeilingW: breakerSafeW,
+    marginW: breakerSafeW - bin.loadW,
+    deviceLabels: bin.deviceLabels,
+  }));
+
+  const totalPowerWatts = acDevices.reduce((sum, d) => sum + d.watts, 0);
+  const circuits220v16a = Math.max(1, circuits.length);
+
+  if (acDevices.some((d) => (d.inrushFactor ?? 1) > 1.5)) {
+    findings.push({
+      id: 'power-inrush-sequencer',
+      severity: 'info',
+      category: 'power-circuit',
+      message: 'High turn-on inrush equipment present — stagger power-up via sequential power distro.',
+    });
+  }
 
   if (totalPowerWatts > breakerSafeW) {
     findings.push({
       id: 'power-mcb-circuits',
       severity: 'info',
       category: 'power-circuit',
-      message: `Estimated load ${totalPowerWatts} W requires ${circuits220v16a} dedicated 220V/16A MCB circuits (safe continuous ceiling ${breakerSafeW} W/circuit).`,
-      recommendation: 'Distribute projector and rack loads across sequential power sequencers and independent 16A MCB breakers.',
+      message: `Estimated load ${totalPowerWatts} W packed across ${circuits220v16a} dedicated ${voltageV}V/${breakerAmps}A (${supplyPhase}) MCB circuits (safe continuous ceiling ${breakerSafeW} W/circuit).`,
+      recommendation: 'Distribute projector and rack loads across sequential power sequencers and independent MCB breakers.',
     });
   }
 
@@ -962,6 +1063,7 @@ export function auditSignalChain(
     valid: errorCount === 0,
     errorCount,
     warningCount,
+    circuits,
     findings,
     summary: {
       projectorCount: project.projectors.length,

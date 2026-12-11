@@ -377,4 +377,54 @@ describe('Phase 5 — AV signal chain engine, MCB power circuits & 30-projector 
       badAudit.findings.some((f) => f.id.startsWith('rs232-no-controller') && f.severity === 'error'),
     ).toBe(true);
   });
+
+  test('B6: packs AC loads via First-Fit Decreasing into configurable voltage/breaker circuits and errors on single-device overload', () => {
+    const base = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    base.venue = { ...base.venue, bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 20, y: 5, z: 12 } } };
+    const projectors = Array.from({ length: 12 }, (_, i) =>
+      hydrateProjectorHead({
+        id: `b6-pj-${i + 1}`,
+        name: `B6 PJ ${i + 1}`,
+        groupId: 'wall-1',
+        specId: 'epson-eb-l210sf',
+        position: { x: 2 + i * 1.2, y: 3, z: 2 },
+      }),
+    );
+
+    const p230 = {
+      ...base,
+      projectors,
+      electricalConfig: { voltageV: 230, breakerAmps: 16, phase: '3P' as const },
+    };
+    const rig = synthesizeAvRigForProject(p230, 'mediaserver-gpu', { powerControl: 'pjlink' });
+    const audit = auditSignalChain(p230, rig);
+    expect(audit.valid).toBe(true);
+    expect(audit.circuits).toBeDefined();
+    expect(audit.circuits!.length).toBeGreaterThanOrEqual(2);
+    const safe230 = Math.round(230 * 16 * 0.8); // 2944 W
+    expect(audit.summary.breakerContinuousSafeW).toBe(safe230);
+    for (const c of audit.circuits!) {
+      expect(c.safeCeilingW).toBe(safe230);
+      expect(c.loadW).toBeLessThanOrEqual(safe230);
+      expect(c.marginW).toBe(safe230 - c.loadW);
+      expect(c.deviceLabels.length).toBeGreaterThan(0);
+      expect(['L1', 'L2', 'L3']).toContain(c.phase!);
+    }
+    // Epson EB-L210SF uses peak normal 260 W (powerWattsMax) in electrical circuit sizing
+    const totalFromCircuits = audit.circuits!.reduce((s, c) => s + c.loadW, 0);
+    expect(totalFromCircuits).toBeGreaterThanOrEqual(12 * 260 + 750);
+
+    // Breaker too small for a single 750 W media server (220V x 2A x 0.8 = 352 W) -> error
+    const tinyBreaker = {
+      ...p230,
+      electricalConfig: { voltageV: 220, breakerAmps: 2, phase: '1P' as const },
+    };
+    const tinyAudit = auditSignalChain(tinyBreaker, rig);
+    expect(tinyAudit.valid).toBe(false);
+    expect(
+      tinyAudit.findings.some(
+        (f) => f.id.startsWith('circuit-single-device-overload') && f.severity === 'error',
+      ),
+    ).toBe(true);
+  });
 });

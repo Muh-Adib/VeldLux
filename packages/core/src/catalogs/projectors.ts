@@ -47,6 +47,7 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
     ecoLumensPct: 70,
     screenSizeDiagInchRange: [55, 125],
     powerWatts: 201,
+    powerWattsMax: 260,
     nativeContrast: 2500000,
     dimensionsMm: [325, 337, 90],
     weightKg: 4.6,

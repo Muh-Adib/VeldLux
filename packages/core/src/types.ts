@@ -408,6 +408,10 @@ export interface ProjectorSpec {
   screenSizeDiagInchRange?: [number, number];
   throwDistance100InchM?: [number, number];
   powerWatts: number;
+  /** Maximum / peak datasheet AC mains draw (W) used for electrical circuit sizing when higher than normal continuous powerWatts. */
+  powerWattsMax?: number;
+  /** Optional turn-on inrush multiplier relative to continuous draw (e.g. 1.5). */
+  inrushFactor?: number;
   nativeContrast?: number;
   dimensionsMm?: [number, number, number];
   weightKg?: number;
@@ -883,6 +887,13 @@ export interface AudienceZone {
   earHeightOffsetM?: number;
 }
 
+export interface ElectricalConfig {
+  voltageV?: number;
+  breakerAmps?: number;
+  phase?: '1P' | '3P';
+  continuousFactor?: number;
+}
+
 export interface VeldLuxProject {
   version: '2.0';
   revision?: number;
@@ -929,6 +940,8 @@ export interface VeldLuxProject {
   sensors?: SensorHead[];
   /** Optional acoustic/audience polygon zones for zonal SPL & delay alignment. */
   audienceZones?: AudienceZone[];
+  /** Optional electrical supply configuration (voltage, MCB rating, single/3-phase) for circuit bin-packing. */
+  electricalConfig?: ElectricalConfig;
 }
 
 export interface SensorSpec extends EquipmentBase {
