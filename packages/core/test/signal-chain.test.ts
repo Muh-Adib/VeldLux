@@ -84,10 +84,11 @@ describe('Phase 5 — AV signal chain engine, MCB power circuits & 30-projector 
     // 30 × 260W = 7800W + 8 × 650W = 5200W + 165W switch = 13,165 W -> ceil(13165 / 2816) = 5× 16A circuits
     expect(clusterAudit.summary.circuits220v16a).toBeGreaterThanOrEqual(4);
 
-    // AVoIP SDVoE flags 10GbE port shortage on M4350-24G4XF (4x 10G ports vs 60 TX/RX endpoints)
+    // AVoIP SDVoE provisions 10G switches for all endpoints so 30-projector SDVoE passes 10G bandwidth/port audit
     const sdvoeRig = synthesizeAvRigForProject(project, 'avoip-sdvoe');
     const sdvoeAudit = auditSignalChain(project, sdvoeRig);
-    expect(sdvoeAudit.findings.some((f) => f.id === 'sdvoe-10g-bottleneck')).toBe(true);
+    expect(sdvoeAudit.valid).toBe(true);
+    expect(sdvoeAudit.findings.some((f) => f.id === 'sdvoe-10g-bottleneck')).toBe(false);
 
     // Infrastructure BOM counts nodes + cables
     const inv = computeEquipmentInventory(project.fixtures, project.projectors, { avRig: clusterRig });
@@ -225,5 +226,40 @@ describe('Phase 5 — AV signal chain engine, MCB power circuits & 30-projector 
     expect(enc10.length).toBe(2);
     expect(enc30.length).toBe(2);
     expect(dec30.length).toBe(30);
+  });
+
+  test('A3: provisions 10G switches dynamically for SDVoE and errors when 10G ports are exhausted', () => {
+    const base = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    base.venue = { ...base.venue, bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 20, y: 5, z: 12 } } };
+    const p30 = {
+      ...base,
+      projectors: Array.from({ length: 30 }, (_, i) =>
+        hydrateProjectorHead({
+          id: `a3-pj-${i + 1}`,
+          name: `PJ ${i + 1}`,
+          groupId: 'wall-1',
+          specId: 'epson-eb-l210sf',
+          position: { x: 1 + (i % 15) * 1.2, y: 3, z: 2 },
+        }),
+      ),
+    };
+
+    const sdvoeRig = synthesizeAvRigForProject(p30, 'avoip-sdvoe', { sdvoeFeedCount: 2 });
+    const switches = sdvoeRig.nodes.filter((n) => n.category === 'switch');
+    expect(switches.every((s) => s.specId !== 'netgear-m4350-24g4xf')).toBe(true);
+    expect(auditSignalChain(p30, sdvoeRig).valid).toBe(true);
+
+    // Forcing 1G M4350-24G4XF switch for SDVoE must fail audit with error `sdvoe-10g-bottleneck`
+    const legacy1GRig = {
+      ...sdvoeRig,
+      nodes: sdvoeRig.nodes.map((n) =>
+        n.category === 'switch' ? { ...n, specId: 'netgear-m4350-24g4xf' } : n,
+      ),
+    };
+    const badAudit = auditSignalChain(p30, legacy1GRig);
+    expect(badAudit.valid).toBe(false);
+    expect(
+      badAudit.findings.some((f) => f.id === 'sdvoe-10g-bottleneck' && f.severity === 'error'),
+    ).toBe(true);
   });
 });

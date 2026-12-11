@@ -161,6 +161,15 @@ export function synthesizeAvRigForProject(
     });
   }
 
+  const switchSpecId = method === 'avoip-sdvoe' ? 'netgear-m4350-24x8f8v' : 'netgear-m4350-24g4xf';
+  const switchSpec = SWITCH_CATALOG[switchSpecId]!;
+  const rawSwitchPorts =
+    method === 'avoip-sdvoe'
+      ? switchSpec.portCount10G
+      : switchSpec.portCount1G + switchSpec.portCount10G;
+  const trunkReserve = 2;
+  const usablePortsPerSwitch = Math.max(1, rawSwitchPorts - trunkReserve);
+
   let switchCounter = 0;
   let switchPortCursor = 0;
   const switchIds: string[] = [];
@@ -171,9 +180,9 @@ export function synthesizeAvRigForProject(
       switchIds.push(sid);
       nodes.push({
         id: sid,
-        label: `Core AV Switch #${switchCounter} (M4350-24G4XF)`,
+        label: `Core AV Switch #${switchCounter} (${switchSpec.model.split(' ')[0]})`,
         category: 'switch',
-        specId: 'netgear-m4350-24g4xf',
+        specId: switchSpecId,
       });
       if (switchIds.length > 1) {
         links.push({
@@ -191,7 +200,7 @@ export function synthesizeAvRigForProject(
     return switchIds[minIndex]!;
   };
   const allocSwitchPort = (): string => {
-    const idx = Math.floor(switchPortCursor / 22);
+    const idx = Math.floor(switchPortCursor / usablePortsPerSwitch);
     switchPortCursor += 1;
     return ensureSwitch(idx);
   };
@@ -700,10 +709,10 @@ export function auditSignalChain(
   if (rig.method === 'avoip-sdvoe' && project.projectors.length > 0 && sdvoeNodes > total10gPorts) {
     findings.push({
       id: 'sdvoe-10g-bottleneck',
-      severity: 'warning',
+      severity: 'error',
       category: 'network-switch',
-      message: `SDVoE rig uses ${sdvoeNodes} TX/RX endpoints while provisioned switch(es) expose ${total10gPorts} native 10G ports (using 1G ports throttles 4K60 4:4:4).`,
-      recommendation: 'Provision all-10G SDVoE switches (e.g., M4350-24X8F8V or stacked M4350 units) with IGMP snooping.',
+      message: `SDVoE rig uses ${sdvoeNodes} 10GbE TX/RX endpoints while provisioned switch(es) expose only ${total10gPorts} native 10G ports.`,
+      recommendation: 'Provision all-10G SDVoE switches (e.g., NETGEAR M4350-24X8F8V or M4300-24X24F) with IGMP snooping.',
     });
   }
 
