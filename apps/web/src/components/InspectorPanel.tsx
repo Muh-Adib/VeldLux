@@ -32,7 +32,9 @@ import {
   type CameraMode,
   type CornerPinWarp,
   type EnvironmentPatch,
+  type InfrastructureMethod,
   type LedWallGroup,
+  type PowerControlMethod,
   type ProjectorHead,
   type ProjectorPatternOverlay,
   type ScaleFigure,
@@ -57,6 +59,7 @@ interface InspectorPanelProps {
   onPatchEnvironment: (patch: EnvironmentPatch) => void;
   onUpdateGroup: (grp: ScreenGroup) => void;
   onSetStageDatum?: (datum: StageDatum) => void;
+  onSetInfrastructureMethod?: (method: InfrastructureMethod, powerControl?: PowerControlMethod) => void;
   onUpsertLedWalls?: (walls: LedWallGroup[]) => void;
   onDeleteLedWall?: (id: string) => void;
   onSetProjectorMedia?: (
@@ -98,6 +101,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onPatchEnvironment,
   onUpdateGroup,
   onSetStageDatum,
+  onSetInfrastructureMethod,
   onUpsertLedWalls,
   onDeleteLedWall,
   onSetProjectorMedia,
@@ -355,6 +359,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           fixtures={project.fixtures}
           projectors={project.projectors}
           project={project}
+          onSetInfrastructureMethod={onSetInfrastructureMethod}
         />
 
         {/* F-09 Interactive Stage Datum Editor */}

@@ -16,18 +16,22 @@ import { extrudeVenueFromFloorPlan } from './modeling2d';
 import { measureHead, snapHeadToNearestTruss, solveFloorGrid, solveWallSpan } from './optics';
 import { planVenueProjectorsAndFeasibility, materializePartitionPlanToHeads } from './feasibility';
 import { evaluateSurfacePhotometrics } from './photometrics';
+import { synthesizeAvRigForProject } from './signalChain';
 import type {
   AmbientPreset,
   AtmosphereSettings,
+  AvRigState,
   CameraMode,
   CornerPinWarp,
   DisplayUnit,
   FloorPlanSpec,
   HeatmapMode,
   HeatmapScale,
+  InfrastructureMethod,
   LedWallGroup,
   PlayDockStep,
   PolygonMask,
+  PowerControlMethod,
   ProjectionTargetPartition,
   ProjectorHead,
   QcAuditReport,
@@ -163,6 +167,8 @@ export type ProjectCommand =
   | { type: 'RESIZE_VENUE_PHYSICAL'; factor: number; mode: VenueResizeMode }
   | { type: 'VERIFY_VENUE_SCALE'; verified: boolean; reference?: string }
   | { type: 'EXTRUDE_FLOOR_PLAN'; spec: FloorPlanSpec; venueName?: string }
+  | { type: 'SET_AV_RIG'; avRig: AvRigState | undefined }
+  | { type: 'SET_INFRASTRUCTURE_METHOD'; method: InfrastructureMethod; powerControl?: PowerControlMethod; standbyCommunicationOn?: boolean }
   | { type: 'REPLACE_PROJECT'; project: VeldLuxProject };
 
 /**
@@ -520,6 +526,8 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'RESIZE_VENUE_PHYSICAL',
   'VERIFY_VENUE_SCALE',
   'EXTRUDE_FLOOR_PLAN',
+  'SET_AV_RIG',
+  'SET_INFRASTRUCTURE_METHOD',
 ]);
 
 function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProject {
@@ -1310,6 +1318,21 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       const extruded = extrudeVenueFromFloorPlan(cmd.spec, { venueName: cmd.venueName });
       return recomputeSurfacesInState({ ...state, venue: extruded });
     }
+    case 'SET_AV_RIG':
+      return {
+        ...state,
+        avRig: cmd.avRig,
+      };
+    case 'SET_INFRASTRUCTURE_METHOD': {
+      const nextRig = synthesizeAvRigForProject(state, cmd.method, {
+        powerControl: cmd.powerControl ?? state.avRig?.powerControl,
+        standbyCommunicationOn: cmd.standbyCommunicationOn ?? state.avRig?.standbyCommunicationOn,
+      });
+      return {
+        ...state,
+        avRig: nextRig,
+      };
+    }
     case 'REPLACE_PROJECT':
       return {
         ...cmd.project,
@@ -1621,6 +1644,10 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     stageDatum: ext?.stageDatum,
     cues: Array.isArray(ext?.cues) ? ext.cues : undefined,
     activeCueId: ext?.activeCueId ?? null,
+    avRig: (ext as { avRig?: AvRigState } | undefined)?.avRig,
+    sensors: Array.isArray((ext as { sensors?: VeldLuxProject['sensors'] } | undefined)?.sensors)
+      ? (ext as { sensors?: VeldLuxProject['sensors'] }).sensors
+      : undefined,
   };
 }
 
@@ -1773,6 +1800,8 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
       stageDatum: project.stageDatum,
       cues: project.cues ?? [],
       activeCueId: project.activeCueId ?? null,
+      avRig: project.avRig,
+      sensors: project.sensors,
       venueMeta: {
         id: project.venue.id,
         name: project.venue.name,

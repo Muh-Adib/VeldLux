@@ -18,6 +18,7 @@ export * from './projectionShader';
 export * from './lighting';
 export * from './equipment';
 export * from './equipmentP0';
+export * from './signalChain';
 export * from './datum';
 export * from './bomExport';
 export * from './bomQc';

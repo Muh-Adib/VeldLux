@@ -3,8 +3,9 @@ import { resolve } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
-  ATMOSPHERE_PRESETS,
   assignShowMedia,
+  ATMOSPHERE_PRESETS,
+  auditSignalChain,
   boundsSize,
   buildCalibrationSpec,
   createProjectFromPreset,
@@ -35,13 +36,14 @@ import {
   solveWallSpan,
   splitTargetPartition,
   SURFACE_MATERIAL_PRESETS,
+  synthesizeAvRigForProject,
   type FloorPlanSpec,
   type PresetId,
 } from '@veldlux/core';
 import { z } from 'zod';
 import { registerLoadedVenueAsset, startLiveSyncBridge } from './bridge';
 
-export const MCP_TOOL_COUNT = 31;
+export const MCP_TOOL_COUNT = 34;
 
 export function registerVeldLuxTools(server: McpServer, store: ProjectStore): McpServer {
 
@@ -1623,6 +1625,106 @@ server.tool(
         {
           type: 'text',
           text: JSON.stringify({ found: true, resolved: true, item }, null, 2),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'get_signal_chain',
+  'Return the current AV signal chain topology (nodes, video/control/sync links, power circuits) or synthesize a preview for the active rig.',
+  {},
+  async () => {
+    const project = store.getState();
+    const rig = project.avRig ?? synthesizeAvRigForProject(project, 'mediaserver-gpu');
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              persisted: Boolean(project.avRig),
+              avRig: rig,
+              audit: auditSignalChain(project, rig),
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'set_infrastructure_method',
+  'Switch the active project AV infrastructure topology (direct-hdmi, mediaserver-gpu, multi-pc-cluster, avoip-sdvoe, distributed-player, lan-streaming) and parallel power control.',
+  {
+    method: z.enum([
+      'direct-hdmi',
+      'mediaserver-gpu',
+      'multi-pc-cluster',
+      'avoip-sdvoe',
+      'distributed-player',
+      'lan-streaming',
+    ]),
+    powerControl: z
+      .enum(['pjlink', 'rs232', 'vendor-software', 'companion', 'manual'])
+      .optional(),
+    standbyCommunicationOn: z.boolean().optional(),
+  },
+  async ({ method, powerControl, standbyCommunicationOn }) => {
+    store.dispatch({
+      type: 'SET_INFRASTRUCTURE_METHOD',
+      method,
+      powerControl,
+      standbyCommunicationOn,
+    });
+    const next = store.getState();
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              revision: next.revision,
+              avRig: next.avRig,
+              audit: auditSignalChain(next),
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'audit_signal_chain',
+  'Audit the active AV signal chain for passive copper cable limit violations, GPU/switch port capacity, 10GbE bandwidth, 220V/16A MCB circuit count, mixed 3LCD/DLP blend groups, and PJLink/LAN gaps.',
+  {
+    method: z
+      .enum([
+        'direct-hdmi',
+        'mediaserver-gpu',
+        'multi-pc-cluster',
+        'avoip-sdvoe',
+        'distributed-player',
+        'lan-streaming',
+      ])
+      .optional(),
+  },
+  async ({ method }) => {
+    const project = store.getState();
+    const rig = method ? synthesizeAvRigForProject(project, method) : project.avRig;
+    const report = auditSignalChain(project, rig);
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(report, null, 2),
         },
       ],
     };

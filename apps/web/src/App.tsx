@@ -2082,6 +2082,9 @@ export const App: React.FC = () => {
               }}
               onPatchEnvironment={(patch) => dispatch({ type: 'SET_ENVIRONMENT', patch })}
               onSetStageDatum={(stageDatum) => dispatch({ type: 'SET_STAGE_DATUM', stageDatum })}
+              onSetInfrastructureMethod={(method, powerControl) =>
+                dispatch({ type: 'SET_INFRASTRUCTURE_METHOD', method, powerControl })
+              }
               onUpsertLedWalls={(ledWalls) => dispatch({ type: 'UPSERT_LED_WALLS', ledWalls })}
               onDeleteLedWall={(id) => dispatch({ type: 'DELETE_LED_WALL', id })}
               onSetProjectorMedia={(projectorId, mediaMode, mediaUrl, mediaName, fitMode, mediaKind) =>

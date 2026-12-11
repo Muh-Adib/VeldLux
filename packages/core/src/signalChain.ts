@@ -1,0 +1,730 @@
+import { PROJECTOR_CATALOG, resolveProjectorSpec } from './catalog';
+import {
+  AVOIP_CATALOG,
+  CABLE_CATALOG,
+  DISPLAY_CONTROLLER_CATALOG,
+  MEDIA_SERVER_CATALOG,
+  POWER_CATALOG,
+  SWITCH_CATALOG,
+} from './catalogs/infrastructure';
+import { SENSOR_CATALOG } from './catalogs/sensors';
+import { computePowerAndNetworkSummary } from './equipmentP0';
+import type {
+  AvRigLink,
+  AvRigNode,
+  AvRigState,
+  CableSpec,
+  EquipmentBase,
+  InfrastructureMethod,
+  PowerControlMethod,
+  ProjectorSpec,
+  VeldLuxProject,
+  Vec3,
+} from './types';
+
+export interface SignalChainAuditFinding {
+  id: string;
+  severity: 'error' | 'warning' | 'info';
+  category:
+    | 'cable-length'
+    | 'connector'
+    | 'output-capacity'
+    | 'network-switch'
+    | 'power-circuit'
+    | 'blend-consistency'
+    | 'power-control'
+    | 'sensor-link';
+  message: string;
+  recommendation?: string;
+  affectedIds?: string[];
+}
+
+export interface SignalChainAuditReport {
+  method: InfrastructureMethod;
+  powerControl: PowerControlMethod;
+  valid: boolean;
+  errorCount: number;
+  warningCount: number;
+  findings: SignalChainAuditFinding[];
+  summary: {
+    projectorCount: number;
+    sensorCount: number;
+    nodeCount: number;
+    videoLinkCount: number;
+    controlLinkCount: number;
+    syncLinkCount: number;
+    totalPowerWatts: number;
+    circuits220v16a: number;
+    breakerNominalW: number;
+    breakerContinuousSafeW: number;
+    switchPortsUsed: number;
+    switchPortsAvailable: number;
+    estimatedBandwidthGbps: number;
+  };
+}
+
+export const INFRASTRUCTURE_METHOD_LABELS: Record<InfrastructureMethod, string> = {
+  'direct-hdmi': 'Direct Workstation HDMI/DP',
+  'mediaserver-gpu': 'Media Server + Display Splitter (Fx4)',
+  'multi-pc-cluster': 'Multi-PC Sync Cluster (nDisplay / Watchout)',
+  'avoip-sdvoe': 'AV-over-IP 10GbE Matrix (SDVoE / ZyPer4K)',
+  'distributed-player': 'Distributed Sync Players (BrightSign XT5)',
+  'lan-streaming': 'LAN Network Streaming / Control Hybrid',
+};
+
+export const POWER_CONTROL_LABELS: Record<PowerControlMethod, string> = {
+  pjlink: 'PJLink (TCP 4352 over LAN)',
+  rs232: 'RS-232 Serial Matrix',
+  'vendor-software': 'Vendor Management Utility (Epson/Panasonic)',
+  companion: 'Bitfocus Companion / Stream Deck LAN',
+  manual: 'Manual Local Power / Breaker Only',
+};
+
+function estimateCableLengthM(a: Vec3, b: Vec3, slackFactor = 1.2): number {
+  const dx = Math.abs(a.x - b.x);
+  const dy = Math.abs(a.y - b.y);
+  const dz = Math.abs(a.z - b.z);
+  const raw = (dx + dy + dz) * slackFactor + 1.5;
+  return Math.round(raw * 10) / 10;
+}
+
+function defaultRackOrigin(project: VeldLuxProject): Vec3 {
+  const { min } = project.venue.bounds;
+  return { x: min.x + 1.0, y: min.y + 1.0, z: min.z + 1.0 };
+}
+
+function findSpec(specId?: string): EquipmentBase | undefined {
+  if (!specId) return undefined;
+  return (
+    MEDIA_SERVER_CATALOG[specId] ??
+    DISPLAY_CONTROLLER_CATALOG[specId] ??
+    AVOIP_CATALOG[specId] ??
+    SWITCH_CATALOG[specId] ??
+    CABLE_CATALOG[specId] ??
+    POWER_CATALOG[specId] ??
+    SENSOR_CATALOG[specId]
+  );
+}
+
+function supportsConnector(spec: ProjectorSpec | EquipmentBase | undefined, connectorToken: string, direction?: 'in' | 'out'): boolean {
+  if (!spec?.ports?.length) return false;
+  const tok = connectorToken.toLowerCase();
+  return spec.ports.some((p) => {
+    const dirOk = !direction || p.direction === direction || p.direction === 'bidir';
+    const c = p.connector.toLowerCase();
+    const m = (p.max ?? '').toLowerCase();
+    return dirOk && (c.includes(tok) || m.includes(tok));
+  });
+}
+
+/**
+ * Deterministically synthesizes an AV signal chain (`AvRigState`) for any
+ * VeldLuxProject under the chosen infrastructure and power-control method.
+ */
+export function synthesizeAvRigForProject(
+  project: VeldLuxProject,
+  method: InfrastructureMethod,
+  options: {
+    powerControl?: PowerControlMethod;
+    standbyCommunicationOn?: boolean;
+    rackPosition?: Vec3;
+    preferCopperDirect?: boolean;
+  } = {},
+): AvRigState {
+  const powerControl = options.powerControl ?? 'pjlink';
+  const standbyCommunicationOn = options.standbyCommunicationOn ?? powerControl === 'pjlink';
+  const rack = options.rackPosition ?? defaultRackOrigin(project);
+  const nodes: AvRigNode[] = [];
+  const links: AvRigLink[] = [];
+
+  const heads = project.projectors;
+  const sensors = project.sensors ?? [];
+
+  for (const h of heads) {
+    nodes.push({
+      id: `node-proj-${h.id}`,
+      label: h.name,
+      category: 'projector-endpoint',
+      specId: h.specId,
+      refEntityId: h.id,
+      pjlinkEnabled: Boolean(PROJECTOR_CATALOG[h.specId]?.control?.pjlink),
+    });
+  }
+  for (const s of sensors) {
+    nodes.push({
+      id: `node-sensor-${s.id}`,
+      label: s.name,
+      category: 'sensor-endpoint',
+      specId: s.specId,
+      refEntityId: s.id,
+    });
+  }
+
+  let switchCounter = 0;
+  let switchPortCursor = 0;
+  const switchIds: string[] = [];
+  const ensureSwitch = (minIndex: number): string => {
+    while (switchIds.length <= minIndex) {
+      switchCounter += 1;
+      const sid = `node-switch-${switchCounter}`;
+      switchIds.push(sid);
+      nodes.push({
+        id: sid,
+        label: `Core AV Switch #${switchCounter} (M4350-24G4XF)`,
+        category: 'switch',
+        specId: 'netgear-m4350-24g4xf',
+      });
+      if (switchIds.length > 1) {
+        links.push({
+          id: `link-trunk-${switchIds.length}`,
+          fromNodeId: switchIds[0]!,
+          toNodeId: sid,
+          signal: 'sync',
+          connectorFrom: 'SFP+',
+          connectorTo: 'SFP+',
+          cableSpecId: 'cable-fiber-lc-om3-300m',
+          lengthM: 2.0,
+        });
+      }
+    }
+    return switchIds[minIndex]!;
+  };
+  const allocSwitchPort = (): string => {
+    const idx = Math.floor(switchPortCursor / 22);
+    switchPortCursor += 1;
+    return ensureSwitch(idx);
+  };
+  const selectVideoCable = (len: number): string => {
+    if (options.preferCopperDirect) return 'cable-hdmi2-copper-10m';
+    if (len <= 10) return 'cable-hdmi2-copper-10m';
+    if (len <= 50) return 'cable-hdmi2-aoc-50m';
+    return 'cable-fiber-lc-om3-300m';
+  };
+
+  if (method === 'direct-hdmi') {
+    nodes.push({
+      id: 'node-ws-main',
+      label: 'Primary Render Workstation (4x DP1.4)',
+      category: 'media-server',
+      specId: 'workstation-4dp-sync-node',
+    });
+    heads.forEach((h, idx) => {
+      const len = estimateCableLengthM(rack, h.position);
+      links.push({
+        id: `link-vid-${idx + 1}`,
+        fromNodeId: 'node-ws-main',
+        toNodeId: `node-proj-${h.id}`,
+        signal: 'video',
+        connectorFrom: 'DisplayPort',
+        connectorTo: 'HDMI',
+        cableSpecId: selectVideoCable(len),
+        lengthM: len,
+      });
+    });
+  } else if (method === 'mediaserver-gpu') {
+    const controllerCount = Math.max(1, Math.ceil(Math.max(1, heads.length) / 4));
+    nodes.push({
+      id: 'node-ms-primary',
+      label: 'Media Server (Resolume / Quadro Sync)',
+      category: 'media-server',
+      specId: 'workstation-4dp-sync-node',
+    });
+    for (let c = 0; c < controllerCount; c++) {
+      const cid = `node-ctrl-${c + 1}`;
+      nodes.push({
+        id: cid,
+        label: `Display Controller #${c + 1} (Datapath Fx4/DP)`,
+        category: 'display-controller',
+        specId: 'datapath-fx4-dp',
+      });
+      links.push({
+        id: `link-ms-ctrl-${c + 1}`,
+        fromNodeId: 'node-ms-primary',
+        toNodeId: cid,
+        signal: 'video',
+        connectorFrom: 'DisplayPort',
+        connectorTo: 'DisplayPort',
+        cableSpecId: 'cable-dp14-copper-5m',
+        lengthM: 2.0,
+      });
+    }
+    heads.forEach((h, idx) => {
+      const ctrlIdx = Math.floor(idx / 4);
+      const len = estimateCableLengthM(rack, h.position);
+      links.push({
+        id: `link-vid-${idx + 1}`,
+        fromNodeId: `node-ctrl-${ctrlIdx + 1}`,
+        toNodeId: `node-proj-${h.id}`,
+        signal: 'video',
+        connectorFrom: 'HDMI',
+        connectorTo: 'HDMI',
+        cableSpecId: selectVideoCable(len),
+        lengthM: len,
+      });
+    });
+  } else if (method === 'multi-pc-cluster') {
+    const nodeCount = Math.max(1, Math.ceil(Math.max(1, heads.length) / 4));
+    for (let n = 0; n < nodeCount; n++) {
+      const wsId = `node-cluster-${n + 1}`;
+      nodes.push({
+        id: wsId,
+        label: `Cluster Render Node #${n + 1} (4x DP + Sync)`,
+        category: 'media-server',
+        specId: 'workstation-4dp-sync-node',
+      });
+      if (n > 0) {
+        links.push({
+          id: `link-sync-genlock-${n}`,
+          fromNodeId: 'node-cluster-1',
+          toNodeId: wsId,
+          signal: 'sync',
+          connectorFrom: 'BNC',
+          connectorTo: 'BNC',
+          cableSpecId: 'cable-bnc-genlock-50m',
+          lengthM: 3.0,
+        });
+      }
+      links.push({
+        id: `link-cluster-lan-${n + 1}`,
+        fromNodeId: wsId,
+        toNodeId: allocSwitchPort(),
+        signal: 'control',
+        connectorFrom: 'RJ45',
+        connectorTo: 'RJ45',
+        cableSpecId: 'cable-cat6a-stp-100m',
+        lengthM: 2.0,
+      });
+    }
+    heads.forEach((h, idx) => {
+      const wsIdx = Math.floor(idx / 4);
+      const len = estimateCableLengthM(rack, h.position);
+      links.push({
+        id: `link-vid-${idx + 1}`,
+        fromNodeId: `node-cluster-${wsIdx + 1}`,
+        toNodeId: `node-proj-${h.id}`,
+        signal: 'video',
+        connectorFrom: 'DisplayPort',
+        connectorTo: 'HDMI',
+        cableSpecId: selectVideoCable(len),
+        lengthM: len,
+      });
+    });
+  } else if (method === 'avoip-sdvoe') {
+    nodes.push({
+      id: 'node-ms-sdvoe',
+      label: 'Media Server Host (SDVoE Feeds)',
+      category: 'media-server',
+      specId: 'workstation-4dp-sync-node',
+    });
+    const encoderCount = Math.max(1, heads.length);
+    for (let i = 0; i < encoderCount; i++) {
+      const swId = ensureSwitch(Math.floor(i / 24));
+      const encId = `node-tx-${i + 1}`;
+      nodes.push({
+        id: encId,
+        label: `SDVoE Encoder TX #${i + 1}`,
+        category: 'av-over-ip',
+        specId: 'zeevee-zyper4k-xs-enc',
+      });
+      links.push({
+        id: `link-src-tx-${i + 1}`,
+        fromNodeId: 'node-ms-sdvoe',
+        toNodeId: encId,
+        signal: 'video',
+        connectorFrom: 'HDMI',
+        connectorTo: 'HDMI',
+        cableSpecId: 'cable-hdmi2-copper-10m',
+        lengthM: 1.5,
+      });
+      links.push({
+        id: `link-tx-sw-${i + 1}`,
+        fromNodeId: encId,
+        toNodeId: swId,
+        signal: 'video',
+        connectorFrom: 'RJ45',
+        connectorTo: 'RJ45',
+        cableSpecId: 'cable-cat6a-stp-100m',
+        lengthM: 2.0,
+      });
+    }
+    heads.forEach((h, i) => {
+      const swId = ensureSwitch(Math.floor(i / 24));
+      const decId = `node-rx-${h.id}`;
+      const len = estimateCableLengthM(rack, h.position);
+      const fiberRun = len > 100;
+      nodes.push({
+        id: decId,
+        label: `SDVoE Decoder RX (${h.name})`,
+        category: 'av-over-ip',
+        specId: 'zeevee-zyper4k-xs-dec',
+      });
+      links.push({
+        id: `link-sw-rx-${i + 1}`,
+        fromNodeId: swId,
+        toNodeId: decId,
+        signal: 'video',
+        connectorFrom: fiberRun ? 'SFP+' : 'RJ45',
+        connectorTo: fiberRun ? 'SFP+' : 'RJ45',
+        cableSpecId: fiberRun ? 'cable-fiber-lc-om3-300m' : 'cable-cat6a-stp-100m',
+        lengthM: len,
+      });
+      links.push({
+        id: `link-rx-proj-${i + 1}`,
+        fromNodeId: decId,
+        toNodeId: `node-proj-${h.id}`,
+        signal: 'video',
+        connectorFrom: 'HDMI',
+        connectorTo: 'HDMI',
+        cableSpecId: 'cable-hdmi2-copper-10m',
+        lengthM: 1.5,
+      });
+    });
+  } else if (method === 'distributed-player') {
+    heads.forEach((h, i) => {
+      const pid = `node-player-${h.id}`;
+      const len = estimateCableLengthM(rack, h.position);
+      nodes.push({
+        id: pid,
+        label: `Sync Player (${h.name})`,
+        category: 'display-controller',
+        specId: 'brightsign-xt1145',
+      });
+      links.push({
+        id: `link-player-proj-${i + 1}`,
+        fromNodeId: pid,
+        toNodeId: `node-proj-${h.id}`,
+        signal: 'video',
+        connectorFrom: 'HDMI',
+        connectorTo: 'HDMI',
+        cableSpecId: 'cable-hdmi2-copper-10m',
+        lengthM: 1.5,
+      });
+      links.push({
+        id: `link-player-ptp-${i + 1}`,
+        fromNodeId: allocSwitchPort(),
+        toNodeId: pid,
+        signal: 'sync',
+        connectorFrom: 'RJ45',
+        connectorTo: 'RJ45',
+        cableSpecId: 'cable-cat6a-stp-100m',
+        lengthM: len,
+      });
+    });
+  } else {
+    // 'lan-streaming'
+    const hostSw = allocSwitchPort();
+    nodes.push({
+      id: 'node-stream-host',
+      label: 'LAN Stream / Control Workstation',
+      category: 'media-server',
+      specId: 'workstation-4dp-sync-node',
+    });
+    links.push({
+      id: 'link-host-sw',
+      fromNodeId: 'node-stream-host',
+      toNodeId: hostSw,
+      signal: 'video',
+      connectorFrom: 'RJ45',
+      connectorTo: 'SFP+',
+      cableSpecId: 'cable-cat6a-stp-100m',
+      lengthM: 2.0,
+    });
+    heads.forEach((h, i) => {
+      const len = estimateCableLengthM(rack, h.position);
+      links.push({
+        id: `link-lan-proj-${i + 1}`,
+        fromNodeId: allocSwitchPort(),
+        toNodeId: `node-proj-${h.id}`,
+        signal: 'video',
+        connectorFrom: 'RJ45',
+        connectorTo: 'RJ45',
+        cableSpecId: 'cable-cat6a-stp-100m',
+        lengthM: len,
+      });
+    });
+  }
+
+  // Parallel control & power management plane
+  if (powerControl !== 'manual' && heads.length > 0) {
+    const controlCable = powerControl === 'rs232' ? 'cable-rs232-db9-15m' : 'cable-cat6a-stp-100m';
+    const controlConnector = powerControl === 'rs232' ? 'RS-232C' : 'RJ45';
+    heads.forEach((h, i) => {
+      const len = estimateCableLengthM(rack, h.position);
+      links.push({
+        id: `link-ctrl-${i + 1}`,
+        fromNodeId: allocSwitchPort(),
+        toNodeId: `node-proj-${h.id}`,
+        signal: 'control',
+        connectorFrom: controlConnector,
+        connectorTo: controlConnector,
+        cableSpecId: controlCable,
+        lengthM: len,
+      });
+    });
+  }
+
+  // Sensor data links (USB 3.2 passive/active or PoE+ CAT6A for Femto Mega)
+  sensors.forEach((s, i) => {
+    const spec = SENSOR_CATALOG[s.specId];
+    const len = s.cableLengthM ?? estimateCableLengthM(rack, s.position);
+    const isPoe = spec?.interfaceType.toLowerCase().includes('poe');
+    const swOrHost = isPoe ? ensureSwitch(0) : nodes.find((n) => n.category === 'media-server')?.id ?? ensureSwitch(0);
+    links.push({
+      id: `link-sensor-${i + 1}`,
+      fromNodeId: `node-sensor-${s.id}`,
+      toNodeId: swOrHost,
+      signal: 'sync',
+      connectorFrom: isPoe ? 'RJ45' : 'USB-C',
+      connectorTo: isPoe ? 'RJ45' : 'USB-A',
+      cableSpecId: isPoe ? 'cable-cat6a-stp-100m' : len > 2 ? 'cable-usb3-active-15m' : undefined,
+      lengthM: len,
+    });
+  });
+
+  return {
+    method,
+    powerControl,
+    standbyCommunicationOn,
+    nodes,
+    links,
+  };
+}
+
+/**
+ * Audits an AV signal chain (either `project.avRig`, `overrideRig`, or synthesized default)
+ * for passive cable limits, connector adapters, output port bottlenecks, 10GbE bandwidth,
+ * 220V/16A MCB electrical circuit loads, blend-group homogeneity, and PJLink/LAN gaps.
+ */
+export function auditSignalChain(
+  project: VeldLuxProject,
+  overrideRig?: AvRigState,
+): SignalChainAuditReport {
+  const rig = overrideRig ?? project.avRig ?? synthesizeAvRigForProject(project, 'mediaserver-gpu');
+  const findings: SignalChainAuditFinding[] = [];
+  const powerNet = computePowerAndNetworkSummary(project.projectors, project.fixtures, project.ledWalls ?? []);
+  const mcb = POWER_CATALOG['power-id-220v-16a-mcb']!;
+  const breakerNominalW = mcb.maxContinuousW; // 3520 W (220V * 16A)
+  const breakerSafeW = Math.round(breakerNominalW * 0.8); // 2816 W continuous 80% rule
+
+  let extraInfraW = 0;
+  for (const n of rig.nodes) {
+    if (n.category === 'projector-endpoint' || n.category === 'sensor-endpoint' || n.category === 'audio-endpoint') {
+      continue;
+    }
+    const spec = findSpec(n.specId);
+    extraInfraW += spec?.powerW?.value ?? 0;
+  }
+  const totalPowerWatts = powerNet.installedLoadW + Math.round(extraInfraW);
+  const circuits220v16a = Math.max(1, Math.ceil(totalPowerWatts / breakerSafeW));
+
+  if (totalPowerWatts > breakerSafeW) {
+    findings.push({
+      id: 'power-mcb-circuits',
+      severity: 'info',
+      category: 'power-circuit',
+      message: `Estimated load ${totalPowerWatts} W requires ${circuits220v16a} dedicated 220V/16A MCB circuits (safe continuous ceiling ${breakerSafeW} W/circuit).`,
+      recommendation: 'Distribute projector and rack loads across sequential power sequencers and independent 16A MCB breakers.',
+    });
+  }
+
+  // Cable length limit & connector adapter checks
+  for (const link of rig.links) {
+    if (link.cableSpecId) {
+      const cable = CABLE_CATALOG[link.cableSpecId] as CableSpec | undefined;
+      const limit = cable?.maxLengthM.value ?? null;
+      if (limit !== null && link.lengthM > limit) {
+        findings.push({
+          id: `cable-len-${link.id}`,
+          severity: 'error',
+          category: 'cable-length',
+          message: `Link ${link.id} (${cable?.model ?? link.cableSpecId}) runs ${link.lengthM.toFixed(1)} m > max rated ${limit} m.`,
+          recommendation: cable?.signal === 'video'
+            ? 'Replace passive copper with HDMI 2.0/2.1 AOC fiber, HDBaseT, or OM3 fiber SDVoE.'
+            : 'Shorten run or switch to active optical / fiber extension.',
+          affectedIds: [link.id],
+        });
+      }
+    }
+    if (
+      link.connectorFrom !== link.connectorTo &&
+      link.connectorFrom !== 'USB-C' &&
+      link.connectorTo !== 'USB-A'
+    ) {
+      findings.push({
+        id: `conn-${link.id}`,
+        severity: 'info',
+        category: 'connector',
+        message: `Link ${link.id} bridges ${link.connectorFrom} -> ${link.connectorTo}; include active adapter/dongle in BOM.`,
+        affectedIds: [link.id],
+      });
+    }
+  }
+
+  // Output capacity on single direct host without splitters/switches
+  const videoOutNodes = rig.nodes.filter((n) => n.category === 'media-server' || n.category === 'display-controller');
+  let totalVideoOuts = 0;
+  for (const vn of videoOutNodes) {
+    const ms = vn.specId ? MEDIA_SERVER_CATALOG[vn.specId] : undefined;
+    const dc = vn.specId ? DISPLAY_CONTROLLER_CATALOG[vn.specId] : undefined;
+    if (dc) totalVideoOuts += dc.outputCount;
+    else if (ms?.gpuOutputsMax) totalVideoOuts += ms.gpuOutputsMax;
+  }
+  if (
+    (rig.method === 'direct-hdmi' || rig.method === 'multi-pc-cluster') &&
+    project.projectors.length > totalVideoOuts
+  ) {
+    findings.push({
+      id: 'out-cap-exceeded',
+      severity: 'error',
+      category: 'output-capacity',
+      message: `${project.projectors.length} projectors exceed ${totalVideoOuts} physical GPU/display outputs on provisioned nodes.`,
+      recommendation: 'Add cluster render nodes or Datapath Fx4 / Matrox QuadHead2Go splitters.',
+    });
+  }
+
+  // Switch port & SDVoE bandwidth check
+  const switches = rig.nodes.filter((n) => n.category === 'switch');
+  let switchPortsAvailable = 0;
+  let total10gPorts = 0;
+  for (const sw of switches) {
+    const sp = sw.specId ? SWITCH_CATALOG[sw.specId] : undefined;
+    if (sp) {
+      switchPortsAvailable += sp.portCount1G + sp.portCount10G;
+      total10gPorts += sp.portCount10G;
+    }
+  }
+  const switchIds = new Set(switches.map((s) => s.id));
+  const switchLinks = rig.links.filter((l) => switchIds.has(l.fromNodeId) || switchIds.has(l.toNodeId));
+  const sdvoeNodes = rig.nodes.filter((n) => n.category === 'av-over-ip').length;
+  const estimatedBandwidthGbps =
+    rig.method === 'avoip-sdvoe'
+      ? Math.round(project.projectors.length * 9.0 * 10) / 10
+      : Math.round(project.projectors.length * (rig.method === 'lan-streaming' ? 0.5 : 0.01) * 10) / 10;
+
+  if (switches.length > 0 && switchLinks.length > switchPortsAvailable) {
+    findings.push({
+      id: 'switch-ports-exhausted',
+      severity: 'error',
+      category: 'network-switch',
+      message: `${switchLinks.length} switch patch links exceed ${switchPortsAvailable} total ports across ${switches.length} switch(es).`,
+      recommendation: 'Add another Netgear M4350-24G4XF switch and fiber 10G trunk.',
+    });
+  }
+  if (rig.method === 'avoip-sdvoe' && project.projectors.length > 0 && sdvoeNodes > total10gPorts) {
+    findings.push({
+      id: 'sdvoe-10g-bottleneck',
+      severity: 'warning',
+      category: 'network-switch',
+      message: `SDVoE rig uses ${sdvoeNodes} TX/RX endpoints while provisioned switch(es) expose ${total10gPorts} native 10G ports (using 1G ports throttles 4K60 4:4:4).`,
+      recommendation: 'Provision all-10G SDVoE switches (e.g., M4350-24X8F8V or stacked M4350 units) with IGMP snooping.',
+    });
+  }
+
+  // LAN / PJLink control validation per projector
+  for (const h of project.projectors) {
+    const spec = resolveProjectorSpec(h.specId).spec;
+    const hasLan = spec.control?.lan ?? supportsConnector(spec, 'rj45');
+    const hasRs232 = spec.control?.rs232 ?? supportsConnector(spec, 'rs-232');
+    if ((rig.powerControl === 'pjlink' || rig.powerControl === 'companion') && !hasLan) {
+      findings.push({
+        id: `ctrl-no-lan-${h.id}`,
+        severity: 'warning',
+        category: 'power-control',
+        message: `Projector "${h.name}" (${spec.brand} ${spec.model}) lacks RJ45 LAN/PJLink; switch control to RS-232 or manual relay.`,
+        affectedIds: [h.id],
+      });
+    } else if (rig.powerControl === 'rs232' && !hasRs232) {
+      findings.push({
+        id: `ctrl-no-rs232-${h.id}`,
+        severity: 'warning',
+        category: 'power-control',
+        message: `Projector "${h.name}" lacks RS-232 serial port.`,
+        affectedIds: [h.id],
+      });
+    }
+  }
+  if (rig.powerControl === 'pjlink' && !rig.standbyCommunicationOn && project.projectors.length > 0) {
+    findings.push({
+      id: 'pjlink-standby-off',
+      severity: 'warning',
+      category: 'power-control',
+      message: 'PJLink enabled but standbyCommunicationOn is false — remote wake-on-LAN / Power On commands will fail while in standby.',
+      recommendation: 'Enable Standby Mode -> Communication On in projector OSD network settings.',
+    });
+  }
+
+  // Blend group homogeneity (3LCD vs DLP + large lumens delta)
+  for (const g of project.groups) {
+    const members = project.projectors.filter((p) => p.groupId === g.id);
+    if (members.length < 2) continue;
+    const techs = new Set<string>();
+    const lumensList: number[] = [];
+    for (const m of members) {
+      const sp = PROJECTOR_CATALOG[m.specId];
+      if (sp?.technology) techs.add(sp.technology.toLowerCase().includes('3lcd') ? '3LCD' : 'DLP');
+      lumensList.push(m.lumens);
+    }
+    if (techs.size > 1) {
+      findings.push({
+        id: `blend-tech-mix-${g.id}`,
+        severity: 'warning',
+        category: 'blend-consistency',
+        message: `Blend group "${g.name}" mixes 3LCD and DLP projectors — black floor, color gamut, and latency will mismatch across overlap.`,
+        affectedIds: members.map((m) => m.id),
+      });
+    }
+    const minL = Math.min(...lumensList);
+    const maxL = Math.max(...lumensList);
+    if (minL > 0 && (maxL - minL) / maxL > 0.2) {
+      findings.push({
+        id: `blend-lumens-delta-${g.id}`,
+        severity: 'warning',
+        category: 'blend-consistency',
+        message: `Blend group "${g.name}" has >20% lumens variance (${minL}–${maxL} lm) — brightness calibration required.`,
+        affectedIds: members.map((m) => m.id),
+      });
+    }
+  }
+
+  // Sensor cable length check
+  for (const s of project.sensors ?? []) {
+    const spec = SENSOR_CATALOG[s.specId];
+    const limit = spec?.cableLimitM.value ?? null;
+    if (spec && limit !== null && typeof s.cableLengthM === 'number' && s.cableLengthM > limit) {
+      findings.push({
+        id: `sensor-cable-${s.id}`,
+        severity: 'warning',
+        category: 'sensor-link',
+        message: `Sensor "${s.name}" (${spec.brand} ${spec.model}) cable run ${s.cableLengthM.toFixed(1)} m exceeds passive limit ${limit} m — use active optical USB or PoE+ model.`,
+        affectedIds: [s.id],
+      });
+    }
+  }
+
+  const errorCount = findings.filter((f) => f.severity === 'error').length;
+  const warningCount = findings.filter((f) => f.severity === 'warning').length;
+
+  return {
+    method: rig.method,
+    powerControl: rig.powerControl,
+    valid: errorCount === 0,
+    errorCount,
+    warningCount,
+    findings,
+    summary: {
+      projectorCount: project.projectors.length,
+      sensorCount: project.sensors?.length ?? 0,
+      nodeCount: rig.nodes.length,
+      videoLinkCount: rig.links.filter((l) => l.signal === 'video').length,
+      controlLinkCount: rig.links.filter((l) => l.signal === 'control').length,
+      syncLinkCount: rig.links.filter((l) => l.signal === 'sync').length,
+      totalPowerWatts,
+      circuits220v16a,
+      breakerNominalW,
+      breakerContinuousSafeW: breakerSafeW,
+      switchPortsUsed: switchLinks.length,
+      switchPortsAvailable,
+      estimatedBandwidthGbps,
+    } as SignalChainAuditReport['summary'],
+  };
+}

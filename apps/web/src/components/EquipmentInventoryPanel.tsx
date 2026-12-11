@@ -9,14 +9,19 @@
  */
 import React from 'react';
 import {
+  auditSignalChain,
   buildHandoffZip,
   computeBomQc,
   computeEquipmentInventory,
   computePowerAndNetworkSummary,
+  INFRASTRUCTURE_METHOD_LABELS,
   inventoryToCsv,
+  POWER_CONTROL_LABELS,
   simulateStageLightingScenario,
   validateDmxPatch,
   type EquipmentInventoryLine,
+  type InfrastructureMethod,
+  type PowerControlMethod,
   type VeldLuxProject,
 } from '@veldlux/core';
 import {
@@ -50,7 +55,8 @@ export const EquipmentInventoryPanel: React.FC<{
   project: VeldLuxProject;
   /** Revision label stamped into the CSV/ZIP meta rows for traceability. */
   revision?: string;
-}> = ({ fixtures, projectors, project, revision }) => {
+  onSetInfrastructureMethod?: (method: InfrastructureMethod, powerControl?: PowerControlMethod) => void;
+}> = ({ fixtures, projectors, project, revision, onSetInfrastructureMethod }) => {
   const effectiveRevision = revision ?? `r${project.revision ?? 1}`;
   const inv = computeEquipmentInventory(
     fixtures as never,
@@ -64,6 +70,9 @@ export const EquipmentInventoryPanel: React.FC<{
     project.ledWalls ?? [],
   );
   const lightSim = simulateStageLightingScenario(project.fixtures, project.venue);
+  const signalAudit = auditSignalChain(project);
+  const activeMethod: InfrastructureMethod = project.avRig?.method ?? signalAudit.method;
+  const activePowerControl: PowerControlMethod = project.avRig?.powerControl ?? signalAudit.powerControl;
 
   const snapshotDate = new Date().toISOString().slice(0, 10);
   const download = (data: Uint8Array | string, filename: string, mime: string) => {
@@ -237,6 +246,84 @@ export const EquipmentInventoryPanel: React.FC<{
             · {powerNet.network.ipDeviceCount} IP · {lightSim.results.length} sim
           </span>
         </div>
+      </div>
+
+      <div
+        data-testid="av-signal-chain-section"
+        className="space-y-1.5 rounded-xl border border-white/[0.08] bg-[#15171C]/90 px-2.5 py-2 text-[10px] text-[#F5F6FA]"
+      >
+        <div className="flex items-center justify-between">
+          <span className="font-semibold uppercase tracking-wider text-[#A6ABB8]">
+            AV Signal Chain
+          </span>
+          <span
+            className={`rounded px-1.5 py-0.5 font-mono text-[9px] ${
+              signalAudit.errorCount > 0
+                ? 'bg-[#FB7185]/15 text-[#FB7185]'
+                : signalAudit.warningCount > 0
+                  ? 'bg-[#FACC15]/15 text-[#FACC15]'
+                  : 'bg-[#2EE6A6]/15 text-[#2EE6A6]'
+            }`}
+          >
+            {signalAudit.summary.circuits220v16a}× 16A MCB · {signalAudit.errorCount}E/{signalAudit.warningCount}W
+          </span>
+        </div>
+        <select
+          data-testid="av-signal-chain-method"
+          aria-label="AV infrastructure topology"
+          value={activeMethod}
+          onChange={(e) => onSetInfrastructureMethod?.(e.target.value as InfrastructureMethod, activePowerControl)}
+          disabled={!onSetInfrastructureMethod}
+          className="w-full rounded-lg border border-white/[0.1] bg-[#0C0D10] px-2 py-1 text-[10px] text-[#F5F6FA] outline-none focus:border-[#FF7849]/60"
+        >
+          {(Object.keys(INFRASTRUCTURE_METHOD_LABELS) as InfrastructureMethod[]).map((m) => (
+            <option key={m} value={m}>
+              {INFRASTRUCTURE_METHOD_LABELS[m]}
+            </option>
+          ))}
+        </select>
+        <select
+          data-testid="av-power-control-method"
+          aria-label="Projector power control method"
+          value={activePowerControl}
+          onChange={(e) => onSetInfrastructureMethod?.(activeMethod, e.target.value as PowerControlMethod)}
+          disabled={!onSetInfrastructureMethod}
+          className="w-full rounded-lg border border-white/[0.1] bg-[#0C0D10] px-2 py-1 text-[10px] text-[#A6ABB8] outline-none focus:border-[#FF7849]/60"
+        >
+          {(Object.keys(POWER_CONTROL_LABELS) as PowerControlMethod[]).map((pm) => (
+            <option key={pm} value={pm}>
+              {POWER_CONTROL_LABELS[pm]}
+            </option>
+          ))}
+        </select>
+        <div className="flex flex-wrap gap-1.5 font-mono text-[9px] text-[#A6ABB8]">
+          <span className="rounded bg-[#0C0D10] px-1.5 py-0.5 text-[#67E8F9]">
+            Video {signalAudit.summary.videoLinkCount}
+          </span>
+          <span className="rounded bg-[#0C0D10] px-1.5 py-0.5 text-[#C084FC]">
+            Ctrl {signalAudit.summary.controlLinkCount}
+          </span>
+          <span className="rounded bg-[#0C0D10] px-1.5 py-0.5 text-[#2EE6A6]">
+            Sync {signalAudit.summary.syncLinkCount}
+          </span>
+          <span className="rounded bg-[#0C0D10] px-1.5 py-0.5 text-[#FACC15]">
+            {signalAudit.summary.estimatedBandwidthGbps} Gbps
+          </span>
+        </div>
+        {signalAudit.findings.slice(0, 3).map((f) => (
+          <div
+            key={f.id}
+            className={`rounded-md px-1.5 py-1 text-[9px] leading-snug ${
+              f.severity === 'error'
+                ? 'bg-[#FB7185]/12 text-[#FDA4AF]'
+                : f.severity === 'warning'
+                  ? 'bg-[#FACC15]/10 text-[#FEF08A]'
+                  : 'bg-[#0C0D10] text-[#A6ABB8]'
+            }`}
+          >
+            {f.message}
+          </div>
+        ))}
       </div>
 
       <div className="grid grid-cols-2 gap-1.5">
