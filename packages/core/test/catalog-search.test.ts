@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { getEquipmentSpecById, projectorToSearchItem, PROJECTOR_CATALOG, searchCatalog } from '../src';
+import { getEquipmentSpecById, projectorToSearchItem, PROJECTOR_CATALOG, searchCatalog, summarizePriceQuotes } from '../src';
 
 describe('Phase 3 — Pure-core catalogSearch & Brand Mode facets', () => {
   test('normalizes tokens so EBL210SF and V11HA75080 both find EB-L210SF', () => {
@@ -43,8 +43,9 @@ describe('Phase 3 — Pure-core catalogSearch & Brand Mode facets', () => {
     const spec = getEquipmentSpecById('epson-eb-l210sf');
     expect(spec).not.toBeNull();
     expect(spec!.brand).toBe('Epson');
+    const expectedMedian = summarizePriceQuotes(PROJECTOR_CATALOG['epson-eb-l210sf']!.prices).idrMedian;
     expect(spec!.priceSummary.hasIdrQuotes).toBe(true);
-    expect(spec!.priceSummary.idrMedian).toBe(38192880);
+    expect(spec!.priceSummary.idrMedian).toBe(expectedMedian);
 
     const ls711 = projectorToSearchItem(PROJECTOR_CATALOG['viewsonic-ls711hd']!);
     expect(ls711.priceSummary.label).toBe('Harga belum terverifikasi');

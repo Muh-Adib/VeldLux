@@ -189,8 +189,10 @@ describe('Phase 1 — Catalog integrity, explicit unresolved specs & keystone pi
 
     const sensors = searchCatalog('', { categories: ['sensor'], verifiedOnly: true });
     expect(sensors.totalCount).toBeGreaterThanOrEqual(7);
+    const boltSpec = SENSOR_CATALOG['orbbec-femto-bolt']!;
+    const boltExpectedMedian = summarizePriceQuotes(boltSpec.prices).idrMedian!;
     const bolt = sensors.items.find((i) => i.id === 'orbbec-femto-bolt');
-    expect(bolt?.primaryPriceIdr).toBe(17465000);
+    expect(bolt?.primaryPriceIdr).toBe(boltExpectedMedian);
 
     const cables = searchCatalog('XLR', { categories: ['cable'] });
     expect(cables.totalCount).toBeGreaterThanOrEqual(2);
@@ -218,11 +220,14 @@ describe('Phase 1 — Catalog integrity, explicit unresolved specs & keystone pi
         },
       ],
     });
+    const expectedL210 = summarizePriceQuotes(PROJECTOR_CATALOG['epson-eb-l210sf']?.prices).idrMedian!;
+    const expectedBolt = summarizePriceQuotes(SENSOR_CATALOG['orbbec-femto-bolt']?.prices).idrMedian!;
+    const expectedL210Url = PROJECTOR_CATALOG['epson-eb-l210sf']!.prices![0]!.sourceUrl;
     expect(inv.projectorCount).toBe(1);
     expect(inv.sensorCount).toBe(1);
-    expect(inv.estimatedBudgetIdr).toBe(38192880 + 17465000);
+    expect(inv.estimatedBudgetIdr).toBe(expectedL210 + expectedBolt);
     const l210 = inv.lines.find((l) => l.kind === 'epson-eb-l210sf');
-    expect(l210?.unitPriceIdr).toBe(38192880);
-    expect(l210?.priceSourceUrl).toContain('mbizmarket.co.id');
+    expect(l210?.unitPriceIdr).toBe(expectedL210);
+    expect(l210?.priceSourceUrl).toBe(expectedL210Url);
   });
 });

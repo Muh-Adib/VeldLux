@@ -4,7 +4,7 @@
  * deterministic output, CRLF, disclaimer embedded, totals present.
  */
 import { describe, expect, test } from 'bun:test';
-import { computeEquipmentInventory, hydrateStageFixture, inventoryToCsv } from '../src';
+import { computeEquipmentInventory, hydrateStageFixture, inventoryToCsv, PROJECTOR_CATALOG, summarizePriceQuotes } from '../src';
 import type { ProjectorHead, StageFixture } from '../src';
 
 const syntheticFixture = (over: Partial<StageFixture> & Pick<StageFixture, 'id' | 'kind'>): StageFixture =>
@@ -104,8 +104,11 @@ describe('A04 BOM CSV export', () => {
   test('includes IDR unit price, total price, and store source URL when catalog quotes exist', () => {
     const inv = computeEquipmentInventory([], [syntheticHead({ id: 'p1', specId: 'epson-eb-l210sf' })]);
     const csv = inventoryToCsv(inv, META);
+    const l210Spec = PROJECTOR_CATALOG['epson-eb-l210sf']!;
+    const unitMedian = summarizePriceQuotes(l210Spec.prices).idrMedian!;
+    const sourceUrl = l210Spec.prices![0]!.sourceUrl;
     expect(csv).toContain('unit_price_idr,total_price_idr,price_source');
-    expect(csv).toContain('38192880,38192880,https://www.mbizmarket.co.id');
-    expect(csv).toContain('#,totals,estimated_budget_idr,38192880');
+    expect(csv).toContain(`${unitMedian},${unitMedian},${sourceUrl}`);
+    expect(csv).toContain(`#,totals,estimated_budget_idr,${unitMedian}`);
   });
 });

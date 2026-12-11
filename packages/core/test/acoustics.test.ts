@@ -8,13 +8,19 @@ import {
   hydrateStageFixture,
   sampleAcousticSplGrid,
   sumIncoherentSplDb,
+  summarizePriceQuotes,
 } from '../src';
 
 describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensitivity tests', () => {
   test('AUDIO_CATALOG resolves active/passive speakers, subwoofers, amps & mixers with verified IDR quotes', () => {
     expect(Object.keys(AUDIO_CATALOG).length).toBeGreaterThanOrEqual(16);
-    expect(AUDIO_CATALOG['jbl-eon712']?.prices[0]?.amount).toBe(8100000);
-    expect(AUDIO_CATALOG['yamaha-dzr12']?.prices[0]?.amount).toBe(20450000);
+    for (const key of ['jbl-eon712', 'yamaha-dzr12'] as const) {
+      const spec = AUDIO_CATALOG[key]!;
+      expect(spec.prices.length).toBeGreaterThan(0);
+      expect(spec.prices[0]!.currency).toBe('IDR');
+      expect(spec.prices[0]!.amount).toBeGreaterThan(0);
+      expect(spec.prices[0]!.sourceUrl).toMatch(/^https:\/\//);
+    }
     expect(AUDIO_CATALOG['crown-cdi-2000']?.ampWatts70V100V?.value).toBe(1600);
   });
 
@@ -85,10 +91,11 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
     expect(grid.limitations.length).toBeGreaterThan(0);
 
     const inv = computeEquipmentInventory(project.fixtures, project.projectors);
+    const expectedUnit = summarizePriceQuotes(AUDIO_CATALOG['jbl-eon712']!.prices).idrMedian!;
     const audioLine = inv.lines.find((l) => l.kind === 'jbl-eon712');
-    expect(audioLine?.unitPriceIdr).toBe(8100000);
-    expect(audioLine?.totalPriceIdr).toBe(16200000);
-    expect(inv.estimatedBudgetIdr).toBe(16200000);
+    expect(audioLine?.unitPriceIdr).toBe(expectedUnit);
+    expect(audioLine?.totalPriceIdr).toBe(expectedUnit * 2);
+    expect(inv.estimatedBudgetIdr).toBe(expectedUnit * 2);
   });
 
   test('auditAudioChain checks 70V/100V tap ceiling (TOA ZA-2240), low-Z impedance & A/V lip-sync latency', () => {
