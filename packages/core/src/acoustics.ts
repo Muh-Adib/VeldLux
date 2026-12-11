@@ -232,6 +232,7 @@ export function sumIncoherentSplDb(splValues: number[]): number {
   if (splValues.length === 0) return 0;
   let energy = 0;
   for (const s of splValues) {
+    if (!Number.isFinite(s)) continue;
     energy += Math.pow(10, s / 10);
   }
   return energy > 0 ? 10 * Math.log10(energy) : 0;
