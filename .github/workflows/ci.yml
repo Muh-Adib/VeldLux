@@ -38,7 +38,10 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Release & roadmap governance check
+      - name: Catalog strict provenance & consistency audit
+        run: bun run catalog:audit --strict
+
+      - name: Release, roadmap & MCP doc-sync governance check
         run: bun run release:check
 
       - name: TypeScript typecheck
@@ -49,3 +52,24 @@ jobs:
 
       - name: Build workspace packages & web bundle
         run: bun run build
+
+  e2e:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
+
+      - name: Playwright E2E suite
+        run: bun run test:e2e
