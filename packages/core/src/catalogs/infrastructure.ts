@@ -179,6 +179,7 @@ export const DISPLAY_CONTROLLER_CATALOG: Record<string, DisplayControllerSpec> =
       { connector: 'RJ45', direction: 'bidir', count: 2, signal: 'control' },
     ],
     powerW: { value: 35, provenance: 'datasheet', sourceRef: 'Datapath Fx4 35 W' },
+    latencyMs: { value: 16.7, provenance: 'derived', sourceRef: 'Genlock/frame-buffer single-frame latency (~16.7 ms @ 60 Hz)' },
     prices: [],
     specSources: [
       {
@@ -267,6 +268,7 @@ export const AVOIP_CATALOG: Record<string, AvOverIpSpec> = {
     poeRequired: true,
     poeWatts: { value: 25, provenance: 'derived', sourceRef: '10Gb PoE+ class envelope (<30 W)' },
     latencyNote: 'Sub-frame (~100 microseconds) SDVoE lossless pixel transport',
+    latencyMs: { value: 0.1, provenance: 'datasheet', sourceRef: 'SDVoE sub-frame (~0.1 ms) uncompressed transport' },
     fiberCapable: false,
     copperLimitM: 100,
     ports: [
@@ -296,6 +298,7 @@ export const AVOIP_CATALOG: Record<string, AvOverIpSpec> = {
     poeRequired: true,
     poeWatts: { value: 25, provenance: 'derived', sourceRef: '10Gb PoE+ (<30 W)' },
     latencyNote: 'Sub-frame SDVoE transport',
+    latencyMs: { value: 0.1, provenance: 'datasheet', sourceRef: 'SDVoE sub-frame (~0.1 ms) uncompressed transport' },
     fiberCapable: false,
     copperLimitM: 100,
     ports: [
@@ -354,6 +357,7 @@ export const AVOIP_CATALOG: Record<string, AvOverIpSpec> = {
     poeRequired: false,
     poeWatts: { value: null, provenance: 'datasheet', sourceRef: 'Local 5V/12V PSU powered' },
     latencyNote: 'Zero-frame latency optical point-to-point transport',
+    latencyMs: { value: 0, provenance: 'datasheet', sourceRef: 'Lightware HDMI20-OPTC zero-frame (<0.05 ms) optical transport' },
     fiberCapable: true,
     copperLimitM: 50,
     ports: [
@@ -383,6 +387,7 @@ export const AVOIP_CATALOG: Record<string, AvOverIpSpec> = {
     poeRequired: false,
     poeWatts: { value: null, provenance: 'datasheet', sourceRef: 'Local 5V/12V PSU powered' },
     latencyNote: 'Zero-frame latency optical point-to-point transport',
+    latencyMs: { value: 0, provenance: 'datasheet', sourceRef: 'Lightware HDMI20-OPTC zero-frame (<0.05 ms) optical transport' },
     fiberCapable: true,
     copperLimitM: 50,
     ports: [

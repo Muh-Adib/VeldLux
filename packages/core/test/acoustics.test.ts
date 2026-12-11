@@ -112,10 +112,11 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
     );
 
     // 10 × 30 W = 300 W > 80% of 240 W (192 W) -> error!
+    // 85 ms video minus ~30 ms acoustic flight ≈ -55 ms skew (exceeds ITU-R BT.1359 +45 ms sound-advanced detectability)
     const overloaded = auditAudioChain(project, {
       amplifierSpecId: 'toa-za-2240',
       tapWattsPerSpeaker: 30,
-      videoChainLatencyMs: 70,
+      videoChainLatencyMs: 85,
     });
     expect(overloaded.valid).toBe(false);
     expect(overloaded.findings.some((f) => f.category === '70v-100v-tap' && f.severity === 'error')).toBe(true);
@@ -307,5 +308,52 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
     });
     expect(standingReport.clampedByMaxGrid).toBe(false);
     expect(standingReport.points[0]!.y).toBeCloseTo(1.6, 2);
+  });
+
+  test('B3: computes audioArrivalMs, catalog videoArrivalMs, avSkewMs & ITU-R BT.1359 thresholds (never inventing 16 ms)', () => {
+    const project = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    project.fixtures = [
+      hydrateStageFixture({
+        id: 'b3-spk',
+        name: 'B3 Main',
+        kind: 'audio-speaker',
+        specId: 'jbl-eon712',
+        position: { x: 0, y: 1.5, z: 0 },
+        target: { x: 0, y: 1.5, z: 10 },
+      }),
+    ];
+    const refPt = { x: 0, y: 1.5, z: 6.86 }; // 6.86 m / 343 m/s = 20.0 ms acoustic flight
+
+    // Case 1: Audio arrives 53 ms before video -> exceeds +45 ms sound-advanced ITU-R BT.1359 detectability
+    const earlyAudio = auditAudioChain(project, {
+      referenceListenerPoint: refPt,
+      dspLatencyMs: 5,
+      ampLatencyMs: 2,
+      videoChainLatencyMs: 80,
+    });
+    expect(earlyAudio.audioArrivalMs).toBeCloseTo(27, 1);
+    expect(earlyAudio.videoArrivalMs).toBe(80);
+    expect(earlyAudio.avSkewMs).toBeCloseTo(-53, 1);
+    expect(earlyAudio.avSyncStatus).toBe('out-of-tolerance');
+    const warnEarly = earlyAudio.findings.find((f) => f.id === 'av-lipsync-budget');
+    expect(warnEarly?.severity).toBe('warning');
+    expect(warnEarly?.message).toContain('ITU-R BT.1359');
+
+    // Case 2: Audio delayed +140 ms behind video -> exceeds -125 ms sound-delayed detectability
+    const lateAudio = auditAudioChain(project, {
+      referenceListenerPoint: refPt,
+      dspLatencyMs: 140,
+      ampLatencyMs: 0,
+      videoChainLatencyMs: 20,
+    });
+    expect(lateAudio.audioArrivalMs).toBeCloseTo(160, 1);
+    expect(lateAudio.avSkewMs).toBeCloseTo(140, 1);
+    expect(lateAudio.findings.some((f) => f.id === 'av-lipsync-budget')).toBe(true);
+
+    // Case 3: No explicit or catalog video latency -> returns null / 'unknown' (never fabricates 16 ms)
+    const unknownVid = auditAudioChain(project, { referenceListenerPoint: refPt });
+    expect(unknownVid.videoArrivalMs).toBeNull();
+    expect(unknownVid.avSkewMs).toBeNull();
+    expect(unknownVid.avSyncStatus).toBe('unknown');
   });
 });

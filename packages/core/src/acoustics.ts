@@ -1,4 +1,10 @@
 import { AUDIO_CATALOG } from './catalogs/audio';
+import {
+  AVOIP_CATALOG,
+  DISPLAY_CONTROLLER_CATALOG,
+  MEDIA_SERVER_CATALOG,
+} from './catalogs/infrastructure';
+import { resolveProjectorSpec } from './catalog';
 import { raycastVenue } from './geometry';
 import type { AudienceZone, AudioEquipmentSpec, StageFixture, Vec3, VeldLuxProject, Venue } from './types';
 
@@ -67,6 +73,10 @@ export interface AudioChainAuditReport {
   totalAudioPowerWatts: number;
   parallelLoadOhms: number | null;
   tapLoadWatts70v100v: number;
+  audioArrivalMs?: number | null;
+  videoArrivalMs?: number | null;
+  avSkewMs?: number | null;
+  avSyncStatus?: 'within-tolerance' | 'out-of-tolerance' | 'unknown';
   channelLoads?: AudioAmpChannelLoad[];
   delays: AudioAlignmentDelay[];
   findings: AudioAuditFinding[];
@@ -77,6 +87,8 @@ export interface AudioChainAuditOptions {
   amplifierSpecId?: string;
   speakersPerAmpChannel?: number;
   tapWattsPerSpeaker?: number;
+  dspLatencyMs?: number;
+  ampLatencyMs?: number;
   videoChainLatencyMs?: number;
   referenceListenerPoint?: Vec3;
 }
@@ -652,14 +664,64 @@ export function auditAudioChain(
       message: `Speakers span up to ${maxDelay.toFixed(1)} ms acoustic offset (speed of sound 343 m/s) — apply DSP delay to fill speakers.`,
     });
   }
-  const vidLatency = options.videoChainLatencyMs ?? (project.avRig?.method === 'lan-streaming' ? 65 : 16);
-  if (vidLatency > 40) {
-    findings.push({
-      id: 'av-lipsync-budget',
-      severity: 'warning',
-      category: 'av-sync',
-      message: `Estimated video latency (${vidLatency} ms) minus audio chain latency exceeds 40 ms ITU/SMPTE lip-sync threshold — add audio bus delay.`,
-    });
+  const avgAcousticFlightMs = dists.length
+    ? (dists.reduce((sum, x) => sum + x.d, 0) / dists.length / 343) * 1000
+    : 0;
+  const dspLatencyMs = options.dspLatencyMs ?? 0;
+  const ampLatencyMs = options.ampLatencyMs ?? ampSpec?.latencyMs?.value ?? 0;
+  const audioArrivalMs =
+    dists.length > 0 || dspLatencyMs > 0 || ampLatencyMs > 0
+      ? Math.round((dspLatencyMs + ampLatencyMs + avgAcousticFlightMs) * 10) / 10
+      : null;
+
+  let videoArrivalMs: number | null = null;
+  if (typeof options.videoChainLatencyMs === 'number' && Number.isFinite(options.videoChainLatencyMs)) {
+    videoArrivalMs = Math.round(options.videoChainLatencyMs * 10) / 10;
+  } else if (project.avRig?.nodes.length) {
+    const stageMax = new Map<string, number>();
+    for (const node of project.avRig.nodes) {
+      if (node.category === 'media-server' && node.specId) {
+        const l = MEDIA_SERVER_CATALOG[node.specId]?.latencyMs?.value;
+        if (typeof l === 'number') stageMax.set('media-server', Math.max(stageMax.get('media-server') ?? 0, l));
+      } else if (node.category === 'display-controller' && node.specId) {
+        const l = DISPLAY_CONTROLLER_CATALOG[node.specId]?.latencyMs?.value;
+        if (typeof l === 'number') stageMax.set('display-controller', Math.max(stageMax.get('display-controller') ?? 0, l));
+      } else if (node.category === 'av-over-ip' && node.specId) {
+        const av = AVOIP_CATALOG[node.specId];
+        const l = av?.latencyMs?.value;
+        if (typeof l === 'number') stageMax.set(`avoip-${av!.role}`, Math.max(stageMax.get(`avoip-${av!.role}`) ?? 0, l));
+      } else if (node.category === 'projector-endpoint' && node.specId) {
+        const l = resolveProjectorSpec(node.specId).spec.latencyMs?.value;
+        if (typeof l === 'number') stageMax.set('projector', Math.max(stageMax.get('projector') ?? 0, l));
+      }
+    }
+    if (stageMax.size > 0) {
+      let sum = 0;
+      for (const v of stageMax.values()) sum += v;
+      videoArrivalMs = Math.round(sum * 10) / 10;
+    }
+  }
+
+  let avSkewMs: number | null = null;
+  let avSyncStatus: 'within-tolerance' | 'out-of-tolerance' | 'unknown' = 'unknown';
+  if (audioArrivalMs !== null && videoArrivalMs !== null) {
+    avSkewMs = Math.round((audioArrivalMs - videoArrivalMs) * 10) / 10;
+    // ITU-R BT.1359 detectability: sound advanced > 45 ms (skew < -45 ms) or sound delayed > 125 ms (skew > +125 ms)
+    if (avSkewMs < -45 || avSkewMs > 125) {
+      avSyncStatus = 'out-of-tolerance';
+      const dir =
+        avSkewMs < 0
+          ? `Audio arrives ${Math.abs(avSkewMs).toFixed(1)} ms before video (exceeds ITU-R BT.1359 +45 ms sound-advanced detectability limit)`
+          : `Audio lags video by ${avSkewMs.toFixed(1)} ms (exceeds ITU-R BT.1359 -125 ms sound-delayed detectability limit)`;
+      findings.push({
+        id: 'av-lipsync-budget',
+        severity: 'warning',
+        category: 'av-sync',
+        message: `${dir}; audio arrival ${audioArrivalMs} ms vs video ${videoArrivalMs} ms — adjust DSP delay alignment.`,
+      });
+    } else {
+      avSyncStatus = 'within-tolerance';
+    }
   }
 
   const errorCount = findings.filter((f) => f.severity === 'error').length;
@@ -673,6 +735,10 @@ export function auditAudioChain(
     totalAudioPowerWatts: Math.round(totalAudioPowerWatts),
     parallelLoadOhms,
     tapLoadWatts70v100v,
+    audioArrivalMs,
+    videoArrivalMs,
+    avSkewMs,
+    avSyncStatus,
     ...(channelLoads ? { channelLoads } : {}),
     delays,
     findings,

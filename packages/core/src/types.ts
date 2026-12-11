@@ -342,6 +342,7 @@ export interface EquipmentBase {
   status: 'active' | 'discontinued';
   ports: PortSpec[];
   powerW?: ProvenancedValue<number>;
+  latencyMs?: ProvenancedValue<number>;
   prices: PriceQuote[];
   specSources: SpecSource[];
   provenance: 'manufacturer-verified' | 'user-provided' | 'estimated';
@@ -416,6 +417,7 @@ export interface ProjectorSpec {
   };
   prices?: PriceQuote[];
   specSources?: SpecSource[];
+  latencyMs?: ProvenancedValue<number>;
   provenance?: 'manufacturer-verified' | 'user-provided' | 'estimated';
   sourceRef?: string;
   notes?: string;
