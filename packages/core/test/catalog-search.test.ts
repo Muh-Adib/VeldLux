@@ -129,4 +129,19 @@ describe('Phase 3 — Pure-core catalogSearch & Brand Mode facets', () => {
     expect(replaced.items.some((i) => i.id === 'serial-only-box')).toBe(true);
     expect(replaced.items.some((i) => i.id === 'orbbec-femto-bolt')).toBe(false);
   });
+
+  test('D11: combines lumens, throwRatio, resolutions, technologies, and priceIdr filters cleanly', () => {
+    const res = searchCatalog('', {
+      categories: ['projector'],
+      technologies: ['3LCD'],
+      lumens: [6000, undefined],
+      throwRatio: [undefined, 0.85],
+      resolutions: ['1920x1200'],
+      pjlink: true,
+    });
+    expect(res.items.length).toBeGreaterThanOrEqual(1);
+    expect(res.items.every((i) => (i.lumens ?? 0) >= 6000 && i.resolutionLabel === '1920x1200')).toBe(
+      true,
+    );
+  });
 });

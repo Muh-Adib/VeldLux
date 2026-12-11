@@ -219,7 +219,14 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
   const [selectedBrands, setSelectedBrands] = useState<string[]>([]);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [lanOnly, setLanOnly] = useState(false);
+  const [pjlinkOnly, setPjlinkOnly] = useState(false);
   const [opticalShiftOnly, setOpticalShiftOnly] = useState(false);
+  const [selectedTech, setSelectedTech] = useState<string>('');
+  const [minLumensFilter, setMinLumensFilter] = useState<number>(0);
+  const [maxThrowFilter, setMaxThrowFilter] = useState<number>(0);
+  const [selectedResolution, setSelectedResolution] = useState<string>('');
+  const [maxPriceIdrM, setMaxPriceIdrM] = useState<number>(0);
+  const [includeUnpriced, setIncludeUnpriced] = useState<boolean>(true);
   const [sortBy, setSortBy] = useState<CatalogSortMode>('brand');
   const [specId, setSpecId] = useState(
     recentSpecs[0] && resolveProjectorSpec(recentSpecs[0]).resolved
@@ -279,14 +286,36 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
         {
           categories: ['projector'],
           brands: selectedBrands.length > 0 ? selectedBrands : undefined,
+          technologies: selectedTech ? [selectedTech] : undefined,
+          lumens: minLumensFilter > 0 ? [minLumensFilter, undefined] : undefined,
+          throwRatio: maxThrowFilter > 0 ? [undefined, maxThrowFilter] : undefined,
+          resolutions: selectedResolution ? [selectedResolution] : undefined,
+          priceIdr: maxPriceIdrM > 0 ? [undefined, maxPriceIdrM * 1_000_000] : undefined,
+          includeUnpriced: maxPriceIdrM > 0 ? includeUnpriced : true,
           verifiedOnly: verifiedOnly || undefined,
           hasLan: lanOnly || undefined,
+          pjlink: pjlinkOnly || undefined,
           hasOpticalShift: opticalShiftOnly || undefined,
         },
         sortBy,
         { recentIds: recentSpecs, excludeIds: ['custom-free-lens'] },
       ),
-    [search, selectedBrands, verifiedOnly, lanOnly, opticalShiftOnly, sortBy, recentSpecs],
+    [
+      search,
+      selectedBrands,
+      selectedTech,
+      minLumensFilter,
+      maxThrowFilter,
+      selectedResolution,
+      maxPriceIdrM,
+      includeUnpriced,
+      verifiedOnly,
+      lanOnly,
+      pjlinkOnly,
+      opticalShiftOnly,
+      sortBy,
+      recentSpecs,
+    ],
   );
 
   const filteredSpecs = useMemo(
@@ -294,12 +323,30 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
     [searchResult],
   );
 
-  // F7 Fix: keep <select value={specId}> synchronized with filtered results
-  useEffect(() => {
-    if (filteredSpecs.length > 0 && !filteredSpecs.some((s) => s.id === specId)) {
-      setSpecId(filteredSpecs[0]!.id);
-    }
+  const safeSpecId = useMemo(() => {
+    if (filteredSpecs.length === 0) return '';
+    return filteredSpecs.some((s) => s.id === specId) ? specId : filteredSpecs[0]!.id;
   }, [filteredSpecs, specId]);
+
+  // F7 Fix: keep specId state synchronized with filtered results
+  useEffect(() => {
+    if (safeSpecId && safeSpecId !== specId) {
+      setSpecId(safeSpecId);
+    }
+  }, [safeSpecId, specId]);
+
+  const safeTargetKey = useMemo(() => {
+    if (detectedPartitions.length > 0) {
+      if (targetKey.startsWith('part:')) {
+        const pid = targetKey.slice('part:'.length);
+        if (detectedPartitions.some((p) => p.id === pid)) return targetKey;
+      } else if (targetKey === 'preset:floor' || targetKey === 'preset:custom') {
+        return targetKey;
+      }
+      return defaultTargetKey;
+    }
+    return targetKey.startsWith('preset:') ? targetKey : 'preset:north-wall';
+  }, [detectedPartitions, targetKey, defaultTargetKey]);
 
   const brandGroupedSpecs = useMemo(() => {
     const groups = new Map<string, typeof filteredSpecs>();
@@ -527,9 +574,27 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
                   <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#A6ABB8]" />
                   <input
                     type="text"
+                    role="combobox"
+                    aria-expanded={filteredSpecs.length > 0}
+                    aria-controls="add-projector-model-listbox"
+                    aria-autocomplete="list"
                     data-testid="add-projector-search-input"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (filteredSpecs.length === 0) return;
+                      const idx = filteredSpecs.findIndex((s) => s.id === safeSpecId);
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        const next = filteredSpecs[(idx + 1) % filteredSpecs.length];
+                        if (next) setSpecId(next.id);
+                      } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        const prev =
+                          filteredSpecs[(idx - 1 + filteredSpecs.length) % filteredSpecs.length];
+                        if (prev) setSpecId(prev.id);
+                      }
+                    }}
                     placeholder="Search model, SKU (EBL210SF, V11HA75080), brand..."
                     aria-label="Search projector catalog"
                     className="w-full rounded-lg border border-white/[0.1] bg-[#15171C] py-1 pl-7 pr-2 text-xs text-[#F5F6FA] placeholder:text-[#A6ABB8]/60"
@@ -590,10 +655,11 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
                 })}
               </div>
 
-              {/* Capability Filter Chips */}
+              {/* Capability & Spec Filter Controls */}
               <div className="flex flex-wrap gap-1.5 text-[10px]">
                 <button
                   type="button"
+                  data-testid="filter-verified-btn"
                   onClick={() => setVerifiedOnly((v) => !v)}
                   className={`rounded-md border px-1.5 py-0.5 transition ${
                     verifiedOnly
@@ -605,6 +671,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
                 </button>
                 <button
                   type="button"
+                  data-testid="filter-lan-btn"
                   onClick={() => setLanOnly((v) => !v)}
                   className={`rounded-md border px-1.5 py-0.5 transition ${
                     lanOnly
@@ -612,10 +679,23 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
                       : 'border-white/[0.08] bg-[#15171C] text-[#A6ABB8]'
                   }`}
                 >
-                  LAN / PJLink
+                  LAN
                 </button>
                 <button
                   type="button"
+                  data-testid="filter-pjlink-btn"
+                  onClick={() => setPjlinkOnly((v) => !v)}
+                  className={`rounded-md border px-1.5 py-0.5 transition ${
+                    pjlinkOnly
+                      ? 'border-[#67E8F9] bg-[#67E8F9]/15 text-[#67E8F9]'
+                      : 'border-white/[0.08] bg-[#15171C] text-[#A6ABB8]'
+                  }`}
+                >
+                  PJLink
+                </button>
+                <button
+                  type="button"
+                  data-testid="filter-shift-btn"
                   onClick={() => setOpticalShiftOnly((v) => !v)}
                   className={`rounded-md border px-1.5 py-0.5 transition ${
                     opticalShiftOnly
@@ -623,16 +703,95 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
                       : 'border-white/[0.08] bg-[#15171C] text-[#A6ABB8]'
                   }`}
                 >
-                  Optical Lens Shift
+                  Optical Shift
                 </button>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1 text-[10px]">
+                <select
+                  aria-label="Filter by display technology"
+                  data-testid="filter-tech-select"
+                  value={selectedTech}
+                  onChange={(e) => setSelectedTech(e.target.value)}
+                  className="rounded border border-white/[0.1] bg-[#15171C] px-1.5 py-1 text-[#F5F6FA]"
+                >
+                  <option value="">All Tech</option>
+                  {searchResult.facets.technologies.map((t) => (
+                    <option key={t.name} value={t.name}>
+                      {t.name} ({t.count})
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Filter by minimum lumens"
+                  data-testid="filter-lumens-select"
+                  value={String(minLumensFilter)}
+                  onChange={(e) => setMinLumensFilter(Number(e.target.value) || 0)}
+                  className="rounded border border-white/[0.1] bg-[#15171C] px-1.5 py-1 text-[#F5F6FA]"
+                >
+                  <option value="0">Any Lumens</option>
+                  <option value="4000">≥ 4,000 lm</option>
+                  <option value="6000">≥ 6,000 lm</option>
+                  <option value="10000">≥ 10,000 lm</option>
+                  <option value="20000">≥ 20,000 lm</option>
+                </select>
+                <select
+                  aria-label="Filter by maximum throw ratio"
+                  data-testid="filter-throw-select"
+                  value={String(maxThrowFilter)}
+                  onChange={(e) => setMaxThrowFilter(Number(e.target.value) || 0)}
+                  className="rounded border border-white/[0.1] bg-[#15171C] px-1.5 py-1 text-[#F5F6FA]"
+                >
+                  <option value="0">Any Throw</option>
+                  <option value="0.45">UST ≤ 0.45:1</option>
+                  <option value="0.85">Short ≤ 0.85:1</option>
+                  <option value="2">Std ≤ 2.00:1</option>
+                </select>
+                <select
+                  aria-label="Filter by resolution"
+                  data-testid="filter-res-select"
+                  value={selectedResolution}
+                  onChange={(e) => setSelectedResolution(e.target.value)}
+                  className="rounded border border-white/[0.1] bg-[#15171C] px-1.5 py-1 text-[#F5F6FA]"
+                >
+                  <option value="">Any Res</option>
+                  <option value="1920x1080">1920×1080</option>
+                  <option value="1920x1200">1920×1200</option>
+                  <option value="3840x2160">3840×2160</option>
+                </select>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <select
+                  aria-label="Filter by max IDR budget"
+                  data-testid="filter-price-select"
+                  value={String(maxPriceIdrM)}
+                  onChange={(e) => setMaxPriceIdrM(Number(e.target.value) || 0)}
+                  className="rounded border border-white/[0.1] bg-[#15171C] px-1.5 py-0.5 text-[#F5F6FA]"
+                >
+                  <option value="0">Any Price IDR</option>
+                  <option value="50">≤ Rp 50 jt</option>
+                  <option value="150">≤ Rp 150 jt</option>
+                </select>
+                <label className="flex cursor-pointer items-center gap-1 text-[#A6ABB8]">
+                  <input
+                    type="checkbox"
+                    data-testid="filter-include-unpriced"
+                    checked={includeUnpriced}
+                    onChange={(e) => setIncludeUnpriced(e.target.checked)}
+                    className="accent-[#2EE6A6]"
+                  />
+                  Include Unpriced
+                </label>
               </div>
 
               {filteredSpecs.length > 0 ? (
                 <>
                   <select
+                    id="add-projector-model-listbox"
                     aria-label="Projector Model"
                     data-testid="add-projector-model-select"
-                    value={specId}
+                    value={safeSpecId}
                     onChange={(e) => setSpecId(e.target.value)}
                     className="w-full rounded-lg border border-white/[0.1] bg-[#15171C] px-2 py-1.5 text-[#F5F6FA]"
                   >
@@ -648,6 +807,14 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
                   </select>
 
                   <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                    {!currentResolved.resolved && (
+                      <span
+                        data-testid="add-projector-unresolved-badge"
+                        className="inline-flex items-center gap-1 rounded-full bg-[#FB7185]/20 px-1.5 py-0.5 font-semibold text-[#FDA4AF]"
+                      >
+                        Unresolved Spec ({specId})
+                      </span>
+                    )}
                     {selectedSpec.provenance === 'manufacturer-verified' ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#2EE6A6]/15 px-1.5 py-0.5 font-medium text-[#2EE6A6]">
                         <CheckCircle2 className="h-3 w-3" /> Verified
@@ -797,7 +964,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
             </span>
             <select
               data-testid="add-projector-surface-select"
-              value={targetKey}
+              value={safeTargetKey}
               onChange={(e) => {
                 const next = e.target.value;
                 setTargetKey(next);
