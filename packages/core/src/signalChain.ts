@@ -204,11 +204,75 @@ export function synthesizeAvRigForProject(
     switchPortCursor += 1;
     return ensureSwitch(idx);
   };
-  const selectVideoCable = (len: number): string => {
-    if (options.preferCopperDirect) return 'cable-hdmi2-copper-10m';
-    if (len <= 10) return 'cable-hdmi2-copper-10m';
-    if (len <= 50) return 'cable-hdmi2-aoc-50m';
-    return 'cable-fiber-lc-om3-300m';
+  const addVideoRun = (
+    idSuffix: string,
+    fromNodeId: string,
+    toNodeId: string,
+    connectorFrom: string,
+    connectorTo: string,
+    lengthM: number,
+  ): void => {
+    if (options.preferCopperDirect || lengthM <= 50) {
+      links.push({
+        id: `link-vid-${idSuffix}`,
+        fromNodeId,
+        toNodeId,
+        signal: 'video',
+        connectorFrom,
+        connectorTo,
+        cableSpecId:
+          options.preferCopperDirect || lengthM <= 10
+            ? 'cable-hdmi2-copper-10m'
+            : 'cable-hdmi2-aoc-50m',
+        lengthM,
+      });
+      return;
+    }
+
+    const txId = `node-opttx-${idSuffix}`;
+    const rxId = `node-optrx-${idSuffix}`;
+    nodes.push({
+      id: txId,
+      label: `Optical Video TX #${idSuffix} (Lightware OPTC)`,
+      category: 'av-over-ip',
+      specId: 'lightware-hdmi20-optc-tx220',
+    });
+    nodes.push({
+      id: rxId,
+      label: `Optical Video RX #${idSuffix} (Lightware OPTC)`,
+      category: 'av-over-ip',
+      specId: 'lightware-hdmi20-optc-rx220',
+    });
+    links.push({
+      id: `link-vid-${idSuffix}-tx`,
+      fromNodeId,
+      toNodeId: txId,
+      signal: 'video',
+      connectorFrom,
+      connectorTo: 'HDMI',
+      cableSpecId: 'cable-hdmi2-copper-10m',
+      lengthM: 1.5,
+    });
+    links.push({
+      id: `link-vid-${idSuffix}-fiber`,
+      fromNodeId: txId,
+      toNodeId: rxId,
+      signal: 'video',
+      connectorFrom: 'LC-Fiber',
+      connectorTo: 'LC-Fiber',
+      cableSpecId: 'cable-fiber-lc-om3-300m',
+      lengthM,
+    });
+    links.push({
+      id: `link-vid-${idSuffix}-rx`,
+      fromNodeId: rxId,
+      toNodeId,
+      signal: 'video',
+      connectorFrom: 'HDMI',
+      connectorTo,
+      cableSpecId: 'cable-hdmi2-copper-10m',
+      lengthM: 1.5,
+    });
   };
 
   if (method === 'direct-hdmi') {
@@ -220,16 +284,14 @@ export function synthesizeAvRigForProject(
     });
     heads.forEach((h, idx) => {
       const len = estimateCableLengthM(rack, h.position);
-      links.push({
-        id: `link-vid-${idx + 1}`,
-        fromNodeId: 'node-ws-main',
-        toNodeId: `node-proj-${h.id}`,
-        signal: 'video',
-        connectorFrom: 'DisplayPort',
-        connectorTo: 'HDMI',
-        cableSpecId: selectVideoCable(len),
-        lengthM: len,
-      });
+      addVideoRun(
+        `${idx + 1}`,
+        'node-ws-main',
+        `node-proj-${h.id}`,
+        'DisplayPort',
+        'HDMI',
+        len,
+      );
     });
   } else if (method === 'mediaserver-gpu') {
     const wsSpec = MEDIA_SERVER_CATALOG['workstation-4dp-sync-node'];
@@ -296,16 +358,14 @@ export function synthesizeAvRigForProject(
     heads.forEach((h, idx) => {
       const ctrlIdx = Math.floor(idx / ctrlOutputs);
       const len = estimateCableLengthM(rack, h.position);
-      links.push({
-        id: `link-vid-${idx + 1}`,
-        fromNodeId: `node-ctrl-${ctrlIdx + 1}`,
-        toNodeId: `node-proj-${h.id}`,
-        signal: 'video',
-        connectorFrom: 'HDMI',
-        connectorTo: 'HDMI',
-        cableSpecId: selectVideoCable(len),
-        lengthM: len,
-      });
+      addVideoRun(
+        `${idx + 1}`,
+        `node-ctrl-${ctrlIdx + 1}`,
+        `node-proj-${h.id}`,
+        'HDMI',
+        'HDMI',
+        len,
+      );
     });
   } else if (method === 'multi-pc-cluster') {
     const nodeCount = Math.max(1, Math.ceil(Math.max(1, heads.length) / 4));
@@ -343,16 +403,14 @@ export function synthesizeAvRigForProject(
     heads.forEach((h, idx) => {
       const wsIdx = Math.floor(idx / 4);
       const len = estimateCableLengthM(rack, h.position);
-      links.push({
-        id: `link-vid-${idx + 1}`,
-        fromNodeId: `node-cluster-${wsIdx + 1}`,
-        toNodeId: `node-proj-${h.id}`,
-        signal: 'video',
-        connectorFrom: 'DisplayPort',
-        connectorTo: 'HDMI',
-        cableSpecId: selectVideoCable(len),
-        lengthM: len,
-      });
+      addVideoRun(
+        `${idx + 1}`,
+        `node-cluster-${wsIdx + 1}`,
+        `node-proj-${h.id}`,
+        'DisplayPort',
+        'HDMI',
+        len,
+      );
     });
   } else if (method === 'avoip-sdvoe') {
     const activeGroups = new Set(heads.map((h) => h.groupId || h.id));
@@ -610,6 +668,26 @@ export function auditSignalChain(
           affectedIds: [link.id],
         });
       }
+      const usesBareFiber =
+        Boolean(cable?.connectorA.toLowerCase().includes('sfp')) ||
+        Boolean(cable?.connectorA.toLowerCase().includes('lc')) ||
+        link.cableSpecId.includes('fiber');
+      const isCopperVideoConnector = (conn: string) =>
+        /hdmi|displayport|\bdp\b|sdi|dvi|vga/i.test(conn);
+      if (
+        link.signal === 'video' &&
+        usesBareFiber &&
+        (isCopperVideoConnector(link.connectorFrom) || isCopperVideoConnector(link.connectorTo))
+      ) {
+        findings.push({
+          id: `bare-fiber-video-mismatch-${link.id}`,
+          severity: 'error',
+          category: 'connector',
+          message: `Link ${link.id} attempts to connect ${link.connectorFrom} -> ${link.connectorTo} directly over bare optical fiber (${cable?.model ?? link.cableSpecId}).`,
+          recommendation: 'Insert a matched optical video TX/RX extender pair (e.g., Lightware HDMI20-OPTC-TX220 / RX220).',
+          affectedIds: [link.id],
+        });
+      }
     }
     if (
       link.connectorFrom !== link.connectorTo &&
@@ -691,7 +769,9 @@ export function auditSignalChain(
   }
   const switchIds = new Set(switches.map((s) => s.id));
   const switchLinks = rig.links.filter((l) => switchIds.has(l.fromNodeId) || switchIds.has(l.toNodeId));
-  const sdvoeNodes = rig.nodes.filter((n) => n.category === 'av-over-ip').length;
+  const sdvoeNodes = rig.nodes.filter(
+    (n) => n.category === 'av-over-ip' && n.specId && AVOIP_CATALOG[n.specId]?.protocol === 'SDVoE',
+  ).length;
   const estimatedBandwidthGbps =
     rig.method === 'avoip-sdvoe'
       ? Math.round(project.projectors.length * 9.0 * 10) / 10

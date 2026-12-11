@@ -74,11 +74,14 @@ describe('Phase 5 — AV signal chain engine, MCB power circuits & 30-projector 
     expect(badAudit.findings.some((f) => f.category === 'cable-length' && f.severity === 'error')).toBe(true);
     expect(badAudit.findings.some((f) => f.category === 'output-capacity' && f.severity === 'error')).toBe(true);
 
-    // Multi-PC cluster (ceil(30/4) = 8 workstations + genlock sync + AOC cables) passes cleanly and sizes 220V/16A MCBs
+    // Multi-PC cluster (ceil(30/4) = 8 workstations + genlock sync + AOC/optical TX-RX cables):
+    // 26 runs <= 50 m (1 video link each) + 4 runs > 50 m (TX->fiber->RX = 3 links each) => 38 video links.
     const clusterRig = synthesizeAvRigForProject(project, 'multi-pc-cluster', { powerControl: 'pjlink' });
     const clusterAudit = auditSignalChain(project, clusterRig);
     expect(clusterAudit.valid).toBe(true);
-    expect(clusterAudit.summary.videoLinkCount).toBe(30);
+    expect(clusterRig.nodes.filter((n) => n.specId === 'lightware-hdmi20-optc-tx220').length).toBe(4);
+    expect(clusterRig.nodes.filter((n) => n.specId === 'lightware-hdmi20-optc-rx220').length).toBe(4);
+    expect(clusterAudit.summary.videoLinkCount).toBe(38);
     expect(clusterAudit.summary.controlLinkCount).toBeGreaterThanOrEqual(30);
     expect(clusterAudit.summary.syncLinkCount).toBe(8); // 7 BNC genlock + 1 fiber switch trunk
     // 30 × 260W = 7800W + 8 × 650W = 5200W + 165W switch = 13,165 W -> ceil(13165 / 2816) = 5× 16A circuits
@@ -260,6 +263,64 @@ describe('Phase 5 — AV signal chain engine, MCB power circuits & 30-projector 
     expect(badAudit.valid).toBe(false);
     expect(
       badAudit.findings.some((f) => f.id === 'sdvoe-10g-bottleneck' && f.severity === 'error'),
+    ).toBe(true);
+  });
+
+  test('A4: provisions optical TX/RX extenders for >50m runs and errors on bare fiber video links', () => {
+    const project = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    project.venue = { ...project.venue, bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 60, y: 5, z: 20 } } };
+    // Rack default is (1,1,1); projector at (55, 1, 3) => (54 + 0 + 2)*1.2 + 1.5 = 68.7 m
+    project.projectors = [
+      hydrateProjectorHead({
+        id: 'long-pj-1',
+        name: 'Long Run Projector',
+        groupId: 'wall-1',
+        specId: 'epson-eb-l210sf',
+        position: { x: 55, y: 1, z: 3 },
+      }),
+    ];
+
+    const rig = synthesizeAvRigForProject(project, 'direct-hdmi');
+    const txNodes = rig.nodes.filter((n) => n.specId === 'lightware-hdmi20-optc-tx220');
+    const rxNodes = rig.nodes.filter((n) => n.specId === 'lightware-hdmi20-optc-rx220');
+    expect(txNodes.length).toBe(1);
+    expect(rxNodes.length).toBe(1);
+
+    const fiberVideoLinks = rig.links.filter(
+      (l) => l.signal === 'video' && l.cableSpecId === 'cable-fiber-lc-om3-300m',
+    );
+    expect(fiberVideoLinks.length).toBe(1);
+    expect(fiberVideoLinks[0]!.fromNodeId).toBe(txNodes[0]!.id);
+    expect(fiberVideoLinks[0]!.toNodeId).toBe(rxNodes[0]!.id);
+    expect(fiberVideoLinks[0]!.connectorFrom).toBe('LC-Fiber');
+    expect(fiberVideoLinks[0]!.connectorTo).toBe('LC-Fiber');
+
+    const okAudit = auditSignalChain(project, rig);
+    expect(okAudit.valid).toBe(true);
+    expect(okAudit.findings.some((f) => f.id.startsWith('bare-fiber-video-mismatch'))).toBe(false);
+
+    // Crafted invalid link: DisplayPort -> HDMI using bare OM3 fiber directly
+    const badRig = {
+      ...rig,
+      links: [
+        {
+          id: 'bad-bare-fiber',
+          fromNodeId: 'node-ws-main',
+          toNodeId: 'node-proj-long-pj-1',
+          signal: 'video' as const,
+          connectorFrom: 'DisplayPort',
+          connectorTo: 'HDMI',
+          cableSpecId: 'cable-fiber-lc-om3-300m',
+          lengthM: 68.7,
+        },
+      ],
+    };
+    const badAudit = auditSignalChain(project, badRig);
+    expect(badAudit.valid).toBe(false);
+    expect(
+      badAudit.findings.some(
+        (f) => f.id.startsWith('bare-fiber-video-mismatch') && f.severity === 'error',
+      ),
     ).toBe(true);
   });
 });
