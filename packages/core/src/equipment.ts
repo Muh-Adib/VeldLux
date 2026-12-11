@@ -7,6 +7,7 @@ import {
   DISPLAY_CONTROLLER_CATALOG,
   MEDIA_SERVER_CATALOG,
   POWER_CATALOG,
+  SUPPORTING_EQUIPMENT_CATALOG,
   SWITCH_CATALOG,
 } from './catalogs/infrastructure';
 import { SENSOR_CATALOG } from './catalogs/sensors';
@@ -145,7 +146,8 @@ function findEquipmentSpec(specId: string): EquipmentBase | undefined {
     SWITCH_CATALOG[specId] ??
     CONTROL_DEVICE_CATALOG[specId] ??
     CABLE_CATALOG[specId] ??
-    POWER_CATALOG[specId]
+    POWER_CATALOG[specId] ??
+    SUPPORTING_EQUIPMENT_CATALOG[specId]
   );
 }
 

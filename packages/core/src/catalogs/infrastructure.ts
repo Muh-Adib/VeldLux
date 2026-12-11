@@ -3,6 +3,7 @@ import type {
   CableSpec,
   ControlDeviceSpec,
   DisplayControllerSpec,
+  EquipmentBase,
   MediaServerSpec,
   NetworkSwitchSpec,
   PowerDistroSpec,
@@ -693,6 +694,28 @@ export const CABLE_CATALOG: Record<string, CableSpec> = {
     provenance: 'manufacturer-verified',
     sourceRef: 'Plaza Kamera Live Product Listing (RODE XLR6M)',
   },
+  'cable-klotz-ly225-speakon-15m': {
+    id: 'cable-klotz-ly225-speakon-15m',
+    category: 'cable',
+    brand: 'Klotz',
+    model: 'LY225S Neutrik speakON NL2FX Loudspeaker Cable (15 m, 2x2.5mm²)',
+    skus: ['LY225-NL2FX-15'],
+    aliases: ['Klotz speakON 15m', 'NL2FX speaker cable'],
+    status: 'active',
+    signal: 'audio',
+    connectorA: 'speakON NL2',
+    connectorB: 'speakON NL2',
+    maxLengthM: { value: 15, provenance: 'datasheet', sourceRef: '15 m 2x2.5mm² passive loudspeaker cable (<0.22 Ω loop)' },
+    bandwidthNote: 'High-current passive PA / line-array loudspeaker run',
+    activeOrOptical: false,
+    ports: [],
+    prices: [],
+    specSources: [
+      { url: 'https://shop.klotz-ais.com/', kind: 'official', checkedAt: VERIFIED_AT },
+    ],
+    provenance: 'manufacturer-verified',
+    sourceRef: 'Klotz AIS LY225S Loudspeaker Cable Datasheet',
+  },
 };
 
 export const POWER_CATALOG: Record<string, PowerDistroSpec> = {
@@ -713,6 +736,56 @@ export const POWER_CATALOG: Record<string, PowerDistroSpec> = {
     provenance: 'estimated',
     sourceRef: 'in-repo://power/id-220v-16a-mcb',
     notes: '220 V × 16 A = 3,520 VA max (2,816 W recommended 80% continuous show ceiling).',
+  },
+  'apc-srt3000xli': {
+    id: 'apc-srt3000xli',
+    category: 'power',
+    brand: 'APC',
+    model: 'Smart-UPS SRT 3000VA 230V (SRT3000XLI)',
+    skus: ['SRT3000XLI'],
+    aliases: ['APC SRT 3000VA'],
+    status: 'active',
+    voltageV: 230,
+    phase: '1P',
+    breakerAmps: 16,
+    maxContinuousW: 2700,
+    outlets: 10,
+    mainsDrawW: { max: 2700, typical: 1500, provenance: 'datasheet', sourceRef: 'APC SRT3000XLI 3000 VA / 2700 W online double-conversion UPS' },
+    ports: [
+      { connector: 'RJ45', direction: 'bidir', count: 1, signal: 'data', max: 'Network Management Card / SmartSlot' },
+      { connector: 'IEC C13/C19', direction: 'out', count: 10, signal: 'power', max: '8x C13 + 2x C19' },
+    ],
+    prices: [],
+    specSources: [
+      { url: 'https://www.apc.com/id/en/product/SRT3000XLI/', kind: 'official', checkedAt: VERIFIED_AT },
+    ],
+    provenance: 'manufacturer-verified',
+    sourceRef: 'APC Smart-UPS SRT3000XLI Official Specification (2700 W / 230V)',
+  },
+  'furman-cn-3600se': {
+    id: 'furman-cn-3600se',
+    category: 'power',
+    brand: 'Furman',
+    model: 'CN-3600SE SmartSequencing 16A 220-240V Power Sequencer',
+    skus: ['CN-3600SE'],
+    aliases: ['Furman CN-3600SE', 'Power Sequencer 16A'],
+    status: 'active',
+    voltageV: 230,
+    phase: '1P',
+    breakerAmps: 16,
+    maxContinuousW: 3680,
+    outlets: 9,
+    ports: [
+      { connector: 'RJ45', direction: 'bidir', count: 1, signal: 'data', max: 'TCP/IP SmartSequencing Control' },
+      { connector: 'RS-232', direction: 'bidir', count: 1, signal: 'control', max: 'RS-232 DB9 sequencer daisy-chain' },
+      { connector: 'IEC C13', direction: 'out', count: 8, signal: 'power', max: 'Switched sequenced banks' },
+    ],
+    prices: [],
+    specSources: [
+      { url: 'https://furmanpower.com/product/cn-3600se/', kind: 'official', checkedAt: VERIFIED_AT },
+    ],
+    provenance: 'manufacturer-verified',
+    sourceRef: 'Furman CN-3600SE Official Specification (16A 220-240V Sequencer)',
   },
 };
 
@@ -770,5 +843,92 @@ export const CONTROL_DEVICE_CATALOG: Record<string, ControlDeviceSpec> = {
     ],
     provenance: 'manufacturer-verified',
     sourceRef: 'Global Cache iTach IP2SL Official Specifications',
+  },
+};
+
+/**
+ * D10: Verified mechanical mounts, truss clamps, safety bonds, and folding projection screens.
+ * Kept with `prices: []` where no Indonesian store URL has been verified (never fabricated).
+ */
+export const SUPPORTING_EQUIPMENT_CATALOG: Record<string, EquipmentBase> = {
+  'chief-rpau-mount': {
+    id: 'chief-rpau-mount',
+    category: 'rigging',
+    brand: 'Chief',
+    model: 'RPAU Universal Ceiling Projector Mount (22.7 kg SWL)',
+    skus: ['RPAU'],
+    aliases: ['Chief RPAU'],
+    status: 'active',
+    ports: [],
+    prices: [],
+    specSources: [
+      {
+        url: 'https://www.legrandav.com/products/mounts/projector/rpau_universal_ceiling_projector_mount',
+        kind: 'official',
+        checkedAt: VERIFIED_AT,
+      },
+    ],
+    provenance: 'manufacturer-verified',
+    sourceRef: 'Legrand AV / Chief RPAU Official Datasheet (50 lb / 22.7 kg load capacity)',
+  },
+  'doughty-t58860-trigger-clamp': {
+    id: 'doughty-t58860-trigger-clamp',
+    category: 'rigging',
+    brand: 'Doughty',
+    model: 'T58860 Heavy Duty Trigger Clamp (48-51 mm Truss, 200 kg SWL)',
+    skus: ['T58860'],
+    aliases: ['Doughty Trigger Clamp', 'Truss Clamp 200kg'],
+    status: 'active',
+    ports: [],
+    prices: [],
+    specSources: [
+      {
+        url: 'https://www.doughty-engineering.co.uk/shop/t58860/',
+        kind: 'official',
+        checkedAt: VERIFIED_AT,
+      },
+    ],
+    provenance: 'manufacturer-verified',
+    sourceRef: 'Doughty Engineering T58860 Datasheet (TUV 200 kg SWL)',
+  },
+  'doughty-t58020-safety-bond': {
+    id: 'doughty-t58020-safety-bond',
+    category: 'rigging',
+    brand: 'Doughty',
+    model: 'T58020 5 mm Black Steel Safety Bond (600 mm, 35 kg SWL)',
+    skus: ['T58020'],
+    aliases: ['Truss Safety Bond', 'Secondary Suspension Wire'],
+    status: 'active',
+    ports: [],
+    prices: [],
+    specSources: [
+      {
+        url: 'https://www.doughty-engineering.co.uk/shop/t58020/',
+        kind: 'official',
+        checkedAt: VERIFIED_AT,
+      },
+    ],
+    provenance: 'manufacturer-verified',
+    sourceRef: 'Doughty Engineering T58020 Safety Wire Specification',
+  },
+  'da-lite-fast-fold-1610-305': {
+    id: 'da-lite-fast-fold-1610-305',
+    category: 'projection-screen',
+    brand: 'Da-Lite',
+    model: 'Fast-Fold Deluxe Complete Folding Screen 16:10 (10 ft × 6 ft / 3.05 × 1.83 m)',
+    skus: ['FF-DELUXE-1610'],
+    aliases: ['Da-Lite Fast-Fold 16:10'],
+    status: 'active',
+    ports: [],
+    prices: [],
+    specSources: [
+      {
+        url: 'https://www.legrandav.com/products/screens/folding-screens',
+        kind: 'official',
+        checkedAt: VERIFIED_AT,
+      },
+    ],
+    provenance: 'manufacturer-verified',
+    sourceRef: 'Legrand AV / Da-Lite Fast-Fold Deluxe Screen System',
   },
 };

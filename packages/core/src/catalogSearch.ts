@@ -13,6 +13,7 @@ import {
   DISPLAY_CONTROLLER_CATALOG,
   MEDIA_SERVER_CATALOG,
   POWER_CATALOG,
+  SUPPORTING_EQUIPMENT_CATALOG,
   SWITCH_CATALOG,
 } from './catalogs/infrastructure';
 import {
@@ -293,6 +294,7 @@ function getDefaultExtraSearchItems(): CatalogSearchItem[] {
     ...Object.values(CONTROL_DEVICE_CATALOG),
     ...Object.values(CABLE_CATALOG),
     ...Object.values(POWER_CATALOG),
+    ...Object.values(SUPPORTING_EQUIPMENT_CATALOG),
   ];
   return [
     ...equip.map(equipmentToSearchItem),

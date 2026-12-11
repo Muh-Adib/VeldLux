@@ -334,7 +334,9 @@ export type EquipmentCategory =
   | 'control-device'
   | 'lighting'
   | 'led-wall'
-  | 'atmosphere';
+  | 'atmosphere'
+  | 'rigging'
+  | 'projection-screen';
 
 export interface MainsDrawSpec {
   idle?: number;

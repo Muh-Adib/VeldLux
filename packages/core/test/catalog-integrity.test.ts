@@ -7,17 +7,20 @@ import {
   computeKeystonePixelRetention,
   createProjectFromPreset,
   DEFAULT_PROJECTOR_SPEC_ID,
+  getEquipmentSpecById,
   getProjectorSpec,
   hydrateProjectorHead,
   inventoryToCsv,
   matchCatalogSpecByModelAndThrow,
   measureHead,
   MEDIA_SERVER_CATALOG,
+  POWER_CATALOG,
   PROJECTOR_CATALOG,
   resolveProjectorSpec,
   searchCatalog,
   SENSOR_CATALOG,
   summarizePriceQuotes,
+  SUPPORTING_EQUIPMENT_CATALOG,
   validateCatalogProvenance,
   effectiveHeadVShiftPct,
 } from '../src';
@@ -487,5 +490,27 @@ describe('Phase 1 — Catalog integrity, explicit unresolved specs & keystone pi
     );
     expect(singleSrc.valid).toBe(false);
     expect(singleSrc.errors.some((e) => e.toLowerCase().includes('single-source'))).toBe(true);
+  });
+
+  test('D10: includes verified supporting equipment catalogs (mounts, rigging, screen, UPS/sequencer, speakON cable)', () => {
+    expect(Object.keys(SUPPORTING_EQUIPMENT_CATALOG).length).toBeGreaterThanOrEqual(4);
+    for (const id of [
+      'chief-rpau-mount',
+      'doughty-t58860-trigger-clamp',
+      'doughty-t58020-safety-bond',
+      'da-lite-fast-fold-1610-305',
+      'apc-srt3000xli',
+      'furman-cn-3600se',
+      'cable-klotz-ly225-speakon-15m',
+    ]) {
+      const item = getEquipmentSpecById(id);
+      expect(item).not.toBeNull();
+      expect(item!.specSources.length).toBeGreaterThan(0);
+      expect(item!.specSources[0]!.url).toMatch(/^https:\/\//);
+    }
+    expect(POWER_CATALOG['apc-srt3000xli']?.voltageV).toBe(230);
+    expect(searchCatalog('', { categories: ['rigging'] }).items.length).toBeGreaterThanOrEqual(3);
+    expect(searchCatalog('', { categories: ['projection-screen'] }).items.length).toBeGreaterThanOrEqual(1);
+    expect(validateCatalogProvenance({ requireStrictManifests: true, failOnStaleQuotes: true }).valid).toBe(true);
   });
 });

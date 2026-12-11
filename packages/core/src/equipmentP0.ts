@@ -12,6 +12,7 @@ import {
   DISPLAY_CONTROLLER_CATALOG,
   MEDIA_SERVER_CATALOG,
   POWER_CATALOG,
+  SUPPORTING_EQUIPMENT_CATALOG,
   SWITCH_CATALOG,
 } from './catalogs/infrastructure';
 import { SENSOR_CATALOG } from './catalogs/sensors';
@@ -504,6 +505,7 @@ export function validateCatalogProvenance(
         ['CONTROL_DEVICE_CATALOG', CONTROL_DEVICE_CATALOG],
         ['CABLE_CATALOG', CABLE_CATALOG],
         ['POWER_CATALOG', POWER_CATALOG],
+        ['SUPPORTING_EQUIPMENT_CATALOG', SUPPORTING_EQUIPMENT_CATALOG],
         ['AUDIO_CATALOG', AUDIO_CATALOG],
       ],
     },

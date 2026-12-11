@@ -1536,6 +1536,8 @@ server.tool(
           'lighting',
           'led-wall',
           'atmosphere',
+          'rigging',
+          'projection-screen',
         ]),
       )
       .optional(),

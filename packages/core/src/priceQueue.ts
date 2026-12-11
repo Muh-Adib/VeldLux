@@ -7,6 +7,7 @@ import {
   DISPLAY_CONTROLLER_CATALOG,
   MEDIA_SERVER_CATALOG,
   POWER_CATALOG,
+  SUPPORTING_EQUIPMENT_CATALOG,
   SWITCH_CATALOG,
 } from './catalogs/infrastructure';
 import { PROJECTOR_CATALOG } from './catalogs/projectors';
@@ -60,6 +61,7 @@ function collectDefaultEntries(): CatalogPriceCandidate[] {
     ...Object.values(CONTROL_DEVICE_CATALOG),
     ...Object.values(CABLE_CATALOG),
     ...Object.values(POWER_CATALOG),
+    ...Object.values(SUPPORTING_EQUIPMENT_CATALOG),
     ...Object.values(LIGHTING_CATALOG),
     ...Object.values(LED_WALL_CATALOG),
     ...Object.values(ATMOSPHERE_CATALOG),
