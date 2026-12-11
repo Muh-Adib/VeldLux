@@ -129,6 +129,7 @@ export function synthesizeAvRigForProject(
     standbyCommunicationOn?: boolean;
     rackPosition?: Vec3;
     preferCopperDirect?: boolean;
+    sdvoeFeedCount?: number;
   } = {},
 ): AvRigState {
   const powerControl = options.powerControl ?? 'pjlink';
@@ -345,16 +346,37 @@ export function synthesizeAvRigForProject(
       });
     });
   } else if (method === 'avoip-sdvoe') {
-    nodes.push({
-      id: 'node-ms-sdvoe',
-      label: 'Media Server Host (SDVoE Feeds)',
-      category: 'media-server',
-      specId: 'workstation-4dp-sync-node',
-    });
-    const encoderCount = Math.max(1, heads.length);
-    for (let i = 0; i < encoderCount; i++) {
-      const swId = ensureSwitch(Math.floor(i / 24));
+    const activeGroups = new Set(heads.map((h) => h.groupId || h.id));
+    const feedCount = Math.max(1, Math.round(options.sdvoeFeedCount ?? activeGroups.size));
+    const wsOutputs = Math.max(1, MEDIA_SERVER_CATALOG['workstation-4dp-sync-node']?.gpuOutputsMax ?? 4);
+    const msCount = Math.max(1, Math.ceil(feedCount / wsOutputs));
+
+    for (let w = 0; w < msCount; w++) {
+      const msId = `node-ms-sdvoe-${w + 1}`;
+      nodes.push({
+        id: msId,
+        label: `Media Server Host #${w + 1} (SDVoE Feeds)`,
+        category: 'media-server',
+        specId: 'workstation-4dp-sync-node',
+      });
+      if (w > 0) {
+        links.push({
+          id: `link-sdvoe-genlock-${w}`,
+          fromNodeId: 'node-ms-sdvoe-1',
+          toNodeId: msId,
+          signal: 'sync',
+          connectorFrom: 'BNC',
+          connectorTo: 'BNC',
+          cableSpecId: 'cable-bnc-genlock-50m',
+          lengthM: 3.0,
+        });
+      }
+    }
+
+    for (let i = 0; i < feedCount; i++) {
+      const swId = allocSwitchPort();
       const encId = `node-tx-${i + 1}`;
+      const msIdx = Math.floor(i / wsOutputs);
       nodes.push({
         id: encId,
         label: `SDVoE Encoder TX #${i + 1}`,
@@ -363,7 +385,7 @@ export function synthesizeAvRigForProject(
       });
       links.push({
         id: `link-src-tx-${i + 1}`,
-        fromNodeId: 'node-ms-sdvoe',
+        fromNodeId: `node-ms-sdvoe-${msIdx + 1}`,
         toNodeId: encId,
         signal: 'video',
         connectorFrom: 'HDMI',
@@ -383,7 +405,7 @@ export function synthesizeAvRigForProject(
       });
     }
     heads.forEach((h, i) => {
-      const swId = ensureSwitch(Math.floor(i / 24));
+      const swId = allocSwitchPort();
       const decId = `node-rx-${h.id}`;
       const len = estimateCableLengthM(rack, h.position);
       const fiberRun = len > 100;

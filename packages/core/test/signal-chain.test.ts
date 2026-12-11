@@ -197,4 +197,33 @@ describe('Phase 5 — AV signal chain engine, MCB power circuits & 30-projector 
     expect(brokenAudit.valid).toBe(false);
     expect(brokenAudit.findings.some((f) => f.category === 'output-capacity' && f.severity === 'error')).toBe(true);
   });
+
+  test('A2: avoip-sdvoe sizes encoders by source feeds rather than projector count', () => {
+    const base = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    base.venue = { ...base.venue, bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 20, y: 5, z: 12 } } };
+    const makeHeads = (n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        hydrateProjectorHead({
+          id: `sdvoe-pj-${i + 1}`,
+          name: `PJ ${i + 1}`,
+          groupId: i < Math.ceil(n / 2) ? 'wall-a' : 'wall-b',
+          specId: 'epson-eb-l210sf',
+          position: { x: 1 + (i % 15) * 1.2, y: 3, z: 2 },
+        }),
+      );
+
+    const p10 = { ...base, projectors: makeHeads(10) };
+    const p30 = { ...base, projectors: makeHeads(30) };
+
+    const rig10 = synthesizeAvRigForProject(p10, 'avoip-sdvoe', { sdvoeFeedCount: 2 });
+    const rig30 = synthesizeAvRigForProject(p30, 'avoip-sdvoe', { sdvoeFeedCount: 2 });
+
+    const enc10 = rig10.nodes.filter((n) => n.specId === 'zeevee-zyper4k-xs-enc');
+    const enc30 = rig30.nodes.filter((n) => n.specId === 'zeevee-zyper4k-xs-enc');
+    const dec30 = rig30.nodes.filter((n) => n.specId === 'zeevee-zyper4k-xs-dec');
+
+    expect(enc10.length).toBe(2);
+    expect(enc30.length).toBe(2);
+    expect(dec30.length).toBe(30);
+  });
 });
