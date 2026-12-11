@@ -37,3 +37,12 @@
 ## 3. Infrastructure (`MEDIA_SERVER_CATALOG`, `DISPLAY_CONTROLLER_CATALOG`, `AVOIP_CATALOG`, `SWITCH_CATALOG`, `CABLE_CATALOG`, `POWER_CATALOG`)
 - Official manufacturer specs sourced for Resolume Arena 7, Dataton Watchout, MadMapper 5, TouchDesigner Pro, Datapath Fx4/DP, Matrox QuadHead2Go Q155, BrightSign XT1145, ZeeVee ZyPer4K-XS, Christie Terra SDVoE, and Netgear M4350-24G4XF.
 - Verified Indonesian IDR retail cable quotes: Stagg NMC6R XLR 6m (**Rp 260,000**, Melodia Musik) and RODE XLR6M (**Rp 1,059,000**, Plaza Kamera).
+
+## 4. Pro-Audio Catalog (`AUDIO_CATALOG` — 17 entries, 17 verified IDR quotes)
+- **Active PA & Subwoofers**: `jbl-eon712` (**Rp 8,100,000** Hartono Audio), `jbl-eon-one-compact` (**Rp 8,350,000** Hartono Audio), `jbl-jrx118sp` (**Rp 15,401,600** Melodia Musik), `yamaha-dbr12` (**Rp 8,100,000** MG Sports & Music), `yamaha-dzr12` (**Rp 20,450,000** Primanada), `qsc-k12-2` (**Rp 19,500,000** Galeri Musik Indonesia), `ev-zlx-12p-g2` (**Rp 14,530,000** Tokopedia Borneo Brother).
+- **Passive & 70V/100V Install Speakers**: `jbl-control-25-1` (**Rp 4,250,000** Hartono Audio), `jbl-control-25av-wh` (**Rp 4,165,600** Melodia Musik), `jbl-am5212-95` (**Rp 34,446,400** Melodia Musik), `toa-zs-1030b` (**Rp 850,000** Hartono Audio, `inStock: false`).
+- **Amplifiers & Mixers**: `crown-xls-2002` (**Rp 11,843,200** Melodia Musik), `crown-xti-2002` (**Rp 18,220,800** Melodia Musik), `crown-cdi-2000` (**Rp 22,152,428** Melodia Musik), `toa-za-2240` (**Rp 4,750,000** Hartono Audio), `yamaha-mg12xu` (**Rp 5,500,000** Hartono Audio / **Rp 5,940,650** Melodia Musik), `yamaha-mg16xu` (**Rp 8,280,700** Melodia Musik).
+
+## 5. Final Audit Totals (`bun run catalog:audit --strict`)
+- **Projectors**: `22` | **Sensors**: `8` | **Audio**: `17` | **Infrastructure**: `24` | **Lighting**: `7` | **LED Walls**: `3` | **Atmosphere**: `4`
+- **Verified Indonesian Store IDR Entries**: `34` (0 stale quotes > 30d; 0 audit errors).
