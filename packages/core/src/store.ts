@@ -43,6 +43,7 @@ import type {
   StageDatum,
   StageFixture,
   SurfaceMaterialOverride,
+  Vec3,
   VeldLuxProject,
   Venue,
   VenueResizeMode,

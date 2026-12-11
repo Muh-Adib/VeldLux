@@ -547,7 +547,7 @@ describe('Phase 5 — AV signal chain engine, MCB power circuits & 30-projector 
     expect(store.getState().rackPosition).toEqual({ x: 13, y: 1, z: 7 });
 
     const audit = auditSignalChain(store.getState(), nearRig);
-    expect(audit.cableAssumptions).toContain('1.5');
-    expect(audit.cableAssumptions.toLowerCase()).toContain('orthogonal');
+    expect(audit.cableAssumptions ?? '').toContain('1.5');
+    expect((audit.cableAssumptions ?? '').toLowerCase()).toContain('orthogonal');
   });
 });

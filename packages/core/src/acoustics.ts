@@ -259,7 +259,7 @@ function resolveAcousticFloorY(x: number, z: number, venue: Venue): number {
   }
   if (venue.floorZones?.length) {
     const fz = venue.floorZones.find((zone) => x >= zone.minX && x <= zone.maxX && z >= zone.minZ && z <= zone.maxZ);
-    if (fz && Number.isFinite(fz.floorY)) return fz.floorY;
+    if (fz && typeof fz.floorY === 'number' && Number.isFinite(fz.floorY)) return fz.floorY;
   }
   return venue.bounds.min.y;
 }
