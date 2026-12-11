@@ -6,6 +6,7 @@ import {
   assignShowMedia,
   ATMOSPHERE_PRESETS,
   auditAudioChain,
+  auditSensorCoverage,
   auditSignalChain,
   boundsSize,
   buildCalibrationSpec,
@@ -45,7 +46,7 @@ import {
 import { z } from 'zod';
 import { registerLoadedVenueAsset, startLiveSyncBridge } from './bridge';
 
-export const MCP_TOOL_COUNT = 36;
+export const MCP_TOOL_COUNT = 37;
 
 export function registerVeldLuxTools(server: McpServer, store: ProjectStore): McpServer {
 
@@ -1770,16 +1771,35 @@ server.tool(
       tapWattsPerSpeaker,
       videoChainLatencyMs,
     });
-    return {
-      content: [
-        {
-          type: 'text',
-          text: JSON.stringify(report, null, 2),
-        },
-      ],
-    };
-  },
-);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(report, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    'audit_sensor_coverage',
+    'Audit 3D depth/LiDAR sensors for FOV frustum coverage, BVH line-of-sight occlusion, spatial point density (mm/px), tracking grade, and USB cable length limits.',
+    {
+      earHeightM: z.number().optional(),
+    },
+    async ({ earHeightM }) => {
+      const report = auditSensorCoverage(store.getState(), { earHeightM });
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(report, null, 2),
+          },
+        ],
+      };
+    },
+  );
 
 return server;
 }

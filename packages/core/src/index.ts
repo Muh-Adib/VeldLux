@@ -7,6 +7,7 @@ export * from './catalogs/infrastructure';
 export * from './catalogs/audio';
 export * from './catalogSearch';
 export * from './acoustics';
+export * from './sensors';
 export * from './geometry';
 export * from './loaders';
 export * from './modeling2d';

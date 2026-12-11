@@ -10,6 +10,7 @@
 import React from 'react';
 import {
   auditAudioChain,
+  auditSensorCoverage,
   auditSignalChain,
   buildHandoffZip,
   computeBomQc,
@@ -78,6 +79,8 @@ export const EquipmentInventoryPanel: React.FC<{
     hasAudioSpeakers || project.heatmapMode === 'spl' ? sampleAcousticSplGrid(project) : null;
   const audioAudit =
     hasAudioSpeakers || project.heatmapMode === 'spl' ? auditAudioChain(project) : null;
+  const sensorAudit =
+    (project.sensors?.length ?? 0) > 0 ? auditSensorCoverage(project) : null;
   const activeMethod: InfrastructureMethod = project.avRig?.method ?? signalAudit.method;
   const activePowerControl: PowerControlMethod = project.avRig?.powerControl ?? signalAudit.powerControl;
 
@@ -360,6 +363,25 @@ export const EquipmentInventoryPanel: React.FC<{
           )}
           <div className="text-[9px] text-[#707584]">
             {acousticReport.limitations[0]}
+          </div>
+        </div>
+      )}
+
+      {sensorAudit && (
+        <div
+          data-testid="sensor-coverage-section"
+          className="space-y-1 rounded-xl border border-white/[0.08] bg-[#15171C]/90 px-2.5 py-2 text-[10px] text-[#F5F6FA]"
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-semibold uppercase tracking-wider text-[#A6ABB8]">
+              3D Sensors & Occlusion
+            </span>
+            <span className="font-mono text-[9px] text-[#67E8F9]">
+              {sensorAudit.activeSensorCount}/{sensorAudit.sensorCount} on · {sensorAudit.combinedCoveragePct}%
+            </span>
+          </div>
+          <div className="text-[9px] text-[#707584]">
+            {sensorAudit.blindSpotCount} blind sample(s) · {sensorAudit.findings.length} finding(s)
           </div>
         </div>
       )}

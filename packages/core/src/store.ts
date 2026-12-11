@@ -37,6 +37,7 @@ import type {
   QcAuditReport,
   ScaleFigure,
   ScreenGroup,
+  SensorHead,
   ShowCue,
   SoftEdgeCurve,
   StageDatum,
@@ -169,6 +170,8 @@ export type ProjectCommand =
   | { type: 'EXTRUDE_FLOOR_PLAN'; spec: FloorPlanSpec; venueName?: string }
   | { type: 'SET_AV_RIG'; avRig: AvRigState | undefined }
   | { type: 'SET_INFRASTRUCTURE_METHOD'; method: InfrastructureMethod; powerControl?: PowerControlMethod; standbyCommunicationOn?: boolean }
+  | { type: 'UPSERT_SENSORS'; sensors: SensorHead[] }
+  | { type: 'DELETE_SENSOR'; id: string }
   | { type: 'REPLACE_PROJECT'; project: VeldLuxProject };
 
 /**
@@ -528,6 +531,8 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'EXTRUDE_FLOOR_PLAN',
   'SET_AV_RIG',
   'SET_INFRASTRUCTURE_METHOD',
+  'UPSERT_SENSORS',
+  'DELETE_SENSOR',
 ]);
 
 function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProject {
@@ -1333,6 +1338,23 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
         avRig: nextRig,
       };
     }
+    case 'UPSERT_SENSORS': {
+      const existing = [...(state.sensors ?? [])];
+      for (const s of cmd.sensors) {
+        const idx = existing.findIndex((cur) => cur.id === s.id);
+        if (idx >= 0) existing[idx] = { ...s };
+        else existing.push({ ...s });
+      }
+      return {
+        ...state,
+        sensors: existing,
+      };
+    }
+    case 'DELETE_SENSOR':
+      return {
+        ...state,
+        sensors: (state.sensors ?? []).filter((s) => s.id !== cmd.id),
+      };
     case 'REPLACE_PROJECT':
       return {
         ...cmd.project,
