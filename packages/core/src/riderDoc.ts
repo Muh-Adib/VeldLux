@@ -83,13 +83,22 @@ export function riderToText(
   } else {
     for (const l of inventory.lines) {
       const lumens = l.totalLumens === null ? NA : String(l.totalLumens);
+      const priceSuffix =
+        typeof l.totalPriceIdr === 'number' && l.priceLabel
+          ? `, est. ${l.priceLabel} x${l.count}`
+          : '';
       invLines.push(
-        `- ${l.category} ${l.label} x${l.count} — power ${l.totalPowerWatts} W, lumens ${lumens}, provenance ${l.provenance}`,
+        `- ${l.category} ${l.label} x${l.count} — power ${l.totalPowerWatts} W, lumens ${lumens}, provenance ${l.provenance}${priceSuffix}`,
       );
     }
     invLines.push(
       `- totals: projectors ${inventory.projectorCount}, fixtures ${inventory.fixtureCount}, total power ${inventory.totalPowerWatts} W (estimated)`,
     );
+    if (typeof inventory.estimatedBudgetIdr === 'number') {
+      invLines.push(
+        `- estimated budget (quoted items only): Rp ${Math.round(inventory.estimatedBudgetIdr).toLocaleString('en-US')} (${inventory.pricedLineCount ?? 0} priced, ${inventory.unpricedLineCount ?? 0} unpriced)`,
+      );
+    }
   }
 
   const datum = resolveStageDatum(project);

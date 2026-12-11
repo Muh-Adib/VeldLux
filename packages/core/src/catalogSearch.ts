@@ -5,6 +5,15 @@ import {
   summarizePriceQuotes,
   type PriceSummaryResult,
 } from './catalog';
+import {
+  AVOIP_CATALOG,
+  CABLE_CATALOG,
+  DISPLAY_CONTROLLER_CATALOG,
+  MEDIA_SERVER_CATALOG,
+  POWER_CATALOG,
+  SWITCH_CATALOG,
+} from './catalogs/infrastructure';
+import { SENSOR_CATALOG } from './catalogs/sensors';
 import type { EquipmentBase, EquipmentCategory, PortSpec, ProjectorSpec } from './types';
 
 export type CatalogSortMode = 'brand' | 'lumens' | 'throw' | 'price' | 'recent';
@@ -171,6 +180,28 @@ export function equipmentToSearchItem(spec: EquipmentBase): CatalogSearchItem {
 
 const extraCatalogRegistry: EquipmentBase[] = [];
 
+function getDefaultExtraCatalogItems(): EquipmentBase[] {
+  return [
+    ...Object.values(SENSOR_CATALOG),
+    ...Object.values(MEDIA_SERVER_CATALOG),
+    ...Object.values(DISPLAY_CONTROLLER_CATALOG),
+    ...Object.values(AVOIP_CATALOG),
+    ...Object.values(SWITCH_CATALOG),
+    ...Object.values(CABLE_CATALOG),
+    ...Object.values(POWER_CATALOG),
+  ];
+}
+
+function resolveAllExtraItems(extraItems?: EquipmentBase[]): EquipmentBase[] {
+  if (extraItems && extraItems !== extraCatalogRegistry) {
+    return extraItems;
+  }
+  const merged = new Map<string, EquipmentBase>();
+  for (const item of getDefaultExtraCatalogItems()) merged.set(item.id, item);
+  for (const item of extraCatalogRegistry) merged.set(item.id, item);
+  return [...merged.values()];
+}
+
 export function registerSearchableCatalog(specs: EquipmentBase[]): void {
   for (const s of specs) {
     const idx = extraCatalogRegistry.findIndex((x) => x.id === s.id);
@@ -182,9 +213,9 @@ export function registerSearchableCatalog(specs: EquipmentBase[]): void {
   }
 }
 
-export function listAllCatalogItems(extraItems: EquipmentBase[] = extraCatalogRegistry): CatalogSearchItem[] {
+export function listAllCatalogItems(extraItems?: EquipmentBase[]): CatalogSearchItem[] {
   const projectors = Object.values(PROJECTOR_CATALOG).map(projectorToSearchItem);
-  const extras = extraItems.map(equipmentToSearchItem);
+  const extras = resolveAllExtraItems(extraItems).map(equipmentToSearchItem);
   return [...projectors, ...extras];
 }
 
@@ -322,9 +353,9 @@ export function searchCatalog(
 
 export function getEquipmentSpecById(
   id: string,
-  extraItems: EquipmentBase[] = extraCatalogRegistry,
+  extraItems?: EquipmentBase[],
 ): CatalogSearchItem | null {
   if (PROJECTOR_CATALOG[id]) return projectorToSearchItem(PROJECTOR_CATALOG[id]);
-  const found = extraItems.find((e) => e.id === id);
+  const found = resolveAllExtraItems(extraItems).find((e) => e.id === id);
   return found ? equipmentToSearchItem(found) : null;
 }

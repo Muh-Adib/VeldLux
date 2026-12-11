@@ -100,4 +100,12 @@ describe('A04 BOM CSV export', () => {
     expect(withComma.lines[0].notes ?? '').not.toContain('"');
     expect(csv.split('\r\n').filter((l) => l.length > 0).length).toBe(8);
   });
+
+  test('includes IDR unit price, total price, and store source URL when catalog quotes exist', () => {
+    const inv = computeEquipmentInventory([], [syntheticHead({ id: 'p1', specId: 'epson-eb-l210sf' })]);
+    const csv = inventoryToCsv(inv, META);
+    expect(csv).toContain('unit_price_idr,total_price_idr,price_source');
+    expect(csv).toContain('38192880,38192880,https://www.mbizmarket.co.id');
+    expect(csv).toContain('#,totals,estimated_budget_idr,38192880');
+  });
 });

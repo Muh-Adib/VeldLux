@@ -1,17 +1,26 @@
 # Equipment Sourcing Backlog
 
-Unverified specs, missing public Indonesian IDR store prices, and external tooling notes tracked strictly without fabrication (Spec Section C10).
+Unverified specs, missing public Indonesian IDR store prices, and rejected/blocked storefronts tracked strictly without fabrication (Spec Section C10).
 
 ## Tooling Status
-- `nginjen-scrape` (`~/.agents/skills/nginjen-scrape/scripts/nginjen.py`): Requires `NGINJEN_API_KEY` or `~/.config/nginjen/api_key` (both unset at check time). Direct HTTP scraping and live search verification were used where sites responded openly; WAF/timeout/B2B-quote-only storefronts were not bypassed and are recorded below.
+- `nginjen-scrape` (`~/.agents/skills/nginjen-scrape/scripts/nginjen.py`): Requires `NGINJEN_API_KEY` or `~/.config/nginjen/api_key` (both unset at check time). Direct HTTP scraping and live browser verification were used where sites responded cleanly with HTTP 200; rate-limited (`429`), B2B-0, and malformed storefronts were rejected.
 
-## Missing / Unverified Projector Prices & Specs
+## Rejected / Excluded Price Leads
+| Store / URL | Target SKU | Reason Excluded |
+|---|---|---|
+| `proyektorindo.com` WC JSON | Epson EB-L210SF | Corrupted `currency_minor_unit: 2` (`6690` figure unreliable as IDR retail). |
+| `anugrahpratama.com` | Epson EB-L210SF / L210SW | Returns `IDR 0` (`B2B quote only`). |
+| `luma.id/products/projector-epson-eb-l210sf` | Epson EB-L210SF | Direct HTTP verification returned `HTTP 429 Too Many Requests`. |
+| `dutasarana.id/epson-projector-eb-l630su-3b131f` | Epson EB-L630U | Verified for **`EB-L630SU`** only — NOT applied to `EB-L630U` (different lens throw). |
+| Tokopedia Borneo Brother QSC CP12 | QSC CP12 | Listing Rp 27,130,000 is **1 Pasang / 2 Units**; preferred single-unit verified quotes instead (`QSC K12.2`, `Yamaha DBR12/DZR12`, `JBL EON712`, `EV ZLX-12P-G2`). |
 
+## Missing / Unverified Specs & IDR Store Quotes
 | Catalog ID / Item | Missing Field | Queries & Candidate URLs Checked | Observed Finding / Blocker |
 |---|---|---|---|
-| `epson-eb-l210sf` | Verified opened IDR `PriceQuote` | `"EB-L210SF" harga Rp Indonesia`, `anugrahpratama.com/product/epson-eb-l210sf-...`, `proyektorindo.com` | `anugrahpratama.com` returns `IDR 0` (`B2B quote only`); `proyektorindo.com` WC store returns malformed `6690` figure (`currency_minor_unit: 2`, unreliable as retail IDR). Direct Tokopedia/Blibli product page checkout verification needed. |
-| `epson-eb-l210sw` | Exact `nativeVOffsetPct` & opened IDR `PriceQuote` | `epson.com/For-Work/.../V11HA76020`, `anugrahpratama.com` | `anugrahpratama.com` shows `IDR 0` (B2B quote). Offset ratio ~61.7% cited on secondary DBs; official PDF offset needed before baking numeric offset. |
-| `viewsonic-lsd400hd-st`, `viewsonic-lsc600wu-st`, `viewsonic-lsc601wu` | Opened Indonesian store `PriceQuote` URLs | Comparison PDF (2026-12-08) gave Rp25.3M / Rp75M / Rp66.8M hints | Kept out of `prices[]` because those prices came from an internal Comparison PDF rather than an opened Indonesian retail/distributor URL. |
-| `viewsonic-ls711hd`, `benq-lh820st`, `optoma-zh450st` | Public Indonesian retail IDR `PriceQuote` | `bhinneka.com`, `blibli.com`, `dimensidata.com` | Commercial simulation models rarely list public retail checkout prices in ID B2C portals; distributor B2B quotation required. |
-| `epson-eb-l630su`, `l630u`, `l770u`, `pu1007b`, `pu1008b`, `pu2010b`, `panasonic-*`, `barco-*`, `christie-*` | Public opened IDR `PriceQuote` | `dimensidata.com`, `dutasarana.id`, `yescom.id` (`timeout`) | High-lumen / interchangeable installation projectors require direct AV distributor quotations (e.g., Blibli/Bhinneka verified merchant checkout pages or PT distributor formal quotes). |
-| `christie-captiva-dhd107-gs` | Exact SKU disambiguation (`DHD410S` vs `DHD1075-GS`) | `christiedigital.com` | Legacy `0.36:1` / `4300 lm` entry blends `Captiva DHD410S` (`0.25:1`, `335 W`) with `DHD1075-GS + 0.36:1` (`8800 ANSI lm`, `1070 W`). Preserved as `'estimated'` pending operator SKU choice. |
+| `epson-eb-l210sw` | Exact `nativeVOffsetPct` | `epson.com/For-Work/.../V11HA76020` | Offset ratio ~61.7% cited on secondary DBs; official PDF offset needed before baking numeric offset. |
+| `viewsonic-ls711hd`, `benq-lh820st`, `optoma-zh450st` | Public Indonesian retail IDR `PriceQuote` | `bhinneka.com`, `blibli.com`, `dimensidata.com` | Distributor B2B quotation required. |
+| `epson-eb-pu1007b-elplu03s`, `panasonic-pt-rq25k`, `barco-*`, `christie-*` | Public opened IDR `PriceQuote` | `dimensidata.com`, `dutasarana.id`, `yescom.id` | High-lumen / interchangeable-lens projector pricing requires formal distributor quote (with lens SKU). |
+| `christie-captiva-dhd107-gs` | Exact SKU disambiguation (`DHD410S` vs `DHD1075-GS`) | `christiedigital.com` | Legacy `0.36:1` / `4300 lm` entry blends `Captiva DHD410S` (`0.25:1`, `335 W`) with `DHD1075-GS + 0.36:1` (`8800 ANSI lm`, `1070 W`). Preserved as `'estimated'`. |
+| `orbbec-femto-mega`, `stereolabs-zed-2i`, `hokuyo-ust-10lx` | Public opened IDR `PriceQuote` | Tokopedia / robotics distributors | Imported industrial depth/LiDAR sensors rarely carry open IDR retail checkout; `prices: []` until verified PO/distributor quote. |
+| Media servers, AVoIP TX/RX, Netgear M4350 | Public opened IDR `PriceQuote` | Pro-AV SI channels | Sold via project/SI channels; software license prices (Resolume/Watchout/MadMapper/TouchDesigner) priced in EUR/USD officially, left `prices: []` for IDR without silent conversion. |
+| `elgato-stream-deck-mk2` | Optional control surface entry | `https://www.tokopedia.com/cockomputer/elgato-stream-deck-mk-2-putih` | Verified Rp 3,234,000 (`inStock: true`); available if control-surface line item is wired in catalog. |

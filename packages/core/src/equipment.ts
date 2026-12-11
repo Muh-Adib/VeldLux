@@ -1,27 +1,47 @@
-import { PROJECTOR_CATALOG } from './catalog';
+import { PROJECTOR_CATALOG, summarizePriceQuotes } from './catalog';
+import {
+  AVOIP_CATALOG,
+  CABLE_CATALOG,
+  DISPLAY_CONTROLLER_CATALOG,
+  MEDIA_SERVER_CATALOG,
+  POWER_CATALOG,
+  SWITCH_CATALOG,
+} from './catalogs/infrastructure';
+import { SENSOR_CATALOG } from './catalogs/sensors';
 import { FIXTURE_DEFAULTS } from './lighting';
-import type { FixtureKind, ProjectorHead, StageFixture } from './types';
+import type {
+  AvRigState,
+  EquipmentBase,
+  EquipmentCategory,
+  FixtureKind,
+  LedWallGroup,
+  PriceQuote,
+  ProjectorHead,
+  SensorHead,
+  StageFixture,
+} from './types';
 
 /**
  * A04 equipment P0 (owner-approved) — equipment inventory data contract.
  *
- * Pure aggregation of the rig (projectors + stage fixtures) into an
- * inventory/BOM-ready structure. EVERY numeric value here traces to an
+ * Pure aggregation of the rig (projectors + stage fixtures + optional sensors/AV infra)
+ * into an inventory/BOM-ready structure. EVERY numeric value here traces to an
  * authoritative in-repo source:
  *   - Projector power/lumens: PROJECTOR_CATALOG (official published datasheets).
+ *   - Sensors & AV infrastructure: verified catalogs (or explicit missing-price marker).
  *   - Fixture power: FIXTURE_DEFAULTS (engineering defaults, not datasheet).
  * Nothing is invented here; no measured values are ever produced —
  * everything is labeled `estimated:catalog` or `estimated:defaults`.
  */
 
 export type EquipmentProvenance =
-  | 'estimated:catalog' // datasheet-backed (PROJECTOR_CATALOG)
+  | 'estimated:catalog' // datasheet-backed (PROJECTOR_CATALOG / verified catalogs)
   | 'estimated:defaults'; // engineering defaults (FIXTURE_DEFAULTS), not datasheet
 
 export interface EquipmentInventoryLine {
   key: string;
   label: string;
-  category: 'projector' | 'fixture';
+  category: 'projector' | 'fixture' | EquipmentCategory;
   kind: string;
   count: number;
   /** Unit power in watts from the authoritative source (0 when unknown). */
@@ -34,13 +54,29 @@ export interface EquipmentInventoryLine {
   /** Datasheet or default-set reference for traceability. */
   source: string;
   notes?: string;
+  /** Median unit price in IDR from verified Indonesian store quotes (null when unquoted). */
+  unitPriceIdr?: number | null;
+  /** Median total line price in IDR (`unitPriceIdr * count`), or null when unquoted. */
+  totalPriceIdr?: number | null;
+  /** Human-readable IDR price label ("Rp 38.192.880" or "Check IDR"). */
+  priceLabel?: string;
+  /** Primary opened store/distributor URL backing the IDR quote. */
+  priceSourceUrl?: string;
+  /** True when marketplace spread > 25%. */
+  priceSpreadHigh?: boolean;
 }
 
 export interface EquipmentInventory {
   lines: EquipmentInventoryLine[];
   projectorCount: number;
   fixtureCount: number;
+  sensorCount?: number;
+  infrastructureCount?: number;
   totalPowerWatts: number;
+  /** Sum of priced line totals in IDR (null when zero lines have IDR quotes). */
+  estimatedBudgetIdr?: number | null;
+  pricedLineCount?: number;
+  unpricedLineCount?: number;
   /** Sorted unique DMX universes actually used by fixtures (empty when none). */
   dmxUniverses: number[];
   provenance: EquipmentProvenance;
@@ -61,6 +97,35 @@ const FIXTURE_LABELS: Record<FixtureKind, string> = {
 
 const fixtureProvenance = (kind: FixtureKind): EquipmentProvenance =>
   kind === 'led-panel' ? 'estimated:defaults' : 'estimated:defaults';
+
+function buildPriceFields(prices: PriceQuote[] | undefined, count: number): Pick<
+  EquipmentInventoryLine,
+  'unitPriceIdr' | 'totalPriceIdr' | 'priceLabel' | 'priceSourceUrl' | 'priceSpreadHigh'
+> {
+  const summary = summarizePriceQuotes(prices);
+  const unitPriceIdr = summary.idrMedian;
+  const totalPriceIdr = unitPriceIdr !== null ? Math.round(unitPriceIdr * count) : null;
+  const primaryQuote = (prices ?? []).find((q) => q.currency === 'IDR');
+  return {
+    unitPriceIdr,
+    totalPriceIdr,
+    priceLabel: summary.label,
+    priceSourceUrl: primaryQuote?.sourceUrl,
+    priceSpreadHigh: summary.hasWideSpread || undefined,
+  };
+}
+
+function findEquipmentSpec(specId: string): EquipmentBase | undefined {
+  return (
+    SENSOR_CATALOG[specId] ??
+    MEDIA_SERVER_CATALOG[specId] ??
+    DISPLAY_CONTROLLER_CATALOG[specId] ??
+    AVOIP_CATALOG[specId] ??
+    SWITCH_CATALOG[specId] ??
+    CABLE_CATALOG[specId] ??
+    POWER_CATALOG[specId]
+  );
+}
 
 function groupFixtures(fixtures: StageFixture[]): Map<FixtureKind, StageFixture[]> {
   const groups = new Map<FixtureKind, StageFixture[]>();
@@ -83,13 +148,13 @@ function groupProjectors(heads: ProjectorHead[]): Map<string, ProjectorHead[]> {
 }
 
 /**
- * Aggregates projector heads + stage fixtures into an inventory.
- * Counting respects fixture/head `power` OFF state for consumed power but
- * still lists every unit (inventory = what is rigged, power = what is drawn).
+ * Aggregates projector heads + stage fixtures + optional sensors / AV signal-chain
+ * hardware into a deterministic inventory/BOM structure.
  */
 export function computeEquipmentInventory(
   fixtures: StageFixture[],
   projectorHeads: ProjectorHead[],
+  options?: { sensors?: SensorHead[]; avRig?: AvRigState; ledWalls?: LedWallGroup[] },
 ): EquipmentInventory {
   const lines: EquipmentInventoryLine[] = [];
 
@@ -109,12 +174,12 @@ export function computeEquipmentInventory(
       provenance: 'estimated:catalog',
       source: spec ? `packages/core/src/catalog.ts#${specId}` : 'unresolved-spec',
       notes: spec ? spec.lens : undefined,
+      ...buildPriceFields(spec?.prices, stackTotal),
     });
   }
 
   for (const [kind, fxs] of groupFixtures(fixtures)) {
     const defaults = FIXTURE_DEFAULTS[kind];
-    // Units consume power only when powered on; unpowered units still counted.
     const powered = fxs.filter((f) => f.power).length;
     const unitWatts = defaults?.powerWatts ?? 0;
     lines.push({
@@ -129,7 +194,88 @@ export function computeEquipmentInventory(
       provenance: fixtureProvenance(kind),
       source: 'packages/core/src/lighting.ts#FIXTURE_DEFAULTS',
       notes: powered < fxs.length ? `${fxs.length - powered} unit(s) powered OFF (excluded from power draw)` : undefined,
+      unitPriceIdr: null,
+      totalPriceIdr: null,
+      priceLabel: 'Check IDR',
     });
+  }
+
+  const sensors = options?.sensors ?? [];
+  const sensorGroups = new Map<string, SensorHead[]>();
+  for (const s of sensors) {
+    const arr = sensorGroups.get(s.specId) ?? [];
+    arr.push(s);
+    sensorGroups.set(s.specId, arr);
+  }
+  for (const [specId, group] of sensorGroups) {
+    const spec = SENSOR_CATALOG[specId];
+    const powered = group.filter((s) => s.power).length;
+    const unitWatts = spec?.powerW?.value ?? 0;
+    lines.push({
+      key: `sensor:${specId}`,
+      label: spec ? `${spec.brand} ${spec.model}` : `Unknown sensor (${specId})`,
+      category: 'sensor',
+      kind: specId,
+      count: group.length,
+      unitPowerWatts: unitWatts,
+      totalPowerWatts: Math.round(powered * unitWatts),
+      totalLumens: null,
+      provenance: spec?.provenance === 'manufacturer-verified' ? 'estimated:catalog' : 'estimated:defaults',
+      source: spec ? `packages/core/src/catalogs/sensors.ts#${specId}` : 'unresolved-spec',
+      notes: spec?.interfaceType,
+      ...buildPriceFields(spec?.prices, group.length),
+    });
+  }
+
+  let infraCount = 0;
+  const avRig = options?.avRig;
+  if (avRig) {
+    const nodeGroups = new Map<string, number>();
+    for (const node of avRig.nodes) {
+      if (node.category === 'projector-endpoint' || node.category === 'sensor-endpoint' || node.category === 'projector' || !node.specId) continue;
+      nodeGroups.set(node.specId, (nodeGroups.get(node.specId) ?? 0) + 1);
+    }
+    for (const [specId, qty] of nodeGroups) {
+      const spec = findEquipmentSpec(specId);
+      const unitWatts = spec?.powerW?.value ?? 0;
+      infraCount += qty;
+      lines.push({
+        key: `${spec?.category ?? 'display-controller'}:${specId}`,
+        label: spec ? `${spec.brand} ${spec.model}` : `AV node (${specId})`,
+        category: spec?.category ?? 'display-controller',
+        kind: specId,
+        count: qty,
+        unitPowerWatts: unitWatts,
+        totalPowerWatts: Math.round(qty * unitWatts),
+        totalLumens: null,
+        provenance: spec?.provenance === 'manufacturer-verified' ? 'estimated:catalog' : 'estimated:defaults',
+        source: spec ? `packages/core/src/catalogs/infrastructure.ts#${specId}` : 'unresolved-spec',
+        ...buildPriceFields(spec?.prices, qty),
+      });
+    }
+
+    const cableGroups = new Map<string, number>();
+    for (const link of avRig.links) {
+      if (!link.cableSpecId) continue;
+      cableGroups.set(link.cableSpecId, (cableGroups.get(link.cableSpecId) ?? 0) + 1);
+    }
+    for (const [specId, qty] of cableGroups) {
+      const spec = CABLE_CATALOG[specId];
+      infraCount += qty;
+      lines.push({
+        key: `cable:${specId}`,
+        label: spec ? `${spec.brand} ${spec.model}` : `Cable (${specId})`,
+        category: 'cable',
+        kind: specId,
+        count: qty,
+        unitPowerWatts: 0,
+        totalPowerWatts: 0,
+        totalLumens: null,
+        provenance: spec?.provenance === 'manufacturer-verified' ? 'estimated:catalog' : 'estimated:defaults',
+        source: spec ? `packages/core/src/catalogs/infrastructure.ts#${specId}` : 'unresolved-spec',
+        ...buildPriceFields(spec?.prices, qty),
+      });
+    }
   }
 
   const universes = [
@@ -141,15 +287,25 @@ export function computeEquipmentInventory(
   ].sort((a, b) => a - b);
 
   const totalPowerWatts = lines.reduce((sum, l) => sum + l.totalPowerWatts, 0);
+  const pricedLines = lines.filter((l) => typeof l.totalPriceIdr === 'number' && l.totalPriceIdr > 0);
+  const estimatedBudgetIdr =
+    pricedLines.length > 0
+      ? pricedLines.reduce((sum, l) => sum + (l.totalPriceIdr ?? 0), 0)
+      : null;
 
   return {
     lines,
     projectorCount: projectorHeads.reduce((s, h) => s + Math.max(1, h.stackCount ?? 1), 0),
     fixtureCount: fixtures.length,
+    sensorCount: sensors.length,
+    infrastructureCount: infraCount,
     totalPowerWatts,
+    estimatedBudgetIdr,
+    pricedLineCount: pricedLines.length,
+    unpricedLineCount: lines.length - pricedLines.length,
     dmxUniverses: universes,
     provenance: 'estimated:defaults',
     disclaimer:
-      'All counts and power values are planning estimates derived from the in-repo equipment catalog and engineering defaults. No value here is a measured field result.',
+      'All counts, power, and IDR price quotes are planning estimates derived from the in-repo catalog and opened retail listings. No value here is a measured field result.',
   };
 }

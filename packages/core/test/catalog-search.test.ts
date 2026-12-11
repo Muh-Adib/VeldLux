@@ -43,7 +43,11 @@ describe('Phase 3 — Pure-core catalogSearch & Brand Mode facets', () => {
     const spec = getEquipmentSpecById('epson-eb-l210sf');
     expect(spec).not.toBeNull();
     expect(spec!.brand).toBe('Epson');
-    expect(spec!.priceSummary.label).toBe('Harga belum terverifikasi');
-    expect(projectorToSearchItem(PROJECTOR_CATALOG['viewsonic-ls711hd']!).hasLan).toBe(false);
+    expect(spec!.priceSummary.hasIdrQuotes).toBe(true);
+    expect(spec!.priceSummary.idrMedian).toBe(38192880);
+
+    const ls711 = projectorToSearchItem(PROJECTOR_CATALOG['viewsonic-ls711hd']!);
+    expect(ls711.priceSummary.label).toBe('Harga belum terverifikasi');
+    expect(ls711.hasLan).toBe(false);
   });
 });

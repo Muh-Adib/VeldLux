@@ -8,8 +8,11 @@ import {
   hydrateProjectorHead,
   matchCatalogSpecByModelAndThrow,
   measureHead,
+  MEDIA_SERVER_CATALOG,
   PROJECTOR_CATALOG,
   resolveProjectorSpec,
+  searchCatalog,
+  SENSOR_CATALOG,
   summarizePriceQuotes,
   validateCatalogProvenance,
   effectiveHeadVShiftPct,
@@ -178,5 +181,48 @@ describe('Phase 1 — Catalog integrity, explicit unresolved specs & keystone pi
       position: { x: 0, y: 2.8, z: 0 },
     });
     expect(effectiveHeadVShiftPct(ls711Ceiling)).toBe(-66);
+  });
+
+  test('Phase 4: sensor, media server, AVoIP & cable catalogs register in searchCatalog and pass strict audit', () => {
+    expect(Object.keys(SENSOR_CATALOG).length).toBeGreaterThanOrEqual(8);
+    expect(Object.keys(MEDIA_SERVER_CATALOG).length).toBeGreaterThanOrEqual(5);
+
+    const sensors = searchCatalog('', { categories: ['sensor'], verifiedOnly: true });
+    expect(sensors.totalCount).toBeGreaterThanOrEqual(7);
+    const bolt = sensors.items.find((i) => i.id === 'orbbec-femto-bolt');
+    expect(bolt?.primaryPriceIdr).toBe(17465000);
+
+    const cables = searchCatalog('XLR', { categories: ['cable'] });
+    expect(cables.totalCount).toBeGreaterThanOrEqual(2);
+  });
+
+  test('Phase 4: computeEquipmentInventory aggregates verified IDR quotes and optional sensors without fabricating missing prices', () => {
+    const head = hydrateProjectorHead({
+      id: 'pj-eb-l210sf',
+      name: 'PJ L210SF',
+      groupId: 'g1',
+      specId: 'epson-eb-l210sf',
+      position: { x: 0, y: 2.5, z: 0 },
+    });
+    const inv = computeEquipmentInventory([], [head], {
+      sensors: [
+        {
+          id: 's1',
+          name: 'Depth 1',
+          specId: 'orbbec-femto-bolt',
+          position: { x: 0, y: 2.5, z: 0 },
+          yawDeg: 0,
+          pitchDeg: 0,
+          mountMode: 'wall',
+          power: true,
+        },
+      ],
+    });
+    expect(inv.projectorCount).toBe(1);
+    expect(inv.sensorCount).toBe(1);
+    expect(inv.estimatedBudgetIdr).toBe(38192880 + 17465000);
+    const l210 = inv.lines.find((l) => l.kind === 'epson-eb-l210sf');
+    expect(l210?.unitPriceIdr).toBe(38192880);
+    expect(l210?.priceSourceUrl).toContain('mbizmarket.co.id');
   });
 });

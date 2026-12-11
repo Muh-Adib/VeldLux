@@ -55,6 +55,7 @@ export const EquipmentInventoryPanel: React.FC<{
   const inv = computeEquipmentInventory(
     fixtures as never,
     projectors as never,
+    { sensors: project.sensors, avRig: project.avRig, ledWalls: project.ledWalls },
   );
   const dmx = validateDmxPatch(project.fixtures);
   const powerNet = computePowerAndNetworkSummary(
@@ -119,55 +120,94 @@ export const EquipmentInventoryPanel: React.FC<{
       className="space-y-1.5 rounded-xl border border-white/[0.08] bg-[#0C0D10]/85 p-2.5 text-[11px]"
     >
       <div className="flex items-center justify-between">
-        <div className="font-semibold uppercase tracking-wider text-slate-300">
+        <div className="font-semibold uppercase tracking-wider text-[#F5F6FA]">
           Equipment Inventory
         </div>
         <div
-          className="text-slate-400"
+          className="text-[#A6ABB8]"
           title={`BOM est. ${fmtPower(inv.totalPowerWatts)} · P0 Installed ${fmtPower(powerNet.installedLoadW)} / Operating ${fmtPower(powerNet.operatingLoadW)}`}
         >
           {inv.projectorCount} proj · {inv.fixtureCount} fx ·{' '}
-          <span className="font-mono text-amber-300">{fmtPower(powerNet.installedLoadW)}</span>
+          <span className="font-mono text-[#FACC15]">{fmtPower(powerNet.installedLoadW)}</span>
         </div>
       </div>
 
+      {typeof inv.estimatedBudgetIdr === 'number' && (
+        <div
+          data-testid="equipment-bom-budget-idr"
+          className="flex items-center justify-between rounded-lg border border-[#2EE6A6]/25 bg-[#2EE6A6]/8 px-2 py-1 text-[10px]"
+        >
+          <span className="text-[#A6ABB8]">Quoted IDR Budget ({inv.pricedLineCount ?? 0}/{(inv.pricedLineCount ?? 0) + (inv.unpricedLineCount ?? 0)})</span>
+          <span className="font-mono font-semibold text-[#2EE6A6]">
+            Rp {Math.round(inv.estimatedBudgetIdr).toLocaleString('en-US')}
+          </span>
+        </div>
+      )}
+
       {inv.dmxUniverses.length > 0 && (
-        <div className="text-slate-400">
+        <div className="text-[#A6ABB8]">
           DMX universes:{' '}
-          <span className="font-mono text-cyan-300">{inv.dmxUniverses.join(', ')}</span>
+          <span className="font-mono text-[#67E8F9]">{inv.dmxUniverses.join(', ')}</span>
         </div>
       )}
 
       <table className="w-full border-collapse">
         <thead>
-          <tr className="text-left text-[10px] uppercase text-slate-500">
+          <tr className="text-left text-[10px] uppercase text-[#707584]">
             <th className="pb-1 pr-2 font-medium">Item</th>
             <th className="pb-1 pr-2 font-medium">Qty</th>
-            <th className="pb-1 font-medium">Power</th>
+            <th className="pb-1 pr-2 font-medium">Power</th>
+            <th className="pb-1 text-right font-medium">Est. IDR</th>
           </tr>
         </thead>
         <tbody>
           {inv.lines.map((l: EquipmentInventoryLine) => (
             <tr key={l.key} data-testid={EQUIP_TESTIDS.line(l.key)} className="border-t border-white/[0.07]">
               <td className="py-1 pr-2">
-                <div className="text-slate-200">{l.label}</div>
-                <span
-                  className={`inline-block rounded px-1 py-px text-[9px] ring-1 ${
-                    PROVENANCE_STYLES[l.provenance] ?? 'bg-[#1F222A] text-slate-400 ring-slate-700'
-                  }`}
-                >
-                  {l.provenance}
-                </span>
+                <div className="text-[#F5F6FA]">{l.label}</div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                  <span
+                    className={`inline-block rounded px-1 py-px text-[9px] ring-1 ${
+                      PROVENANCE_STYLES[l.provenance] ?? 'bg-[#1F222A] text-[#A6ABB8] ring-white/[0.12]'
+                    }`}
+                  >
+                    {l.provenance}
+                  </span>
+                  {l.priceSourceUrl && (
+                    <a
+                      href={l.priceSourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded border border-white/[0.08] bg-[#15171C] px-1 py-px text-[9px] text-[#67E8F9] hover:text-[#F5F6FA]"
+                    >
+                      Store
+                    </a>
+                  )}
+                  {l.priceSpreadHigh && (
+                    <span className="rounded bg-[#FACC15]/12 px-1 py-px text-[9px] text-[#FACC15]">
+                      ±Spread
+                    </span>
+                  )}
+                </div>
               </td>
-              <td className="py-1 pr-2 font-mono text-slate-100">{l.count}</td>
-              <td className="py-1 font-mono text-amber-300">{fmtPower(l.totalPowerWatts)}</td>
+              <td className="py-1 pr-2 font-mono text-[#F5F6FA]">{l.count}</td>
+              <td className="py-1 pr-2 font-mono text-[#FACC15]">{fmtPower(l.totalPowerWatts)}</td>
+              <td className="py-1 text-right font-mono text-[10px]">
+                {typeof l.totalPriceIdr === 'number' ? (
+                  <span className="text-[#2EE6A6]">
+                    Rp {Math.round(l.totalPriceIdr).toLocaleString('en-US')}
+                  </span>
+                ) : (
+                  <span className="text-[#707584]">{l.priceLabel ?? 'Check IDR'}</span>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
 
       {inv.lines.length === 0 && (
-        <p className="text-slate-500">No equipment placed yet.</p>
+        <p className="text-[#707584]">No equipment placed yet.</p>
       )}
 
       <div

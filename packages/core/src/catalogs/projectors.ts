@@ -81,7 +81,18 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
       protocols: ['PJLink', 'ESC/VP.net', 'Crestron', 'AMX', 'Extron', 'SNMP'],
     },
     audio: { speakerW: 16, channels: 'mono' },
-    prices: [],
+    prices: [
+      {
+        amount: 38192880,
+        currency: 'IDR',
+        priceType: 'marketplace',
+        sourceUrl: 'https://www.mbizmarket.co.id/catalog/detail/eb-l210sf-v11ha75080-4149748-7302012.html',
+        sourceName: 'Mbizmarket (Global Store)',
+        checkedAt: VERIFIED_AT,
+        inStock: true,
+        variantNote: 'Incl. PPN 11% (base Rp34,408,000 + PPN Rp3,784,880)',
+      },
+    ],
     specSources: [
       {
         url: 'https://epson.com/For-Work/Projectors/Classroom/PowerLite-L210SF-Wireless-1080p-3LCD-Short-Throw-Lamp-Free-Laser-Display/p/V11HA75020',
@@ -158,7 +169,17 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
       protocols: ['PJLink', 'ESC/VP.net', 'Crestron', 'AMX', 'Extron', 'SNMP'],
     },
     audio: { speakerW: 16, channels: 'mono' },
-    prices: [],
+    prices: [
+      {
+        amount: 31475000,
+        currency: 'IDR',
+        priceType: 'marketplace',
+        sourceUrl: 'https://www.tokopedia.com/supplierepson/proyektor-epson-eb-l210sw-epson-l210sw',
+        sourceName: 'Tokopedia - Supplier Epson Printer',
+        checkedAt: VERIFIED_AT,
+        inStock: true,
+      },
+    ],
     specSources: [
       {
         url: 'https://epson.com/For-Work/Projectors/Classroom/PowerLite-L210SW-Wireless-WXGA-3LCD-Short-Throw-Lamp-Free-Laser-Display/p/V11HA76020',
@@ -428,7 +449,16 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
       lan: true,
       protocols: ['LAN', 'RS232'],
     },
-    prices: [],
+    prices: [
+      {
+        amount: 25300000,
+        currency: 'IDR',
+        priceType: 'retail',
+        sourceUrl: 'https://komputermedan.com/products/viewsonic-lsd400hd-st-projector',
+        sourceName: 'KomputerMedan',
+        checkedAt: VERIFIED_AT,
+      },
+    ],
     specSources: [
       {
         url: 'https://www.viewsonic.com/global/products/projectors/LSD400HD-ST',
@@ -496,7 +526,16 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
       lan: true,
       protocols: ['LAN', 'RS232'],
     },
-    prices: [],
+    prices: [
+      {
+        amount: 75000000,
+        currency: 'IDR',
+        priceType: 'retail',
+        sourceUrl: 'https://komputermedan.com/products/viewsonic-lsc600wu-st-projector',
+        sourceName: 'KomputerMedan',
+        checkedAt: VERIFIED_AT,
+      },
+    ],
     specSources: [
       {
         url: 'https://www.viewsonic.com/global/products/projectors/LSC600WU-ST',
@@ -563,7 +602,16 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
       lan: true,
       protocols: ['LAN', 'RS232'],
     },
-    prices: [],
+    prices: [
+      {
+        amount: 66800000,
+        currency: 'IDR',
+        priceType: 'retail',
+        sourceUrl: 'https://komputermedan.com/products/viewsonic-lsc601wu-projector',
+        sourceName: 'KomputerMedan',
+        checkedAt: VERIFIED_AT,
+      },
+    ],
     specSources: [
       {
         url: 'https://www.viewsonic.com/global/products/projectors/LSC601WU',
@@ -620,7 +668,16 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
       { connector: 'USB-A', direction: 'bidir', count: 2, signal: 'usb', max: '2A' },
     ],
     control: { pjlink: 'class2', rs232: true, lan: true, protocols: ['PJLink', 'ESC/VP.net', 'Crestron', 'AMX'] },
-    prices: [],
+    prices: [
+      {
+        amount: 77400000,
+        currency: 'IDR',
+        priceType: 'retail',
+        sourceUrl: 'https://dutasarana.id/epson-projector-eb-l630su-3b131f',
+        sourceName: 'Duta Sarana Computer',
+        checkedAt: VERIFIED_AT,
+      },
+    ],
     specSources: [
       {
         url: 'https://epson.com/For-Work/Projectors/Meeting-Room/PowerLite-L630SU-Full-HD-WUXGA-Short-throw-Laser-Projector/p/V11HA29020',
@@ -676,7 +733,17 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
       { connector: 'RS-232C', direction: 'bidir', count: 1, signal: 'control' },
     ],
     control: { pjlink: 'class2', rs232: true, lan: true, protocols: ['PJLink', 'ESC/VP.net', 'Crestron', 'AMX'] },
-    prices: [],
+    prices: [
+      {
+        amount: 87185000,
+        currency: 'IDR',
+        priceType: 'retail',
+        sourceUrl: 'https://www.bosoffice.co.id/product/projector-proyektor-epson-eb-l630u-wuxga-3lcd-p1170518.aspx',
+        sourceName: 'BosOffice',
+        checkedAt: VERIFIED_AT,
+        variantNote: 'Excl. PPN 11%',
+      },
+    ],
     specSources: [
       {
         url: 'https://epson.com/For-Work/Projectors/Meeting-Room/PowerLite-L630U-Full-HD-WUXGA-3LCD-Laser-Projector/p/V11HA26020',
@@ -791,7 +858,17 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
       { connector: 'RS-232C', direction: 'bidir', count: 1, signal: 'control' },
     ],
     control: { pjlink: 'class2', rs232: true, lan: true, protocols: ['PJLink', 'ESC/VP.net', 'Crestron'] },
-    prices: [],
+    prices: [
+      {
+        amount: 98975000,
+        currency: 'IDR',
+        priceType: 'marketplace',
+        sourceUrl: 'https://www.tokopedia.com/mdshopholic/epson-eb-pu1008b-wuxga-3lcd-laser-projector-with-4k-enhancement',
+        sourceName: 'Tokopedia - MD SHOP HOLIC',
+        checkedAt: VERIFIED_AT,
+        variantNote: 'Body only (ELPLX01S lens quoted separately)',
+      },
+    ],
     specSources: [
       {
         url: 'https://epson.com/For-Work/Projectors/Large-Venue/EB-PU1008B-WUXGA-3LCD-Laser-Projector-with-4K-Enhancement/p/V11HA33820',
@@ -848,7 +925,18 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
       { connector: 'RS-232C', direction: 'bidir', count: 1, signal: 'control' },
     ],
     control: { pjlink: 'class2', rs232: true, lan: true, protocols: ['PJLink', 'ESC/VP.net', 'Crestron'] },
-    prices: [],
+    prices: [
+      {
+        amount: 295000000,
+        currency: 'IDR',
+        priceType: 'marketplace',
+        sourceUrl: 'https://www.tokopedia.com/epson-official-store-indonesia/projector-epson-eb-pu2010b-no-lens-10-000-lumens-laser-3lcd-wuxga-dengan-4k-enhancement-1731160526522976129',
+        sourceName: 'Tokopedia - Epson Official Store Indonesia',
+        checkedAt: VERIFIED_AT,
+        inStock: true,
+        variantNote: 'Body only (NO LENS; ELPLU04 quoted separately)',
+      },
+    ],
     specSources: [
       {
         url: 'https://epson.com/For-Work/Projectors/Large-Venue/EB-PU2010B-WUXGA-3LCD-Laser-Projector-with-4K-Enhancement/p/V11HA52820',
@@ -905,7 +993,18 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
       { connector: 'RS-232C', direction: 'bidir', count: 1, signal: 'control' },
     ],
     control: { pjlink: 'class2', rs232: true, lan: true, protocols: ['PJLink Class 2', 'Art-Net', 'DIGITAL LINK'] },
-    prices: [],
+    prices: [
+      {
+        amount: 99975000,
+        currency: 'IDR',
+        priceType: 'marketplace',
+        sourceUrl: 'https://www.tokopedia.com/technicaudiomdn/panasonic-pt-rz990-projector-proyektor-wuxga',
+        sourceName: 'Tokopedia - Technic Audio Medan',
+        checkedAt: VERIFIED_AT,
+        inStock: true,
+        variantNote: 'Verify ET-DLE060 lens bundle',
+      },
+    ],
     specSources: [
       {
         url: 'https://docs.connect.panasonic.com/projector/',
@@ -1161,7 +1260,16 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
       { connector: 'USB-A', direction: 'bidir', count: 2, signal: 'usb', max: '2A' },
     ],
     control: { pjlink: 'class2', rs232: true, lan: true, protocols: ['PJLink', 'ESC/VP.net', 'Crestron'] },
-    prices: [],
+    prices: [
+      {
+        amount: 74675000,
+        currency: 'IDR',
+        priceType: 'marketplace',
+        sourceUrl: 'https://www.tokopedia.com/pazcom/projector-epson-eb-l770u-laser-wuxga-3lcd-with-4k-enhancement-1732238088686568730',
+        sourceName: 'Tokopedia - Pazcom',
+        checkedAt: VERIFIED_AT,
+      },
+    ],
     specSources: [
       {
         url: 'https://epson.com/For-Work/Projectors/Meeting-Room/PowerLite-L770U-3LCD-Laser-Projector-with-4K-Enhancement/p/V11HA96020',
@@ -1217,7 +1325,17 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
       { connector: 'RS-232C', direction: 'in', count: 1, signal: 'control' },
     ],
     control: { pjlink: 'class2', rs232: true, lan: true, protocols: ['PJLink Class 2', 'DIGITAL LINK'] },
-    prices: [],
+    prices: [
+      {
+        amount: 59782000,
+        currency: 'IDR',
+        priceType: 'retail',
+        sourceUrl: 'https://www.bosoffice.co.id/product/projector-proyektor-panasonic-projector-pt-vmz51-p1540967.aspx',
+        sourceName: 'BosOffice',
+        checkedAt: VERIFIED_AT,
+        variantNote: 'Excl. PPN 11%',
+      },
+    ],
     specSources: [
       {
         url: 'https://docs.connect.panasonic.com/projector/',
@@ -1226,7 +1344,7 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
       },
     ],
     provenance: 'manufacturer-verified',
-    sourceRef: 'Panasonic Connect Official PT-VMZ51 Specifications (255–270 W typ / 305 W max)',
+    sourceRef: 'Panasonic Connect Official PT-VMZ51 Specifications',
     notes:
       'Compact WUXGA laser; manual optical shift V +0..+44% / H ±20%, Keystone V ±25° / H ±35°, 4-Corner & 6-Point Correction, Digital Zoom Extender.',
   },

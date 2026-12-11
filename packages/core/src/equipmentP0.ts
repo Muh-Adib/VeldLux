@@ -1,12 +1,24 @@
 import { PROJECTOR_CATALOG } from './catalog';
+import {
+  AVOIP_CATALOG,
+  CABLE_CATALOG,
+  DISPLAY_CONTROLLER_CATALOG,
+  MEDIA_SERVER_CATALOG,
+  POWER_CATALOG,
+  SWITCH_CATALOG,
+} from './catalogs/infrastructure';
+import { SENSOR_CATALOG } from './catalogs/sensors';
 import type {
   AtmosphereDeviceSpec,
+  EquipmentBase,
   FieldProvenance,
   LedWallGroup,
   LedWallSpec,
   LightingSpec,
+  PriceQuote,
   ProjectorHead,
   ProvenancedValue,
+  SpecSource,
   StageFixture,
 } from './types';
 
@@ -99,6 +111,45 @@ export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
     dmxModes: [{ name: '6ch-Dimmer', channelCount: 6 }],
     ipRequired: true,
   },
+  'chauvet-rogue-r2x-wash': {
+    id: 'chauvet-rogue-r2x-wash',
+    brand: 'Chauvet Professional',
+    model: 'Rogue R2X Wash (19x25W RGBW)',
+    category: 'moving-head',
+    datasheetUrl: 'https://chauvetprofessional.com/product/rogue-r2x-wash/',
+    lumens: { value: null, provenance: 'datasheet', sourceRef: 'manufacturer publishes lux @ 5m; ANSI lumens unquoted' },
+    powerWattsMax: { value: 346, provenance: 'datasheet', sourceRef: 'Chauvet Rogue R2X Wash 342-346 W max' },
+    beamAngleDeg: { value: 7.3, provenance: 'datasheet', sourceRef: 'Chauvet 7.3-35.2 deg beam zoom' },
+    fieldAngleDeg: { value: 64.3, provenance: 'datasheet', sourceRef: 'Chauvet 7.3-64.3 deg field zoom' },
+    colorSystem: 'rgbw',
+    panRangeDeg: [0, 540],
+    tiltRangeDeg: [0, 270],
+    dmxModes: [
+      { name: '15ch-Basic', channelCount: 15 },
+      { name: '22ch-Standard', channelCount: 22 },
+      { name: '56ch-5ZonePixel', channelCount: 56 },
+    ],
+    ipRequired: true,
+  },
+  'robe-robin-ledbeam-150': {
+    id: 'robe-robin-ledbeam-150',
+    brand: 'Robe',
+    model: 'Robin LEDBeam 150 (7x40W RGBW)',
+    category: 'moving-head',
+    datasheetUrl: 'https://www.robe.cz/ledbeam-150',
+    lumens: { value: null, provenance: 'datasheet', sourceRef: 'manufacturer publishes lux @ distance; ANSI lumens unquoted' },
+    powerWattsMax: { value: 220, provenance: 'datasheet', sourceRef: 'Robe LEDBeam 150 max 220 W' },
+    beamAngleDeg: { value: 3.8, provenance: 'datasheet', sourceRef: 'Robe 3.8-60 deg optical zoom min' },
+    fieldAngleDeg: { value: 60, provenance: 'datasheet', sourceRef: 'Robe 3.8-60 deg optical zoom max' },
+    colorSystem: 'rgbw',
+    panRangeDeg: [0, 540],
+    tiltRangeDeg: [0, 270],
+    dmxModes: [
+      { name: '16ch-Reduced', channelCount: 16 },
+      { name: '22ch-Standard16bit', channelCount: 22 },
+    ],
+    ipRequired: true,
+  },
 };
 
 export const LED_WALL_CATALOG: Record<string, LedWallSpec> = {
@@ -130,6 +181,20 @@ export const LED_WALL_CATALOG: Record<string, LedWallSpec> = {
     processorModel: 'Brompton SX40 / Tessera Class',
     processorBandwidthMbps: { value: 1000, provenance: 'datasheet', sourceRef: '10g-uplink' },
   },
+  'absen-pl25-pro': {
+    id: 'absen-pl25-pro',
+    brand: 'Absen',
+    model: 'Polaris PL2.5 Pro V10 (500x500mm P2.5)',
+    datasheetUrl: 'https://www.usabsen.com/product/pl-series/',
+    cabinetSizeMm: { w: 500, h: 500 },
+    nativeRes: { w: 200, h: 200 },
+    pixelPitchMm: { value: 2.5, provenance: 'datasheet', sourceRef: 'Absen PL2.5 Pro 2.5mm pitch' },
+    weightKgPerCabinet: { value: null, provenance: 'user-provided', sourceRef: 'varies by V2/V10 magnesium frame' },
+    powerWPerCabinetMax: { value: 180, provenance: 'datasheet', sourceRef: 'Absen PL2.5 Pro 540-720 W/m2 max (~135-180 W/panel)' },
+    brightnessNitMax: { value: 1200, provenance: 'datasheet', sourceRef: 'Absen PL2.5 Pro 1200 nits' },
+    processorModel: 'NovaStar / Brompton (cabinet-dependent)',
+    processorBandwidthMbps: { value: 650, provenance: 'derived', sourceRef: '1GbE cabinet link budget' },
+  },
 };
 
 export const ATMOSPHERE_CATALOG: Record<string, AtmosphereDeviceSpec> = {
@@ -157,6 +222,30 @@ export const ATMOSPHERE_CATALOG: Record<string, AtmosphereDeviceSpec> = {
     coverageRadiusM: 18,
     fogDensityModelHint: 0.1,
   },
+  'mdg-atme-hazer': {
+    id: 'mdg-atme-hazer',
+    brand: 'MDG',
+    model: 'ATMe CO2/N2 Haze Generator',
+    datasheetUrl: 'https://www.mdgfog.com/',
+    fluidType: 'oil',
+    outputM3Min: { value: null, provenance: 'datasheet', sourceRef: 'fluid consumption 55-110 ml/hr at 1.38-2.76 bar' },
+    warmupTimeMin: { value: null, provenance: 'user-provided', sourceRef: 'manufacturer ATMe manual warmup not retrieved' },
+    powerWattsMax: { value: 715, provenance: 'datasheet', sourceRef: 'MDG ATMe 715 W specification' },
+    coverageRadiusM: 20,
+    fogDensityModelHint: 0.12,
+  },
+  'look-solutions-unique-21': {
+    id: 'look-solutions-unique-21',
+    brand: 'Look Solutions',
+    model: 'Unique 2.1 Water-Based Hazer',
+    datasheetUrl: 'https://www.looksolutions.com/',
+    fluidType: 'water-based',
+    outputM3Min: { value: null, provenance: 'datasheet', sourceRef: 'up to 100 ml/hr max output (~50 hrs per 2L canister)' },
+    warmupTimeMin: { value: null, provenance: 'user-provided', sourceRef: 'manufacturer rapid heat-up not verified' },
+    powerWattsMax: { value: 1500, provenance: 'datasheet', sourceRef: 'Look Solutions Unique 2.1 1500 W' },
+    coverageRadiusM: 15,
+    fogDensityModelHint: 0.14,
+  },
 };
 
 const VALID_PROVENANCE = new Set<FieldProvenance>(['datasheet', 'user-provided', 'derived']);
@@ -171,6 +260,52 @@ function checkProvenancedField(
   }
   if (pv.value !== null && (!Number.isFinite(pv.value) || pv.value < 0)) {
     errors.push(`${name}: non-null value must be finite >= 0`);
+  }
+}
+
+function auditQuotesAndSources(
+  label: string,
+  prices: PriceQuote[] | undefined,
+  specSources: SpecSource[] | undefined,
+  isHttpUrl: (u?: string) => boolean,
+  errors: string[],
+): void {
+  for (const q of prices ?? []) {
+    if (!Number.isFinite(q.amount) || q.amount <= 0) {
+      errors.push(`${label}: price quote amount must be > 0`);
+    }
+    if (!isHttpUrl(q.sourceUrl)) {
+      errors.push(`${label}: price quote missing https sourceUrl`);
+    }
+    if (!q.sourceName?.trim() || !/^\d{4}-\d{2}-\d{2}/.test(q.checkedAt ?? '')) {
+      errors.push(`${label}: price quote missing sourceName or ISO checkedAt`);
+    }
+  }
+  for (const s of specSources ?? []) {
+    if (!isHttpUrl(s.url) || !/^\d{4}-\d{2}-\d{2}/.test(s.checkedAt ?? '')) {
+      errors.push(`${label}: specSource requires https url and ISO checkedAt`);
+    }
+  }
+}
+
+function auditEquipmentCatalogMap(
+  catalogName: string,
+  catalog: Record<string, EquipmentBase>,
+  requireStrict: boolean,
+  isHttpUrl: (u?: string) => boolean,
+  errors: string[],
+): void {
+  for (const [id, spec] of Object.entries(catalog)) {
+    const label = `${catalogName}.${id}`;
+    auditQuotesAndSources(label, spec.prices, spec.specSources, isHttpUrl, errors);
+    if (spec.powerW) checkProvenancedField(`${label}.powerW`, spec.powerW, errors);
+    if (requireStrict) {
+      if (!spec.provenance) errors.push(`${label}: missing provenance`);
+      if (!spec.sourceRef?.trim()) errors.push(`${label}: missing sourceRef`);
+      if (spec.provenance === 'manufacturer-verified' && (!spec.specSources || spec.specSources.length === 0)) {
+        errors.push(`${label}: manufacturer-verified entry missing specSources URL(s)`);
+      }
+    }
   }
 }
 
@@ -227,22 +362,7 @@ export function validateCatalogProvenance(
         errors.push(`PROJECTOR.${id}: throwRatioMax/Min (${ratio.toFixed(2)}) inconsistent with opticalZoom (${spec.opticalZoom})`);
       }
     }
-    for (const q of spec.prices ?? []) {
-      if (!Number.isFinite(q.amount) || q.amount <= 0) {
-        errors.push(`PROJECTOR.${id}: price quote amount must be > 0`);
-      }
-      if (!isHttpUrl(q.sourceUrl)) {
-        errors.push(`PROJECTOR.${id}: price quote missing https sourceUrl`);
-      }
-      if (!q.sourceName?.trim() || !/^\d{4}-\d{2}-\d{2}/.test(q.checkedAt ?? '')) {
-        errors.push(`PROJECTOR.${id}: price quote missing sourceName or ISO checkedAt`);
-      }
-    }
-    for (const s of spec.specSources ?? []) {
-      if (!isHttpUrl(s.url) || !/^\d{4}-\d{2}-\d{2}/.test(s.checkedAt ?? '')) {
-        errors.push(`PROJECTOR.${id}: specSource requires https url and ISO checkedAt`);
-      }
-    }
+    auditQuotesAndSources(`PROJECTOR.${id}`, spec.prices, spec.specSources, isHttpUrl, errors);
     if (requireStrict && id !== 'custom-free-lens') {
       if (!spec.provenance) {
         errors.push(`PROJECTOR.${id}: missing provenance`);
@@ -260,6 +380,24 @@ export function validateCatalogProvenance(
       }
     }
   }
+
+  for (const [id, s] of Object.entries(SENSOR_CATALOG)) {
+    checkProvenancedField(`SENSOR.${id}.fovHDeg`, s.fovHDeg, errors);
+    checkProvenancedField(`SENSOR.${id}.fovVDeg`, s.fovVDeg, errors);
+    checkProvenancedField(`SENSOR.${id}.rangeMinM`, s.rangeMinM, errors);
+    checkProvenancedField(`SENSOR.${id}.rangeMaxM`, s.rangeMaxM, errors);
+    if (s.rangeMinM.value !== null && s.rangeMaxM.value !== null && s.rangeMaxM.value < s.rangeMinM.value) {
+      errors.push(`SENSOR.${id}: rangeMaxM < rangeMinM`);
+    }
+  }
+  auditEquipmentCatalogMap('SENSOR_CATALOG', SENSOR_CATALOG, requireStrict, isHttpUrl, errors);
+  auditEquipmentCatalogMap('MEDIA_SERVER_CATALOG', MEDIA_SERVER_CATALOG, requireStrict, isHttpUrl, errors);
+  auditEquipmentCatalogMap('DISPLAY_CONTROLLER_CATALOG', DISPLAY_CONTROLLER_CATALOG, requireStrict, isHttpUrl, errors);
+  auditEquipmentCatalogMap('AVOIP_CATALOG', AVOIP_CATALOG, requireStrict, isHttpUrl, errors);
+  auditEquipmentCatalogMap('SWITCH_CATALOG', SWITCH_CATALOG, requireStrict, isHttpUrl, errors);
+  auditEquipmentCatalogMap('CABLE_CATALOG', CABLE_CATALOG, requireStrict, isHttpUrl, errors);
+  auditEquipmentCatalogMap('POWER_CATALOG', POWER_CATALOG, requireStrict, isHttpUrl, errors);
+
   return { valid: errors.length === 0, errors };
 }
 

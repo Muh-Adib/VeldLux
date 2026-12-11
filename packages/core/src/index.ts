@@ -2,6 +2,8 @@ export * from './types';
 export * from './warpMesh';
 export * from './atmosphere';
 export * from './catalog';
+export * from './catalogs/sensors';
+export * from './catalogs/infrastructure';
 export * from './catalogSearch';
 export * from './geometry';
 export * from './loaders';

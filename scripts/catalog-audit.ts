@@ -1,8 +1,15 @@
 import {
   ATMOSPHERE_CATALOG,
+  AVOIP_CATALOG,
+  CABLE_CATALOG,
+  DISPLAY_CONTROLLER_CATALOG,
   LED_WALL_CATALOG,
   LIGHTING_CATALOG,
+  MEDIA_SERVER_CATALOG,
+  POWER_CATALOG,
   PROJECTOR_CATALOG,
+  SENSOR_CATALOG,
+  SWITCH_CATALOG,
   summarizePriceQuotes,
   validateCatalogProvenance,
 } from '../packages/core/src';
@@ -10,21 +17,37 @@ import {
 const strict = process.argv.includes('--strict');
 const audit = validateCatalogProvenance({ requireStrictManifests: strict });
 
+const infraCount =
+  Object.keys(MEDIA_SERVER_CATALOG).length +
+  Object.keys(DISPLAY_CONTROLLER_CATALOG).length +
+  Object.keys(AVOIP_CATALOG).length +
+  Object.keys(SWITCH_CATALOG).length +
+  Object.keys(CABLE_CATALOG).length +
+  Object.keys(POWER_CATALOG).length;
+
 const stats = {
   projectors: Object.keys(PROJECTOR_CATALOG).length,
+  sensors: Object.keys(SENSOR_CATALOG).length,
+  infra: infraCount,
   lighting: Object.keys(LIGHTING_CATALOG).length,
   ledWalls: Object.keys(LED_WALL_CATALOG).length,
   atmosphere: Object.keys(ATMOSPHERE_CATALOG).length,
 };
 
+let verifiedPriceCount = 0;
 let unverifiedPriceCount = 0;
 let stalePriceCount = 0;
 let wideSpreadCount = 0;
 
-for (const spec of Object.values(PROJECTOR_CATALOG)) {
+for (const spec of [
+  ...Object.values(PROJECTOR_CATALOG),
+  ...Object.values(SENSOR_CATALOG),
+  ...Object.values(CABLE_CATALOG),
+]) {
   if (spec.id === 'custom-free-lens') continue;
   const summary = summarizePriceQuotes(spec.prices);
-  if (!summary.hasIdrQuotes) unverifiedPriceCount += 1;
+  if (summary.hasIdrQuotes) verifiedPriceCount += 1;
+  else unverifiedPriceCount += 1;
   if (summary.hasStaleQuotes) stalePriceCount += 1;
   if (summary.hasWideSpread) wideSpreadCount += 1;
 }
@@ -38,5 +61,5 @@ if (!audit.valid) {
 }
 
 console.log(
-  `✅ catalog:audit passed (strict=${strict}) — projectors=${stats.projectors} lighting=${stats.lighting} ledWalls=${stats.ledWalls} atmosphere=${stats.atmosphere} | unverifiedIdrPrices=${unverifiedPriceCount} staleQuotes=${stalePriceCount} wideSpread=${wideSpreadCount}`,
+  `✅ catalog:audit passed (strict=${strict}) — projectors=${stats.projectors} sensors=${stats.sensors} infra=${stats.infra} lighting=${stats.lighting} ledWalls=${stats.ledWalls} atmosphere=${stats.atmosphere} | verifiedIdr=${verifiedPriceCount} unverifiedIdr=${unverifiedPriceCount} staleQuotes=${stalePriceCount} wideSpread=${wideSpreadCount}`,
 );
