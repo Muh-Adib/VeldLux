@@ -323,4 +323,58 @@ describe('Phase 5 — AV signal chain engine, MCB power circuits & 30-projector 
       ),
     ).toBe(true);
   });
+
+  test('A5: routes RS-232 control through dedicated serial gateway nodes and errors if sourced from a switch', () => {
+    const base = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    base.venue = { ...base.venue, bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 16, y: 5, z: 12 } } };
+
+    // 18 projectors with RS-232 serial control -> 2x 16-port Moxa NPort 5610-16 serial gateways
+    const p18 = {
+      ...base,
+      projectors: Array.from({ length: 18 }, (_, i) =>
+        hydrateProjectorHead({
+          id: `rs-pj-${i + 1}`,
+          name: `RS PJ ${i + 1}`,
+          groupId: 'wall-1',
+          specId: 'epson-eb-l210sf',
+          position: { x: 1.5 + (i % 6) * 1.4, y: 3, z: 2 },
+        }),
+      ),
+    };
+
+    const rig = synthesizeAvRigForProject(p18, 'mediaserver-gpu', { powerControl: 'rs232' });
+    const serialGateways = rig.nodes.filter((n) => n.category === 'control-device');
+    expect(serialGateways.length).toBe(2);
+    expect(serialGateways.every((gw) => gw.specId === 'moxa-nport-5610-16')).toBe(true);
+
+    const rsLinks = rig.links.filter((l) => l.signal === 'control' && l.connectorFrom === 'RS-232C');
+    expect(rsLinks.length).toBe(18);
+    const gatewayIds = new Set(serialGateways.map((g) => g.id));
+    expect(rsLinks.every((l) => gatewayIds.has(l.fromNodeId))).toBe(true);
+
+    // Every serial gateway must also uplink to Ethernet switch over RJ45
+    const uplinks = rig.links.filter(
+      (l) => gatewayIds.has(l.fromNodeId) && l.connectorFrom === 'RJ45' && l.toNodeId.startsWith('node-switch-'),
+    );
+    expect(uplinks.length).toBe(2);
+
+    const inv = computeEquipmentInventory(p18.fixtures, p18.projectors, { avRig: rig });
+    expect(inv.lines.some((l) => l.kind === 'moxa-nport-5610-16' && l.count === 2)).toBe(true);
+    expect(auditSignalChain(p18, rig).valid).toBe(true);
+
+    // Crafted invalid rig: RS-232C coming directly from an Ethernet switch must fail audit with rs232-no-controller
+    const badRig = {
+      ...rig,
+      links: rig.links.map((l) =>
+        l.signal === 'control' && l.connectorFrom === 'RS-232C'
+          ? { ...l, fromNodeId: 'node-switch-1' }
+          : l,
+      ),
+    };
+    const badAudit = auditSignalChain(p18, badRig);
+    expect(badAudit.valid).toBe(false);
+    expect(
+      badAudit.findings.some((f) => f.id.startsWith('rs232-no-controller') && f.severity === 'error'),
+    ).toBe(true);
+  });
 });

@@ -3,6 +3,7 @@ import {
   AUDIO_CATALOG,
   AVOIP_CATALOG,
   CABLE_CATALOG,
+  CONTROL_DEVICE_CATALOG,
   DISPLAY_CONTROLLER_CATALOG,
   LED_WALL_CATALOG,
   LIGHTING_CATALOG,
@@ -23,6 +24,7 @@ const infraCount =
   Object.keys(DISPLAY_CONTROLLER_CATALOG).length +
   Object.keys(AVOIP_CATALOG).length +
   Object.keys(SWITCH_CATALOG).length +
+  Object.keys(CONTROL_DEVICE_CATALOG).length +
   Object.keys(CABLE_CATALOG).length +
   Object.keys(POWER_CATALOG).length;
 

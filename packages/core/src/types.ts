@@ -327,6 +327,7 @@ export type EquipmentCategory =
   | 'audio'
   | 'cable'
   | 'power'
+  | 'control-device'
   | 'lighting'
   | 'led-wall'
   | 'atmosphere';
@@ -1011,6 +1012,13 @@ export interface PowerDistroSpec extends EquipmentBase {
   breakerAmps: number;
   maxContinuousW: number;
   outlets: number;
+}
+
+export interface ControlDeviceSpec extends EquipmentBase {
+  category: 'control-device';
+  serialPortCount: number;
+  serialProtocols: Array<'RS-232' | 'RS-422' | 'RS-485'>;
+  uplinkInterface: 'RJ45' | 'USB';
 }
 
 export type InfrastructureMethod =

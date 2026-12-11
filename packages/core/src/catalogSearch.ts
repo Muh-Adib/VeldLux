@@ -9,6 +9,7 @@ import { AUDIO_CATALOG } from './catalogs/audio';
 import {
   AVOIP_CATALOG,
   CABLE_CATALOG,
+  CONTROL_DEVICE_CATALOG,
   DISPLAY_CONTROLLER_CATALOG,
   MEDIA_SERVER_CATALOG,
   POWER_CATALOG,
@@ -189,6 +190,7 @@ function getDefaultExtraCatalogItems(): EquipmentBase[] {
     ...Object.values(DISPLAY_CONTROLLER_CATALOG),
     ...Object.values(AVOIP_CATALOG),
     ...Object.values(SWITCH_CATALOG),
+    ...Object.values(CONTROL_DEVICE_CATALOG),
     ...Object.values(CABLE_CATALOG),
     ...Object.values(POWER_CATALOG),
   ];

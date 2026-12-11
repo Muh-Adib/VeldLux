@@ -3,6 +3,7 @@ import { AUDIO_CATALOG } from './catalogs/audio';
 import {
   AVOIP_CATALOG,
   CABLE_CATALOG,
+  CONTROL_DEVICE_CATALOG,
   DISPLAY_CONTROLLER_CATALOG,
   MEDIA_SERVER_CATALOG,
   POWER_CATALOG,
@@ -124,6 +125,7 @@ function findEquipmentSpec(specId: string): EquipmentBase | undefined {
     DISPLAY_CONTROLLER_CATALOG[specId] ??
     AVOIP_CATALOG[specId] ??
     SWITCH_CATALOG[specId] ??
+    CONTROL_DEVICE_CATALOG[specId] ??
     CABLE_CATALOG[specId] ??
     POWER_CATALOG[specId]
   );

@@ -1,6 +1,7 @@
 import type {
   AvOverIpSpec,
   CableSpec,
+  ControlDeviceSpec,
   DisplayControllerSpec,
   MediaServerSpec,
   NetworkSwitchSpec,
@@ -707,5 +708,62 @@ export const POWER_CATALOG: Record<string, PowerDistroSpec> = {
     provenance: 'estimated',
     sourceRef: 'in-repo://power/id-220v-16a-mcb',
     notes: '220 V × 16 A = 3,520 VA max (2,816 W recommended 80% continuous show ceiling).',
+  },
+};
+
+export const CONTROL_DEVICE_CATALOG: Record<string, ControlDeviceSpec> = {
+  'moxa-nport-5610-16': {
+    id: 'moxa-nport-5610-16',
+    category: 'control-device',
+    brand: 'Moxa',
+    model: 'NPort 5610-16 (16-Port RS-232 Ethernet Device Server)',
+    skus: ['NPort 5610-16'],
+    aliases: ['Moxa NPort 5610-16', 'NPort 5610'],
+    status: 'active',
+    serialPortCount: 16,
+    serialProtocols: ['RS-232'],
+    uplinkInterface: 'RJ45',
+    ports: [
+      { connector: 'RJ45', direction: 'bidir', count: 1, signal: 'data', max: '10/100M Ethernet' },
+      { connector: 'RS-232', direction: 'bidir', count: 16, signal: 'control', max: '16x RJ45-to-DB9 RS-232 serial' },
+    ],
+    powerW: { value: 15, provenance: 'datasheet', sourceRef: 'Moxa NPort 5610-16 AC max draw ~15 W (235 mA @ 100V / 905 mA @ 12V)' },
+    prices: [],
+    specSources: [
+      {
+        url: 'https://www.moxa.com/en/products/industrial-edge-connectivity/serial-device-servers/general-device-servers/nport-5600-series',
+        kind: 'official',
+        checkedAt: VERIFIED_AT,
+      },
+    ],
+    provenance: 'manufacturer-verified',
+    sourceRef: 'Moxa NPort 5610-16 Series Datasheet',
+  },
+  'global-cache-ip2sl': {
+    id: 'global-cache-ip2sl',
+    category: 'control-device',
+    brand: 'Global Cache',
+    model: 'iTach IP2SL (TCP/IP to RS-232 Serial Converter)',
+    skus: ['IP2SL'],
+    aliases: ['iTach IP2SL', 'Global Cache IP2SL'],
+    status: 'active',
+    serialPortCount: 1,
+    serialProtocols: ['RS-232'],
+    uplinkInterface: 'RJ45',
+    ports: [
+      { connector: 'RJ45', direction: 'bidir', count: 1, signal: 'data', max: '10/100M Ethernet' },
+      { connector: 'RS-232', direction: 'bidir', count: 1, signal: 'control', max: '1x DB9 male RS-232' },
+    ],
+    powerW: { value: 2.5, provenance: 'datasheet', sourceRef: 'Global Cache iTach IP2SL 5V 300mA (<2.5 W)' },
+    prices: [],
+    specSources: [
+      {
+        url: 'https://www.globalcache.com/products/itach/ip2slspecs/',
+        kind: 'official',
+        checkedAt: VERIFIED_AT,
+      },
+    ],
+    provenance: 'manufacturer-verified',
+    sourceRef: 'Global Cache iTach IP2SL Official Specifications',
   },
 };

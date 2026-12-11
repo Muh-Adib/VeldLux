@@ -2,6 +2,7 @@ import { PROJECTOR_CATALOG, resolveProjectorSpec } from './catalog';
 import {
   AVOIP_CATALOG,
   CABLE_CATALOG,
+  CONTROL_DEVICE_CATALOG,
   DISPLAY_CONTROLLER_CATALOG,
   MEDIA_SERVER_CATALOG,
   POWER_CATALOG,
@@ -100,6 +101,7 @@ function findSpec(specId?: string): EquipmentBase | undefined {
     DISPLAY_CONTROLLER_CATALOG[specId] ??
     AVOIP_CATALOG[specId] ??
     SWITCH_CATALOG[specId] ??
+    CONTROL_DEVICE_CATALOG[specId] ??
     CABLE_CATALOG[specId] ??
     POWER_CATALOG[specId] ??
     SENSOR_CATALOG[specId]
@@ -569,9 +571,45 @@ export function synthesizeAvRigForProject(
   }
 
   // Parallel control & power management plane
-  if (powerControl !== 'manual' && heads.length > 0) {
-    const controlCable = powerControl === 'rs232' ? 'cable-rs232-db9-15m' : 'cable-cat6a-stp-100m';
-    const controlConnector = powerControl === 'rs232' ? 'RS-232C' : 'RJ45';
+  if (powerControl === 'rs232' && heads.length > 0) {
+    const gwSpecId = heads.length === 1 ? 'global-cache-ip2sl' : 'moxa-nport-5610-16';
+    const gwSpec = CONTROL_DEVICE_CATALOG[gwSpecId]!;
+    const portsPerGw = Math.max(1, gwSpec.serialPortCount);
+    const gwCount = Math.max(1, Math.ceil(heads.length / portsPerGw));
+    for (let g = 0; g < gwCount; g++) {
+      const gwId = `node-serial-gw-${g + 1}`;
+      nodes.push({
+        id: gwId,
+        label: `RS-232 Serial Gateway #${g + 1} (${gwSpec.brand} ${gwSpec.model.split(' ')[0]})`,
+        category: 'control-device',
+        specId: gwSpecId,
+      });
+      links.push({
+        id: `link-serial-gw-uplink-${g + 1}`,
+        fromNodeId: gwId,
+        toNodeId: allocSwitchPort(),
+        signal: 'control',
+        connectorFrom: 'RJ45',
+        connectorTo: 'RJ45',
+        cableSpecId: 'cable-cat6a-stp-100m',
+        lengthM: 1.5,
+      });
+    }
+    heads.forEach((h, i) => {
+      const gwIdx = Math.floor(i / portsPerGw);
+      const len = estimateCableLengthM(rack, h.position);
+      links.push({
+        id: `link-ctrl-${i + 1}`,
+        fromNodeId: `node-serial-gw-${gwIdx + 1}`,
+        toNodeId: `node-proj-${h.id}`,
+        signal: 'control',
+        connectorFrom: 'RS-232C',
+        connectorTo: 'RS-232C',
+        cableSpecId: 'cable-rs232-db9-15m',
+        lengthM: len,
+      });
+    });
+  } else if (powerControl !== 'manual' && heads.length > 0) {
     heads.forEach((h, i) => {
       const len = estimateCableLengthM(rack, h.position);
       links.push({
@@ -579,9 +617,9 @@ export function synthesizeAvRigForProject(
         fromNodeId: allocSwitchPort(),
         toNodeId: `node-proj-${h.id}`,
         signal: 'control',
-        connectorFrom: controlConnector,
-        connectorTo: controlConnector,
-        cableSpecId: controlCable,
+        connectorFrom: 'RJ45',
+        connectorTo: 'RJ45',
+        cableSpecId: 'cable-cat6a-stp-100m',
         lengthM: len,
       });
     });
@@ -827,6 +865,44 @@ export function auditSignalChain(
       message: 'PJLink enabled but standbyCommunicationOn is false — remote wake-on-LAN / Power On commands will fail while in standby.',
       recommendation: 'Enable Standby Mode -> Communication On in projector OSD network settings.',
     });
+  }
+
+  // RS-232 serial controller & port capacity validation
+  const nodeById = new Map(rig.nodes.map((n) => [n.id, n]));
+  const serialOutByNode = new Map<string, number>();
+  for (const link of rig.links) {
+    if (link.signal !== 'control') continue;
+    const isSerial =
+      link.connectorFrom.toLowerCase().includes('rs-232') ||
+      link.connectorTo.toLowerCase().includes('rs-232') ||
+      link.cableSpecId === 'cable-rs232-db9-15m';
+    if (!isSerial) continue;
+    const src = nodeById.get(link.fromNodeId);
+    if (!src || src.category !== 'control-device') {
+      findings.push({
+        id: `rs232-no-controller-${link.id}`,
+        severity: 'error',
+        category: 'power-control',
+        message: `RS-232 control link ${link.id} originates from "${src?.label ?? link.fromNodeId}" (${src?.category ?? 'unknown'}) instead of a dedicated serial controller/gateway.`,
+        recommendation: 'Route RS-232 serial lines through an Ethernet-to-RS-232 gateway (e.g., Moxa NPort 5610-16 or Global Cache iTach IP2SL).',
+        affectedIds: [link.id],
+      });
+    } else {
+      serialOutByNode.set(src.id, (serialOutByNode.get(src.id) ?? 0) + 1);
+    }
+  }
+  for (const [gwId, usedSerial] of serialOutByNode) {
+    const gw = nodeById.get(gwId);
+    const gwSpec = gw?.specId ? CONTROL_DEVICE_CATALOG[gw.specId] : undefined;
+    if (gwSpec && usedSerial > gwSpec.serialPortCount) {
+      findings.push({
+        id: `rs232-port-cap-${gwId}`,
+        severity: 'error',
+        category: 'power-control',
+        message: `Serial gateway "${gw?.label ?? gwId}" drives ${usedSerial} RS-232 ports, exceeding its ${gwSpec.serialPortCount}-port limit.`,
+        affectedIds: [gwId],
+      });
+    }
   }
 
   // Blend group homogeneity (3LCD vs DLP + large lumens delta)

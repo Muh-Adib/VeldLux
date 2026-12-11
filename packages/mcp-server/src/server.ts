@@ -1530,6 +1530,7 @@ server.tool(
           'audio',
           'cable',
           'power',
+          'control-device',
           'lighting',
           'led-wall',
           'atmosphere',

@@ -3,6 +3,7 @@ import { AUDIO_CATALOG } from './catalogs/audio';
 import {
   AVOIP_CATALOG,
   CABLE_CATALOG,
+  CONTROL_DEVICE_CATALOG,
   DISPLAY_CONTROLLER_CATALOG,
   MEDIA_SERVER_CATALOG,
   POWER_CATALOG,
@@ -396,6 +397,7 @@ export function validateCatalogProvenance(
   auditEquipmentCatalogMap('DISPLAY_CONTROLLER_CATALOG', DISPLAY_CONTROLLER_CATALOG, requireStrict, isHttpUrl, errors);
   auditEquipmentCatalogMap('AVOIP_CATALOG', AVOIP_CATALOG, requireStrict, isHttpUrl, errors);
   auditEquipmentCatalogMap('SWITCH_CATALOG', SWITCH_CATALOG, requireStrict, isHttpUrl, errors);
+  auditEquipmentCatalogMap('CONTROL_DEVICE_CATALOG', CONTROL_DEVICE_CATALOG, requireStrict, isHttpUrl, errors);
   auditEquipmentCatalogMap('CABLE_CATALOG', CABLE_CATALOG, requireStrict, isHttpUrl, errors);
   auditEquipmentCatalogMap('POWER_CATALOG', POWER_CATALOG, requireStrict, isHttpUrl, errors);
   auditEquipmentCatalogMap('AUDIO_CATALOG', AUDIO_CATALOG, requireStrict, isHttpUrl, errors);
