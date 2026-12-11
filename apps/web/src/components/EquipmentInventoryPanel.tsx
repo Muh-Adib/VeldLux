@@ -755,7 +755,8 @@ export const EquipmentInventoryPanel: React.FC<{
             </span>
           </div>
           <div className="text-[9px] text-[#707584]">
-            {sensorAudit.blindSpotCount} blind sample(s) · {sensorAudit.findings.length} finding(s)
+            {sensorAudit.blindSpotCount} blind · {sensorAudit.overlapPct}% overlap ·{' '}
+            {sensorAudit.calibrationTasks.length} calib task(s) · {sensorAudit.findings.length} finding(s)
           </div>
         </div>
       )}

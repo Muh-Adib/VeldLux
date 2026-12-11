@@ -10,9 +10,26 @@ export type SensorTrackingGrade = 'optimal' | 'usable' | 'degraded' | 'blind';
 export interface SensorCoverageFinding {
   id: string;
   severity: 'error' | 'warning' | 'info';
-  category: 'occlusion' | 'range' | 'usb-cable' | 'density' | 'spec';
+  category:
+    | 'occlusion'
+    | 'range'
+    | 'usb-cable'
+    | 'density'
+    | 'spec'
+    | 'interference'
+    | 'sync'
+    | 'calibration';
   message: string;
   sensorId: string;
+}
+
+export interface SensorCalibrationTask {
+  id: string;
+  sensorId: string;
+  sensorName: string;
+  targetProjectorIds: string[];
+  surfaceTarget: 'floor' | 'wall' | 'both';
+  description: string;
 }
 
 export interface SensorHeadEvaluation {
@@ -43,9 +60,12 @@ export interface SensorCoverageReport {
   totalSamples: number;
   combinedCoveredCount: number;
   combinedCoveragePct: number;
+  overlapSampleCount: number;
+  overlapPct: number;
   blindSpotCount: number;
   heads: SensorHeadEvaluation[];
   findings: SensorCoverageFinding[];
+  calibrationTasks: SensorCalibrationTask[];
   provenance: 'estimated:simulation';
   limitations: string[];
 }
@@ -290,46 +310,154 @@ export function evaluateSensorHeadCoverage(
   };
 }
 
+function defaultWallTargetPointsForVenue(venue: Venue): Vec3[] {
+  const { min, max } = venue.bounds;
+  const pts: Vec3[] = [];
+  const ny = 3;
+  const nu = 4;
+  const yLo = min.y + 0.5;
+  const yHi = Math.max(yLo + 0.4, Math.min(max.y - 0.3, min.y + 2.3));
+  for (let iy = 0; iy < ny; iy++) {
+    const y = yLo + ((iy + 0.5) / ny) * (yHi - yLo);
+    for (let iu = 0; iu < nu; iu++) {
+      const u = (iu + 0.5) / nu;
+      const x = min.x + u * (max.x - min.x);
+      const z = min.z + u * (max.z - min.z);
+      // Interior perimeter sample offsets (0.05m inward so boundary BVH rays stay unobstructed)
+      pts.push({ x, y, z: min.z + 0.05 });
+      pts.push({ x, y, z: max.z - 0.05 });
+      pts.push({ x: min.x + 0.05, y, z });
+      pts.push({ x: max.x - 0.05, y, z });
+    }
+  }
+  return pts;
+}
+
+function resolveCombinedSurfaceTarget(sensors: SensorHead[], explicit?: 'floor' | 'wall' | 'both'): 'floor' | 'wall' | 'both' {
+  if (explicit) return explicit;
+  const targets = new Set(sensors.map((s) => s.surfaceTarget ?? 'floor'));
+  if (targets.has('both') || (targets.has('floor') && targets.has('wall'))) return 'both';
+  if (targets.has('wall')) return 'wall';
+  return 'floor';
+}
+
 /**
- * Audits combined multi-sensor 3D coverage across a VeldLuxProject (BVH occlusion + range + USB bounds).
+ * Audits combined multi-sensor 3D coverage across a VeldLuxProject:
+ * BVH occlusion, range, USB cable limits, floor/wall surface coverage,
+ * multi-sensor IR ToF interference, hardware sync requirements, and camera↔projector calibration tasks.
  */
 export function auditSensorCoverage(
   project: VeldLuxProject,
-  options: { targetPoints?: Vec3[]; earHeightM?: number } = {},
+  options: { targetPoints?: Vec3[]; earHeightM?: number; surfaceTarget?: 'floor' | 'wall' | 'both' } = {},
 ): SensorCoverageReport {
   const sensors = project.sensors ?? [];
-  const targets =
-    options.targetPoints?.length
-      ? options.targetPoints
-      : defaultTargetPointsForVenue(project.venue, options.earHeightM ?? 1.2);
+  const effectiveTarget = resolveCombinedSurfaceTarget(sensors, options.surfaceTarget);
+  const targets = options.targetPoints?.length
+    ? options.targetPoints
+    : effectiveTarget === 'wall'
+      ? defaultWallTargetPointsForVenue(project.venue)
+      : effectiveTarget === 'both'
+        ? [
+            ...defaultTargetPointsForVenue(project.venue, options.earHeightM ?? 1.2),
+            ...defaultWallTargetPointsForVenue(project.venue),
+          ]
+        : defaultTargetPointsForVenue(project.venue, options.earHeightM ?? 1.2);
 
-  const combinedMask = targets.map(() => false);
+  const coverageCounts = targets.map(() => 0);
   const heads: SensorHeadEvaluation[] = [];
   const findings: SensorCoverageFinding[] = [];
+  const perSensorResults: Array<{ sensor: SensorHead; coveredFlags: boolean[]; spec?: SensorSpec }> = [];
 
   for (const s of sensors) {
     const res = evaluateSensorHeadCoverage(s, project.venue, { targetPoints: targets });
     heads.push(res.evaluation);
     findings.push(...res.findings);
+    perSensorResults.push({
+      sensor: s,
+      coveredFlags: res.coveredFlags,
+      spec: SENSOR_CATALOG[s.specId],
+    });
     res.coveredFlags.forEach((ok, idx) => {
-      if (ok) combinedMask[idx] = true;
+      if (ok) coverageCounts[idx] = (coverageCounts[idx] ?? 0) + 1;
     });
   }
 
-  const combinedCoveredCount = combinedMask.filter(Boolean).length;
+  // Pairwise active ToF IR interference & daisy-chain hardware sync validation
+  const activeResults = perSensorResults.filter((r) => r.sensor.power);
+  for (let i = 0; i < activeResults.length; i++) {
+    for (let j = i + 1; j < activeResults.length; j++) {
+      const a = activeResults[i]!;
+      const b = activeResults[j]!;
+      let sharedSamples = 0;
+      for (let k = 0; k < targets.length; k++) {
+        if (a.coveredFlags[k] && b.coveredFlags[k]) sharedSamples += 1;
+      }
+      if (sharedSamples === 0) continue;
+
+      const isTofA = Boolean(a.spec?.technology.toLowerCase().includes('tof'));
+      const isTofB = Boolean(b.spec?.technology.toLowerCase().includes('tof'));
+      if (isTofA && isTofB) {
+        const lacksSyncHw = !a.spec?.multiSensorSync || !b.spec?.multiSensorSync;
+        if (lacksSyncHw) {
+          findings.push({
+            id: `ir-tof-interference-${a.sensor.id}-${b.sensor.id}`,
+            severity: 'error',
+            category: 'interference',
+            message: `IR ToF crosstalk interference between "${a.sensor.name}" and "${b.sensor.name}" (${sharedSamples} shared sample(s)): hardware lacks multi-sensor IR sync trigger.`,
+            sensorId: a.sensor.id,
+          });
+        } else if (!(a.sensor.syncDaisyChained && b.sensor.syncDaisyChained)) {
+          findings.push({
+            id: `sensor-sync-required-${a.sensor.id}-${b.sensor.id}`,
+            severity: 'warning',
+            category: 'sync',
+            message: `Overlapping ToF sensors "${a.sensor.name}" & "${b.sensor.name}" require hardware daisy-chain sync cable (${a.spec!.multiSensorSync}) to prevent IR interference.`,
+            sensorId: a.sensor.id,
+          });
+        }
+      }
+    }
+  }
+
+  // Registered camera/depth <-> projector calibration checklist tasks
+  const activeProjectorIds = project.projectors.filter((p) => p.power).map((p) => p.id);
+  const calibrationTasks: SensorCalibrationTask[] = [];
+  if (activeProjectorIds.length > 0) {
+    for (const r of activeResults) {
+      const covered = r.coveredFlags.some(Boolean);
+      if (!covered) continue;
+      const targetKind = r.sensor.surfaceTarget ?? 'floor';
+      calibrationTasks.push({
+        id: `calib-${r.sensor.id}`,
+        sensorId: r.sensor.id,
+        sensorName: r.sensor.name,
+        targetProjectorIds: activeProjectorIds,
+        surfaceTarget: targetKind,
+        description: `Perform 4-point camera/depth-to-projector calibration & latency offset alignment for "${r.sensor.name}" (${targetKind}) against ${activeProjectorIds.length} active projector(s).`,
+      });
+    }
+  }
+
+  const combinedCoveredCount = coverageCounts.filter((c) => c >= 1).length;
+  const overlapSampleCount = coverageCounts.filter((c) => c >= 2).length;
   const combinedCoveragePct =
     targets.length > 0 ? Math.round((combinedCoveredCount / targets.length) * 1000) / 10 : 0;
+  const overlapPct =
+    targets.length > 0 ? Math.round((overlapSampleCount / targets.length) * 1000) / 10 : 0;
   const blindSpotCount = targets.length - combinedCoveredCount;
 
   return {
     sensorCount: sensors.length,
-    activeSensorCount: sensors.filter((s) => s.power).length,
+    activeSensorCount: activeResults.length,
     totalSamples: targets.length,
     combinedCoveredCount,
     combinedCoveragePct,
+    overlapSampleCount,
+    overlapPct,
     blindSpotCount,
     heads,
     findings,
+    calibrationTasks,
     provenance: 'estimated:simulation',
     limitations: [
       'Geometric FOV frustum + BVH occlusion + nominal resolution density estimate.',

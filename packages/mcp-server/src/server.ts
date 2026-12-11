@@ -1787,12 +1787,13 @@ server.tool(
 
   server.tool(
     'audit_sensor_coverage',
-    'Audit 3D depth/LiDAR sensors for FOV frustum coverage, BVH line-of-sight occlusion, spatial point density (mm/px), tracking grade, and USB cable length limits.',
+    'Audit 3D depth/LiDAR sensors for FOV frustum coverage, BVH line-of-sight occlusion, spatial point density (mm/px), IR ToF interference, hardware sync, and USB cable length limits.',
     {
       earHeightM: z.number().optional(),
+      surfaceTarget: z.enum(['floor', 'wall', 'both']).optional(),
     },
-    async ({ earHeightM }) => {
-      const report = auditSensorCoverage(store.getState(), { earHeightM });
+    async ({ earHeightM, surfaceTarget }) => {
+      const report = auditSensorCoverage(store.getState(), { earHeightM, surfaceTarget });
       return {
         content: [
           {

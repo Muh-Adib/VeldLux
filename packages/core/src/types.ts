@@ -1150,6 +1150,10 @@ export interface SensorHead {
   power: boolean;
   mountMode: 'wall' | 'ceiling' | 'truss' | 'floor';
   cableLengthM?: number;
+  /** D6: Target tracking plane(s) for interactive sensor coverage audit. */
+  surfaceTarget?: 'floor' | 'wall' | 'both';
+  /** D6: True when hardware sync trigger cable (8-pin / 3.5mm) is daisy-chained across sensors. */
+  syncDaisyChained?: boolean;
 }
 
 export interface ShowCue {

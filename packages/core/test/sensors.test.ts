@@ -5,6 +5,7 @@ import {
   createProjectFromPreset,
   evaluateSensorHeadCoverage,
   exportFlxJson,
+  hydrateProjectorHead,
   importFlxJson,
   loadVenueFrom3DAsset,
   ProjectStore,
@@ -159,5 +160,98 @@ f 13 14 15 16
     // 3000 mm * tan(0.25 deg) ≈ 13.09 mm
     expect(hokuyoDensity.pointSpacingMm!).toBeGreaterThan(12);
     expect(hokuyoDensity.pointSpacingMm!).toBeLessThan(14.5);
+  });
+
+  test('D6: detects IR ToF interference without sync, validates daisy-chain sync, computes overlap & wall+floor calibration', () => {
+    const project = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    project.venue = {
+      ...project.venue,
+      bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 8, y: 4, z: 8 } },
+    };
+
+    // Two overlapping Kinect v2 (iToF, multiSensorSync: null) -> must flag IR ToF interference
+    const twoKinectV2: SensorHead[] = [
+      {
+        id: 'kv2-1',
+        name: 'Kinect v2 Left',
+        specId: 'microsoft-kinect-v2',
+        position: { x: 2.5, y: 2.0, z: 1.0 },
+        yawDeg: 180,
+        pitchDeg: -10,
+        power: true,
+        mountMode: 'wall',
+      },
+      {
+        id: 'kv2-2',
+        name: 'Kinect v2 Right',
+        specId: 'microsoft-kinect-v2',
+        position: { x: 4.5, y: 2.0, z: 1.0 },
+        yawDeg: 180,
+        pitchDeg: -10,
+        power: true,
+        mountMode: 'wall',
+      },
+    ];
+    const kinectAudit = auditSensorCoverage({ ...project, sensors: twoKinectV2 });
+    expect(kinectAudit.overlapPct).toBeGreaterThan(0);
+    expect(kinectAudit.findings.some((f) => f.category === 'interference')).toBe(true);
+
+    // Two overlapping Femto Bolt without syncDaisyChained -> warns 'sync'; WITH syncDaisyChained -> warning cleared
+    const femtoUnsynced: SensorHead[] = [
+      {
+        id: 'fb-1',
+        name: 'Femto Bolt 1',
+        specId: 'orbbec-femto-bolt',
+        position: { x: 3.0, y: 2.2, z: 1.0 },
+        yawDeg: 180,
+        pitchDeg: -15,
+        power: true,
+        mountMode: 'wall',
+        surfaceTarget: 'both',
+      },
+      {
+        id: 'fb-2',
+        name: 'Femto Bolt 2',
+        specId: 'orbbec-femto-bolt',
+        position: { x: 5.0, y: 2.2, z: 1.0 },
+        yawDeg: 180,
+        pitchDeg: -15,
+        power: true,
+        mountMode: 'wall',
+        surfaceTarget: 'wall',
+      },
+    ];
+    const unsyncedAudit = auditSensorCoverage({ ...project, sensors: femtoUnsynced });
+    expect(unsyncedAudit.findings.some((f) => f.category === 'sync')).toBe(true);
+    // Wall+floor combined targets > 36 default floor-only targets
+    expect(unsyncedAudit.totalSamples).toBeGreaterThan(36);
+    // Edge case: 0 projectors -> 0 camera-projector calibration tasks
+    expect(unsyncedAudit.calibrationTasks.length).toBe(0);
+
+    // With active projector -> registers 2 calibration tasks
+    const withProjectorAudit = auditSensorCoverage({
+      ...project,
+      projectors: [
+        hydrateProjectorHead({
+          id: 'd6-pj',
+          name: 'D6 PJ',
+          groupId: '',
+          specId: 'epson-eb-l210sf',
+          position: { x: 4, y: 3, z: 2 },
+        }),
+      ],
+      sensors: femtoUnsynced,
+    });
+    expect(withProjectorAudit.calibrationTasks.length).toBe(2);
+
+    const femtoSynced = femtoUnsynced.map((s) => ({ ...s, syncDaisyChained: true }));
+    const syncedAudit = auditSensorCoverage({ ...project, sensors: femtoSynced });
+    expect(syncedAudit.findings.some((f) => f.category === 'sync' || f.category === 'interference')).toBe(false);
+
+    // Edge case: powered-off duplicate sensor causes 0 interference and 0 overlap
+    const oneOff = [femtoUnsynced[0]!, { ...femtoUnsynced[1]!, power: false }];
+    const offAudit = auditSensorCoverage({ ...project, sensors: oneOff });
+    expect(offAudit.overlapSampleCount).toBe(0);
+    expect(offAudit.findings.some((f) => f.category === 'interference' || f.category === 'sync')).toBe(false);
   });
 });
