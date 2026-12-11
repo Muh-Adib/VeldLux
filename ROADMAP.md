@@ -2,7 +2,7 @@
 
 Adaptive product & engineering roadmap following [ADR-0004](./docs/adr/0004-release-versioning-and-adaptive-roadmap.md) and the [Release Versioning & Roadmap Spec](./docs/specs/RELEASE-VERSIONING-AND-ROADMAP-SPEC.md).
 
-- **Current Baseline**: `v2.0.0`
+- **Current Baseline**: `v2.0.1`
 - **Live Staging**: `https://staging-veldlux.udp.co.id` (auto-deployed from `main`)
 - **Execution Board**: ERP UDP (`VeldLux`)
 
@@ -33,6 +33,8 @@ Adaptive product & engineering roadmap following [ADR-0004](./docs/adr/0004-rele
 
 ## Shipped
 
+
+- **`v2.0.1` (2026-12-11) — Release Cut**
 - **`v2.0.0` (2026-12-11) — PrismLux Studio 2.0 Rebrand, Full UI System & Release Governance**
   - Rebranded UI to PrismLux Studio 2.0 with updated `DESIGN.md` tokens, full icon-based toolbar, settings, project controls, and Playwright responsive layout verification.
   - Added single-source SemVer (`2.0.0`), `CHANGELOG.md`, `ROADMAP.md`, `release:check` / `release:cut` CLI guardrails, GitHub Actions CI, and Coolify/Docker build SHA injection into `/version.json`.

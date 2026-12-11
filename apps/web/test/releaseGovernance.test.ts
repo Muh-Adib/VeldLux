@@ -111,9 +111,12 @@ describe('release-lib governance checks', () => {
 
   test('live workspace passes checkRepositoryRelease', () => {
     const repoRoot = resolve(import.meta.dir, '../../..');
+    const rootPkg = JSON.parse(readFileSync(resolve(repoRoot, 'package.json'), 'utf8')) as {
+      version: string;
+    };
     const live = checkRepositoryRelease(repoRoot);
     expect(live.errors).toEqual([]);
     expect(live.ok).toBe(true);
-    expect(live.version).toBe('2.0.0');
+    expect(live.version).toBe(rootPkg.version);
   });
 });

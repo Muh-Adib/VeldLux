@@ -17,6 +17,8 @@ declare global {
 export function getBuildInfo(
   overrides?: Partial<Pick<BuildInfo, 'version' | 'sha' | 'builtAt'>>,
 ): BuildInfo {
+  const runtimeBuild =
+    typeof window !== 'undefined' && window.__VELDLUX_BUILD__ ? window.__VELDLUX_BUILD__ : undefined;
   const injectedVersion =
     typeof __VELDLUX_BUILD_VERSION__ === 'string' && __VELDLUX_BUILD_VERSION__.trim().length > 0
       ? __VELDLUX_BUILD_VERSION__.trim()
@@ -30,9 +32,18 @@ export function getBuildInfo(
       ? __VELDLUX_BUILD_TIME__.trim()
       : undefined;
 
-  const version = overrides?.version?.trim() || injectedVersion || '2.0.0';
-  const sha = overrides?.sha?.trim() || injectedSha || 'dev';
-  const builtAt = overrides?.builtAt?.trim() || injectedTime || new Date(0).toISOString();
+  const runtimeSha = runtimeBuild?.sha?.trim();
+  const runtimeVersion = runtimeBuild?.version?.trim();
+  const runtimeTime = runtimeBuild?.builtAt?.trim();
+
+  const resolvedBuildSha =
+    injectedSha && injectedSha !== 'dev' && injectedSha !== 'unknown'
+      ? injectedSha
+      : runtimeSha || injectedSha || 'dev';
+
+  const version = overrides?.version?.trim() || injectedVersion || runtimeVersion || '2.0.1';
+  const sha = overrides?.sha?.trim() || resolvedBuildSha;
+  const builtAt = overrides?.builtAt?.trim() || injectedTime || runtimeTime || new Date(0).toISOString();
 
   return {
     app: 'veldlux',

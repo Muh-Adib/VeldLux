@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -25,6 +25,77 @@ export interface LoadedVenueAssetMeta {
   filePath: string;
   fileName: string;
   forceScale?: number;
+}
+
+export interface ServedBuildInfo {
+  app: 'veldlux';
+  version: string;
+  sha: string;
+  builtAt: string;
+}
+
+export function resolveServedBuildInfo(
+  staticDir: string,
+  env: Record<string, string | undefined> = process.env,
+): ServedBuildInfo {
+  let fileVersion = '';
+  let fileSha = '';
+  let fileBuiltAt = '';
+  try {
+    const raw = readFileSync(join(staticDir, 'version.json'), 'utf8');
+    const parsed = JSON.parse(raw) as Partial<ServedBuildInfo>;
+    if (typeof parsed.version === 'string') fileVersion = parsed.version.trim();
+    if (typeof parsed.sha === 'string') fileSha = parsed.sha.trim();
+    if (typeof parsed.builtAt === 'string') fileBuiltAt = parsed.builtAt.trim();
+  } catch {
+    // Missing or malformed version.json falls back cleanly
+  }
+
+  let pkgVersion = '';
+  if (!fileVersion) {
+    try {
+      const rootPkg = JSON.parse(
+        readFileSync(resolve(import.meta.dir, '../../../package.json'), 'utf8'),
+      ) as { version?: unknown };
+      if (typeof rootPkg.version === 'string') pkgVersion = rootPkg.version.trim();
+    } catch {
+      // ignore
+    }
+  }
+
+  const runtimeShaRaw = (env.SOURCE_COMMIT || env.VITE_BUILD_SHA || '').trim();
+  const runtimeSha =
+    runtimeShaRaw && runtimeShaRaw !== 'unknown' ? runtimeShaRaw.slice(0, 7) : '';
+  const sha =
+    fileSha && fileSha !== 'dev' && fileSha !== 'unknown'
+      ? fileSha
+      : runtimeSha || fileSha || 'dev';
+
+  return {
+    app: 'veldlux',
+    version: fileVersion || pkgVersion || '2.0.1',
+    sha,
+    builtAt: fileBuiltAt || new Date().toISOString(),
+  };
+}
+
+function serveHtmlWithBuildInfo(staticDir: string): Response {
+  try {
+    const html = readFileSync(join(staticDir, 'index.html'), 'utf8');
+    const buildInfo = resolveServedBuildInfo(staticDir);
+    const inlineScript = `<script>window.__VELDLUX_BUILD__=${JSON.stringify(buildInfo).replace(/</g, '\\u003c')};</script>`;
+    const injected = html.includes('</head>')
+      ? html.replace('</head>', `  ${inlineScript}\n</head>`)
+      : `${inlineScript}\n${html}`;
+    return new Response(injected, {
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+      },
+    });
+  } catch {
+    return new Response('Not Found', { status: 404 });
+  }
 }
 
 const loadedVenueAssets = new Map<string, LoadedVenueAssetMeta>();
@@ -677,14 +748,24 @@ export function startLiveSyncBridge(
         if (!includeInternalSamples && targetsMagicSplash) {
           return new Response('Not Found', { status: 404 });
         }
+        if (reqPath === '/version.json') {
+          const buildInfo = resolveServedBuildInfo(staticDir);
+          return new Response(`${JSON.stringify(buildInfo, null, 2)}\n`, {
+            headers: {
+              'content-type': 'application/json; charset=utf-8',
+              'cache-control': 'no-store',
+            },
+          });
+        }
+        if (reqPath === '/' || reqPath === '/index.html') {
+          return serveHtmlWithBuildInfo(staticDir);
+        }
         if (insideStatic) {
           try {
             if (statSync(candidate).isFile()) {
               const cacheControl = reqPath.startsWith('/assets/')
                 ? 'public, max-age=31536000, immutable'
-                : reqPath === '/version.json' || reqPath === '/' || reqPath === '/index.html'
-                  ? 'no-store'
-                  : 'public, max-age=3600';
+                : 'public, max-age=3600';
               return new Response(Bun.file(candidate), {
                 headers: { 'cache-control': cacheControl },
               });
@@ -700,9 +781,7 @@ export function startLiveSyncBridge(
         ) {
           return new Response('Not Found', { status: 404 });
         }
-        return new Response(Bun.file(join(staticDir, 'index.html')), {
-          headers: { 'cache-control': 'no-store' },
-        });
+        return serveHtmlWithBuildInfo(staticDir);
       }
       return new Response('VeldLux LiveSync Bridge 2.0 OK', { status: 200 });
     },
