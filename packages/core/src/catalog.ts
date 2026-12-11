@@ -60,11 +60,38 @@ export function getProjectorSpec(specId: string): ProjectorSpec {
   return resolveProjectorSpec(specId).spec;
 }
 
-export function derivePrimaryIdrPrice(prices?: PriceQuote[]): number | undefined {
+/** Effective Indonesian VAT rate verified against PMK 131/2024 (effective 2025-01-01): 12% × DPP Nilai Lain (11/12) = 11% for non-luxury BKP. */
+export const ID_EFFECTIVE_VAT_RATE_PCT = 11;
+export const ID_VAT_REGULATION_REF =
+  'PMK 131/2024 (effective 2025-01-01: 12% PPN on 11/12 DPP Nilai Lain = 11% effective for commercial AV hardware; verified 2026-12-11)';
+
+function normalizeIdrQuoteAmount(
+  q: PriceQuote,
+  targetBasis: 'incl' | 'excl',
+  defaultVatRatePct: number,
+): number {
+  const rate = (typeof q.vatRatePct === 'number' && Number.isFinite(q.vatRatePct) && q.vatRatePct >= 0
+    ? q.vatRatePct
+    : defaultVatRatePct) / 100;
+  if (targetBasis === 'incl' && q.vatIncluded === false) {
+    return Math.round(q.amount * (1 + rate));
+  }
+  if (targetBasis === 'excl' && q.vatIncluded === true) {
+    return Math.round(q.amount / (1 + rate));
+  }
+  return Math.round(q.amount);
+}
+
+export function derivePrimaryIdrPrice(
+  prices?: PriceQuote[],
+  options: { targetVatBasis?: 'incl' | 'excl'; defaultVatRatePct?: number } = {},
+): number | undefined {
   if (!prices || prices.length === 0) return undefined;
+  const targetBasis = options.targetVatBasis ?? 'incl';
+  const defaultRate = options.defaultVatRatePct ?? ID_EFFECTIVE_VAT_RATE_PCT;
   const idrAmounts = prices
     .filter((p) => p.currency === 'IDR' && Number.isFinite(p.amount) && p.amount > 0)
-    .map((p) => p.amount)
+    .map((p) => normalizeIdrQuoteAmount(p, targetBasis, defaultRate))
     .sort((a, b) => a - b);
   if (idrAmounts.length === 0) return undefined;
   const mid = Math.floor(idrAmounts.length / 2);
@@ -83,13 +110,20 @@ export interface PriceSummaryResult {
   spreadPct: number | null;
   hasWideSpread: boolean;
   hasStaleQuotes: boolean;
+  vatBasis: 'incl' | 'excl' | 'mixed' | 'unknown';
+  vatRatePct: number;
+  distinctSourceCount: number;
+  singleSource: boolean;
   label: string;
 }
 
 export function summarizePriceQuotes(
   prices?: PriceQuote[],
   nowDate: Date = new Date('2026-12-11T00:00:00Z'),
+  options: { targetVatBasis?: 'incl' | 'excl'; defaultVatRatePct?: number } = {},
 ): PriceSummaryResult {
+  const targetBasis = options.targetVatBasis ?? 'incl';
+  const defaultRate = options.defaultVatRatePct ?? ID_EFFECTIVE_VAT_RATE_PCT;
   const list = prices ?? [];
   if (list.length === 0) {
     return {
@@ -102,6 +136,10 @@ export function summarizePriceQuotes(
       spreadPct: null,
       hasWideSpread: false,
       hasStaleQuotes: false,
+      vatBasis: 'unknown',
+      vatRatePct: defaultRate,
+      distinctSourceCount: 0,
+      singleSource: false,
       label: 'Harga belum terverifikasi',
     };
   }
@@ -112,11 +150,15 @@ export function summarizePriceQuotes(
     return Number.isFinite(t) && nowDate.getTime() - t > thirtyDaysMs;
   });
 
-  const idrQuotes = list
-    .filter((q) => q.currency === 'IDR' && Number.isFinite(q.amount) && q.amount > 0)
-    .map((q) => q.amount)
+  const idrObjs = list.filter((q) => q.currency === 'IDR' && Number.isFinite(q.amount) && q.amount > 0);
+  const idrQuotes = idrObjs
+    .map((q) => normalizeIdrQuoteAmount(q, targetBasis, defaultRate))
     .sort((a, b) => a - b);
   const foreignQuotesCount = list.length - idrQuotes.length;
+  const distinctSourceCount = new Set(
+    idrObjs.map((q) => q.sourceName.trim().toLowerCase() || q.sourceUrl.trim().toLowerCase()),
+  ).size;
+  const singleSource = idrObjs.length > 0 && distinctSourceCount < 2;
 
   if (idrQuotes.length === 0) {
     return {
@@ -129,9 +171,22 @@ export function summarizePriceQuotes(
       spreadPct: null,
       hasWideSpread: false,
       hasStaleQuotes,
+      vatBasis: 'unknown',
+      vatRatePct: defaultRate,
+      distinctSourceCount: 0,
+      singleSource: false,
       label: 'Harga IDR belum ditemukan',
     };
   }
+
+  const knownVatFlags = idrObjs.map((q) => q.vatIncluded);
+  const allKnownBool = knownVatFlags.every((v) => v === true || v === false);
+  const anyKnownBool = knownVatFlags.some((v) => v === true || v === false);
+  const vatBasis: PriceSummaryResult['vatBasis'] = allKnownBool
+    ? targetBasis
+    : anyKnownBool
+      ? 'mixed'
+      : 'unknown';
 
   const idrMin = idrQuotes[0]!;
   const idrMax = idrQuotes[idrQuotes.length - 1]!;
@@ -152,6 +207,10 @@ export function summarizePriceQuotes(
     spreadPct,
     hasWideSpread: spreadPct > 25,
     hasStaleQuotes,
+    vatBasis,
+    vatRatePct: defaultRate,
+    distinctSourceCount,
+    singleSource,
     label:
       idrMin === idrMax
         ? `Rp${idrMedian.toLocaleString('id-ID')}`

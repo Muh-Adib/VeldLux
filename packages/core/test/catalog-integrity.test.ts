@@ -8,6 +8,7 @@ import {
   DEFAULT_PROJECTOR_SPEC_ID,
   getProjectorSpec,
   hydrateProjectorHead,
+  inventoryToCsv,
   matchCatalogSpecByModelAndThrow,
   measureHead,
   MEDIA_SERVER_CATALOG,
@@ -305,5 +306,69 @@ describe('Phase 1 — Catalog integrity, explicit unresolved specs & keystone pi
       }
     }
     expect(violations).toEqual([]);
+  });
+
+  test('C1-C2: normalizes mixed PPN incl/excl IDR quotes onto common basis (PMK 131/2024 11%) and flags singleSource', () => {
+    const mixed = summarizePriceQuotes([
+      {
+        amount: 10_000_000,
+        currency: 'IDR',
+        priceType: 'retail',
+        vatIncluded: false,
+        vatRatePct: 11,
+        sourceUrl: 'https://example.com/a',
+        sourceName: 'Distributor A',
+        checkedAt: '2026-12-11',
+      },
+      {
+        amount: 11_100_000,
+        currency: 'IDR',
+        priceType: 'retail',
+        vatIncluded: true,
+        vatRatePct: 11,
+        sourceUrl: 'https://example.com/b',
+        sourceName: 'Distributor B',
+        checkedAt: '2026-12-11',
+      },
+    ]);
+    expect(mixed.vatBasis).toBe('incl');
+    expect(mixed.idrMin).toBe(11_100_000);
+    expect(mixed.idrMax).toBe(11_100_000);
+    expect(mixed.idrMedian).toBe(11_100_000);
+    expect(mixed.spreadPct).toBe(0);
+    expect(mixed.singleSource).toBe(false);
+    expect(mixed.distinctSourceCount).toBe(2);
+
+    const single = summarizePriceQuotes([
+      {
+        amount: 38_192_880,
+        currency: 'IDR',
+        priceType: 'marketplace',
+        vatIncluded: true,
+        vatRatePct: 11,
+        sourceUrl: 'https://example.com/solo',
+        sourceName: 'Solo Store',
+        checkedAt: '2026-12-11',
+      },
+    ]);
+    expect(single.singleSource).toBe(true);
+    expect(single.distinctSourceCount).toBe(1);
+
+    const inv = computeEquipmentInventory([], [
+      hydrateProjectorHead({
+        id: 'c1-p1',
+        name: 'L630U',
+        groupId: 'g1',
+        specId: 'epson-eb-l630u',
+        position: { x: 0, y: 3, z: 0 },
+      }),
+    ]);
+    const csv = inventoryToCsv(inv, {
+      projectName: 'VAT Test',
+      snapshotDate: '2026-12-11',
+      revision: 'r1',
+    });
+    expect(csv.toLowerCase()).toContain('vat_basis');
+    expect(csv).toContain('PPN');
   });
 });

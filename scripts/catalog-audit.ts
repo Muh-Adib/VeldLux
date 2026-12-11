@@ -42,6 +42,7 @@ let verifiedPriceCount = 0;
 let unverifiedPriceCount = 0;
 let stalePriceCount = 0;
 let wideSpreadCount = 0;
+let singleSourceCount = 0;
 
 for (const spec of [
   ...Object.values(PROJECTOR_CATALOG),
@@ -55,6 +56,7 @@ for (const spec of [
   else unverifiedPriceCount += 1;
   if (summary.hasStaleQuotes) stalePriceCount += 1;
   if (summary.hasWideSpread) wideSpreadCount += 1;
+  if (summary.singleSource) singleSourceCount += 1;
 }
 
 if (!audit.valid) {
@@ -66,5 +68,5 @@ if (!audit.valid) {
 }
 
 console.log(
-  `✅ catalog:audit passed (strict=${strict}) — projectors=${stats.projectors} sensors=${stats.sensors} audio=${stats.audio} infra=${stats.infra} lighting=${stats.lighting} ledWalls=${stats.ledWalls} atmosphere=${stats.atmosphere} | verifiedIdr=${verifiedPriceCount} unverifiedIdr=${unverifiedPriceCount} staleQuotes=${stalePriceCount} wideSpread=${wideSpreadCount}`,
+  `✅ catalog:audit passed (strict=${strict}) — projectors=${stats.projectors} sensors=${stats.sensors} audio=${stats.audio} infra=${stats.infra} lighting=${stats.lighting} ledWalls=${stats.ledWalls} atmosphere=${stats.atmosphere} | verifiedIdr=${verifiedPriceCount} unverifiedIdr=${unverifiedPriceCount} singleSource=${singleSourceCount} staleQuotes=${stalePriceCount} wideSpread=${wideSpreadCount}`,
 );

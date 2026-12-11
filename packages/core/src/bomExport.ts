@@ -69,7 +69,14 @@ export function inventoryToCsv(
   const rows: string[][] = [];
 
   rows.push(['#', 'veldlux-bom', meta.projectName, meta.snapshotDate, meta.revision]);
-  rows.push(['#', 'report', 'equipment-bom', 'estimated', inventory.provenance]);
+  rows.push([
+    '#',
+    'report',
+    'equipment-bom',
+    'estimated',
+    inventory.provenance,
+    `vat_basis=${inventory.vatBasisNote ?? 'IDR incl. PPN 11% (PMK 131/2024)'}`,
+  ]);
   rows.push([...HEADER]);
 
   for (const line of inventory.lines) {

@@ -93,6 +93,8 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
         checkedAt: VERIFIED_AT,
         inStock: true,
         variantNote: 'Incl. PPN 11% (base Rp34,408,000 + PPN Rp3,784,880)',
+        vatIncluded: true,
+        vatRatePct: 11,
       },
     ],
     specSources: [
@@ -753,6 +755,8 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
         sourceName: 'BosOffice',
         checkedAt: VERIFIED_AT,
         variantNote: 'Excl. PPN 11%',
+        vatIncluded: false,
+        vatRatePct: 11,
       },
     ],
     specSources: [
@@ -1355,6 +1359,8 @@ export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
         sourceName: 'BosOffice',
         checkedAt: VERIFIED_AT,
         variantNote: 'Excl. PPN 11%',
+        vatIncluded: false,
+        vatRatePct: 11,
       },
     ],
     specSources: [

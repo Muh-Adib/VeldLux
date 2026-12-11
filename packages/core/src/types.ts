@@ -299,6 +299,10 @@ export interface PriceQuote {
   sourceUrl: string;
   sourceName: string;
   checkedAt: string;
+  /** Whether quoted amount includes Indonesian PPN (VAT); 'unknown' when storefront omits tax breakdown. */
+  vatIncluded?: boolean | 'unknown';
+  /** Applicable VAT/PPN percentage used for basis normalization (e.g. 11 under PMK 131/2024). */
+  vatRatePct?: number;
   variantNote?: string;
   inStock?: boolean;
 }

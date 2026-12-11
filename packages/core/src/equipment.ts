@@ -67,6 +67,10 @@ export interface EquipmentInventoryLine {
   priceSourceUrl?: string;
   /** True when marketplace spread > 25%. */
   priceSpreadHigh?: boolean;
+  /** VAT basis after PMK 131/2024 normalization ('incl' | 'excl' | 'mixed' | 'unknown'). */
+  vatBasis?: 'incl' | 'excl' | 'mixed' | 'unknown';
+  /** True when only one distinct vendor backs the verified IDR quote. */
+  singleSource?: boolean;
 }
 
 export interface EquipmentInventory {
@@ -82,6 +86,7 @@ export interface EquipmentInventory {
   unpricedLineCount?: number;
   /** Sorted unique DMX universes actually used by fixtures (empty when none). */
   dmxUniverses: number[];
+  vatBasisNote?: string;
   provenance: EquipmentProvenance;
   /** Explicit limits statement, surfaced in UI/export so numbers are never mistaken for measured. */
   disclaimer: string;
@@ -103,7 +108,7 @@ const fixtureProvenance = (kind: FixtureKind): EquipmentProvenance =>
 
 function buildPriceFields(prices: PriceQuote[] | undefined, count: number): Pick<
   EquipmentInventoryLine,
-  'unitPriceIdr' | 'totalPriceIdr' | 'priceLabel' | 'priceSourceUrl' | 'priceSpreadHigh'
+  'unitPriceIdr' | 'totalPriceIdr' | 'priceLabel' | 'priceSourceUrl' | 'priceSpreadHigh' | 'vatBasis' | 'singleSource'
 > {
   const summary = summarizePriceQuotes(prices);
   const unitPriceIdr = summary.idrMedian;
@@ -115,6 +120,8 @@ function buildPriceFields(prices: PriceQuote[] | undefined, count: number): Pick
     priceLabel: summary.label,
     priceSourceUrl: primaryQuote?.sourceUrl,
     priceSpreadHigh: summary.hasWideSpread || undefined,
+    vatBasis: summary.vatBasis,
+    singleSource: summary.singleSource || undefined,
   };
 }
 
@@ -356,6 +363,7 @@ export function computeEquipmentInventory(
     pricedLineCount: pricedLines.length,
     unpricedLineCount: lines.length - pricedLines.length,
     dmxUniverses: universes,
+    vatBasisNote: 'IDR incl. PPN 11% (PMK 131/2024: 12% × 11/12 DPP Nilai Lain)',
     provenance: 'estimated:defaults',
     disclaimer:
       'All counts, power, and IDR price quotes are planning estimates derived from the in-repo catalog and opened retail listings. No value here is a measured field result.',
