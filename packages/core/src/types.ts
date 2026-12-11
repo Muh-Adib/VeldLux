@@ -364,6 +364,15 @@ export interface EquipmentBase {
   notes?: string;
 }
 
+export interface ProjectorLensOption {
+  id: string;
+  sku: string;
+  model: string;
+  throwRatioMin: number;
+  throwRatioMax: number;
+  prices?: PriceQuote[];
+}
+
 export interface ProjectorSpec {
   id: string;
   brand: string;
@@ -385,6 +394,10 @@ export interface ProjectorSpec {
   throwRatioMin: number;
   throwRatioMax: number;
   lensType?: 'fixed' | 'interchangeable';
+  /** True when the chassis SKU ships without a bundled lens and requires a companion lens BOM item. */
+  bodyOnly?: boolean;
+  defaultLensId?: string;
+  compatibleLenses?: ProjectorLensOption[];
   opticalZoom?: number;
   focalLengthMmRange?: [number, number] | null;
   fNumberRange?: [number, number] | null;
@@ -523,6 +536,8 @@ export interface ProjectorHead {
   id: string;
   name: string;
   specId: string;
+  /** Selected interchangeable lens option ID (for body-only projectors). */
+  lensId?: string;
   groupId: string;
   sectorId?: string;
   power: boolean;

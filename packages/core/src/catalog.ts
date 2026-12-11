@@ -286,6 +286,11 @@ export function hydrateProjectorHead(
     id: partial.id,
     name: partial.name,
     specId: resolvedResult.resolved ? spec.id : requestedSpecId,
+    ...(partial.lensId !== undefined
+      ? { lensId: partial.lensId }
+      : spec.defaultLensId
+        ? { lensId: spec.defaultLensId }
+        : {}),
     groupId: partial.groupId,
     sectorId: partial.sectorId,
     power: partial.power ?? true,

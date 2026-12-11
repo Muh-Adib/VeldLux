@@ -190,6 +190,33 @@ export function computeEquipmentInventory(
       notes: spec ? spec.lens : undefined,
       ...buildPriceFields(spec?.prices, stackTotal),
     });
+
+    if (spec?.bodyOnly && spec.compatibleLenses?.length) {
+      const lensCounts = new Map<string, number>();
+      for (const h of heads) {
+        const lid = h.lensId !== undefined ? h.lensId : spec.defaultLensId;
+        if (!lid) continue;
+        lensCounts.set(lid, (lensCounts.get(lid) ?? 0) + Math.max(1, h.stackCount ?? 1));
+      }
+      for (const [lid, lCount] of lensCounts) {
+        const lens = spec.compatibleLenses.find((l) => l.id === lid);
+        if (!lens) continue;
+        lines.push({
+          key: `lens:${lens.id}`,
+          label: lens.model,
+          category: 'projector',
+          kind: lens.sku,
+          count: lCount,
+          unitPowerWatts: 0,
+          totalPowerWatts: 0,
+          totalLumens: null,
+          provenance: 'estimated:catalog',
+          source: `packages/core/src/catalogs/projectors.ts#${specId}:${lens.sku}`,
+          notes: `Interchangeable lens (${lens.throwRatioMin.toFixed(2)}–${lens.throwRatioMax.toFixed(2)}:1)`,
+          ...buildPriceFields(lens.prices, lCount),
+        });
+      }
+    }
   }
 
   for (const [kind, fxs] of groupFixtures(fixtures)) {
@@ -383,4 +410,30 @@ export function buildProjectInventory(
     avRig: project.avRig,
     ledWalls: project.ledWalls,
   });
+}
+
+/**
+ * Validates that every body-only interchangeable-lens projector head has a valid compatible lens selected.
+ */
+export function validateProjectorLensAssignment(
+  project: Pick<VeldLuxProject, 'projectors'>,
+): { valid: boolean; issues: string[] } {
+  const issues: string[] = [];
+  for (const h of project.projectors) {
+    const resolved = resolveProjectorSpec(h.specId);
+    if (!resolved.resolved || !resolved.spec.bodyOnly) continue;
+    const lid = h.lensId !== undefined ? h.lensId : resolved.spec.defaultLensId;
+    if (!lid || !lid.trim()) {
+      issues.push(
+        `Projector "${h.name}" (${resolved.spec.brand} ${resolved.spec.model}) is body-only and has no lens selected.`,
+      );
+      continue;
+    }
+    if (resolved.spec.compatibleLenses?.length && !resolved.spec.compatibleLenses.some((l) => l.id === lid)) {
+      issues.push(
+        `Projector "${h.name}" specifies incompatible lens "${lid}" for ${resolved.spec.brand} ${resolved.spec.model}.`,
+      );
+    }
+  }
+  return { valid: issues.length === 0, issues };
 }
