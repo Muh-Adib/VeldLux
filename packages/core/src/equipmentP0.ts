@@ -1,4 +1,9 @@
-import { PROJECTOR_CATALOG, resolveEquipmentMainsDrawW, resolveProjectorSpec } from './catalog';
+import {
+  PROJECTOR_CATALOG,
+  resolveEquipmentMainsDrawW,
+  resolveProjectorSpec,
+  summarizePriceQuotes,
+} from './catalog';
 import { AUDIO_CATALOG } from './catalogs/audio';
 import {
   AVOIP_CATALOG,
@@ -19,6 +24,7 @@ import type {
   LightingSpec,
   PriceQuote,
   ProjectorHead,
+  ProjectorSpec,
   ProvenancedValue,
   SpecSource,
   StageFixture,
@@ -269,23 +275,39 @@ function auditQuotesAndSources(
   label: string,
   prices: PriceQuote[] | undefined,
   specSources: SpecSource[] | undefined,
-  isHttpUrl: (u?: string) => boolean,
+  isHttpsUrl: (u?: string) => boolean,
   errors: string[],
+  options: { nowDate?: Date; maxPriceAgeDays?: number; failOnStaleQuotes?: boolean; requireMultiSourcePrices?: boolean } = {},
 ): void {
+  const nowDate = options.nowDate ?? new Date('2026-12-11T00:00:00Z');
+  const maxAgeDays = options.maxPriceAgeDays ?? 30;
+  const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000;
+
   for (const q of prices ?? []) {
     if (!Number.isFinite(q.amount) || q.amount <= 0) {
       errors.push(`${label}: price quote amount must be > 0`);
     }
-    if (!isHttpUrl(q.sourceUrl)) {
-      errors.push(`${label}: price quote missing https sourceUrl`);
+    if (!isHttpsUrl(q.sourceUrl)) {
+      errors.push(`${label}: price quote sourceUrl must use https://`);
     }
     if (!q.sourceName?.trim() || !/^\d{4}-\d{2}-\d{2}/.test(q.checkedAt ?? '')) {
       errors.push(`${label}: price quote missing sourceName or ISO checkedAt`);
+    } else if (options.failOnStaleQuotes) {
+      const checkedMs = Date.parse(q.checkedAt);
+      if (Number.isFinite(checkedMs) && nowDate.getTime() - checkedMs > maxAgeMs) {
+        errors.push(`${label}: price quote from ${q.sourceName} is stale (${q.checkedAt} > ${maxAgeDays}d)`);
+      }
+    }
+  }
+  if (options.requireMultiSourcePrices) {
+    const summary = summarizePriceQuotes(prices, nowDate);
+    if (summary.hasIdrQuotes && summary.singleSource) {
+      errors.push(`${label}: IDR pricing relies on single-source quote only (requireMultiSourcePrices enabled)`);
     }
   }
   for (const s of specSources ?? []) {
-    if (!isHttpUrl(s.url) || !/^\d{4}-\d{2}-\d{2}/.test(s.checkedAt ?? '')) {
-      errors.push(`${label}: specSource requires https url and ISO checkedAt`);
+    if (!isHttpsUrl(s.url) || !/^\d{4}-\d{2}-\d{2}/.test(s.checkedAt ?? '')) {
+      errors.push(`${label}: specSource requires https:// url and ISO checkedAt`);
     }
   }
 }
@@ -294,12 +316,24 @@ function auditEquipmentCatalogMap(
   catalogName: string,
   catalog: Record<string, EquipmentBase>,
   requireStrict: boolean,
-  isHttpUrl: (u?: string) => boolean,
+  isHttpsUrl: (u?: string) => boolean,
   errors: string[],
+  options: { nowDate?: Date; maxPriceAgeDays?: number; failOnStaleQuotes?: boolean; requireMultiSourcePrices?: boolean } = {},
 ): void {
+  const skuOwners = new Map<string, string>();
   for (const [id, spec] of Object.entries(catalog)) {
     const label = `${catalogName}.${id}`;
-    auditQuotesAndSources(label, spec.prices, spec.specSources, isHttpUrl, errors);
+    for (const sku of spec.skus ?? []) {
+      const normSku = sku.trim().toLowerCase();
+      if (!normSku) continue;
+      const existing = skuOwners.get(normSku);
+      if (existing && existing !== id) {
+        errors.push(`${label}: duplicate SKU "${sku}" already assigned to ${existing}`);
+      } else {
+        skuOwners.set(normSku, id);
+      }
+    }
+    auditQuotesAndSources(label, spec.prices, spec.specSources, isHttpsUrl, errors, options);
     if (spec.powerW) checkProvenancedField(`${label}.powerW`, spec.powerW, errors);
     if (requireStrict) {
       if (!spec.provenance) errors.push(`${label}: missing provenance`);
@@ -311,44 +345,32 @@ function auditEquipmentCatalogMap(
   }
 }
 
-export function validateCatalogProvenance(
-  options: { requireStrictManifests?: boolean; maxPriceAgeDays?: number; nowDate?: Date } = {},
+export interface CatalogConsistencyOptions {
+  requireStrictManifests?: boolean;
+  maxPriceAgeDays?: number;
+  nowDate?: Date;
+  failOnStaleQuotes?: boolean;
+  requireMultiSourcePrices?: boolean;
+}
+
+/**
+ * C9 expanded automated catalog consistency validator:
+ * enforces throw/zoom math, aspect ratio vs pixel res, port/control parity,
+ * unique SKUs, HTTPS source/price URLs, optional quote staleness, and multi-source checks.
+ */
+export function auditCatalogConsistency(
+  catalogs: {
+    projectors?: Record<string, ProjectorSpec>;
+    equipmentMaps?: Array<[string, Record<string, EquipmentBase>]>;
+  },
+  options: CatalogConsistencyOptions = {},
 ): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
   const requireStrict = options.requireStrictManifests ?? true;
-  const isHttpUrl = (u?: string) => typeof u === 'string' && /^https?:\/\/.+/i.test(u.trim());
+  const isHttpsUrl = (u?: string) => typeof u === 'string' && /^https:\/\/.+/i.test(u.trim());
 
-  for (const [id, spec] of Object.entries(LIGHTING_CATALOG)) {
-    if (!spec.datasheetUrl) errors.push(`LIGHTING_CATALOG.${id}: missing datasheetUrl`);
-    if (requireStrict && !id.startsWith('generic-') && !id.startsWith('unknown-') && !isHttpUrl(spec.datasheetUrl)) {
-      errors.push(`LIGHTING_CATALOG.${id}: non-generic entry must have https datasheetUrl`);
-    }
-    checkProvenancedField(`LIGHTING.${id}.lumens`, spec.lumens, errors);
-    checkProvenancedField(`LIGHTING.${id}.powerWattsMax`, spec.powerWattsMax, errors);
-    checkProvenancedField(`LIGHTING.${id}.beamAngleDeg`, spec.beamAngleDeg, errors);
-    checkProvenancedField(`LIGHTING.${id}.fieldAngleDeg`, spec.fieldAngleDeg, errors);
-  }
-  for (const [id, spec] of Object.entries(LED_WALL_CATALOG)) {
-    if (!spec.datasheetUrl) errors.push(`LED_WALL_CATALOG.${id}: missing datasheetUrl`);
-    if (requireStrict && !spec.brand.endsWith('-Class') && !isHttpUrl(spec.datasheetUrl)) {
-      errors.push(`LED_WALL_CATALOG.${id}: real brand entry must have https datasheetUrl`);
-    }
-    checkProvenancedField(`LED.${id}.pixelPitchMm`, spec.pixelPitchMm, errors);
-    checkProvenancedField(`LED.${id}.weightKgPerCabinet`, spec.weightKgPerCabinet, errors);
-    checkProvenancedField(`LED.${id}.powerWPerCabinetMax`, spec.powerWPerCabinetMax, errors);
-    checkProvenancedField(`LED.${id}.brightnessNitMax`, spec.brightnessNitMax, errors);
-    checkProvenancedField(`LED.${id}.processorBandwidthMbps`, spec.processorBandwidthMbps, errors);
-  }
-  for (const [id, spec] of Object.entries(ATMOSPHERE_CATALOG)) {
-    if (!spec.datasheetUrl) errors.push(`ATMOSPHERE_CATALOG.${id}: missing datasheetUrl`);
-    if (requireStrict && !id.startsWith('generic-') && !isHttpUrl(spec.datasheetUrl)) {
-      errors.push(`ATMOSPHERE_CATALOG.${id}: non-generic entry must have https datasheetUrl`);
-    }
-    checkProvenancedField(`ATMOSPHERE.${id}.outputM3Min`, spec.outputM3Min, errors);
-    checkProvenancedField(`ATMOSPHERE.${id}.warmupTimeMin`, spec.warmupTimeMin, errors);
-    checkProvenancedField(`ATMOSPHERE.${id}.powerWattsMax`, spec.powerWattsMax, errors);
-  }
-  for (const [id, spec] of Object.entries(PROJECTOR_CATALOG)) {
+  const projectorSkus = new Map<string, string>();
+  for (const [id, spec] of Object.entries(catalogs.projectors ?? {})) {
     if (spec.throwRatioMin <= 0 || spec.throwRatioMax < spec.throwRatioMin) {
       errors.push(`PROJECTOR.${id}: invalid throw ratio bounds`);
     }
@@ -358,20 +380,52 @@ export function validateCatalogProvenance(
     if (spec.resX <= 0 || spec.resY <= 0) {
       errors.push(`PROJECTOR.${id}: invalid resolution`);
     }
+    if (spec.aspectRatioLabel) {
+      const m = spec.aspectRatioLabel.match(/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/);
+      if (m && spec.resY > 0) {
+        const expectedRatio = Number(m[1]) / Number(m[2]);
+        const actualRatio = spec.resX / spec.resY;
+        if (Math.abs(expectedRatio - actualRatio) > 0.08) {
+          errors.push(
+            `PROJECTOR.${id}: aspectRatioLabel "${spec.aspectRatioLabel}" (${expectedRatio.toFixed(2)}) mismatches resolution ${spec.resX}x${spec.resY} (${actualRatio.toFixed(2)})`,
+          );
+        }
+      }
+    }
     if (spec.opticalZoom && spec.throwRatioMin > 0 && id !== 'custom-free-lens') {
       const ratio = spec.throwRatioMax / spec.throwRatioMin;
       if (Math.abs(ratio - spec.opticalZoom) > 0.25 && spec.lensType !== 'fixed') {
         errors.push(`PROJECTOR.${id}: throwRatioMax/Min (${ratio.toFixed(2)}) inconsistent with opticalZoom (${spec.opticalZoom})`);
       }
     }
-    auditQuotesAndSources(`PROJECTOR.${id}`, spec.prices, spec.specSources, isHttpUrl, errors);
+    if (spec.ports?.length && spec.control) {
+      if (
+        spec.control.lan &&
+        !spec.ports.some((p) => /rj45|hdbaset|ethernet|lan/i.test(`${p.connector} ${p.max ?? ''}`))
+      ) {
+        errors.push(`PROJECTOR.${id}: control.lan=true but no RJ45/HDBaseT/Ethernet port declared in ports[]`);
+      }
+      if (
+        spec.control.rs232 &&
+        !spec.ports.some((p) => /rs-?232|serial/i.test(`${p.connector} ${p.max ?? ''}`))
+      ) {
+        errors.push(`PROJECTOR.${id}: control.rs232=true but no RS-232 port declared in ports[]`);
+      }
+    }
+    for (const sku of spec.skus ?? []) {
+      const normSku = sku.trim().toLowerCase();
+      if (!normSku) continue;
+      const existing = projectorSkus.get(normSku);
+      if (existing && existing !== id) {
+        errors.push(`PROJECTOR.${id}: duplicate SKU "${sku}" already assigned to ${existing}`);
+      } else {
+        projectorSkus.set(normSku, id);
+      }
+    }
+    auditQuotesAndSources(`PROJECTOR.${id}`, spec.prices, spec.specSources, isHttpsUrl, errors, options);
     if (requireStrict && id !== 'custom-free-lens') {
-      if (!spec.provenance) {
-        errors.push(`PROJECTOR.${id}: missing provenance`);
-      }
-      if (!spec.sourceRef?.trim()) {
-        errors.push(`PROJECTOR.${id}: missing sourceRef`);
-      }
+      if (!spec.provenance) errors.push(`PROJECTOR.${id}: missing provenance`);
+      if (!spec.sourceRef?.trim()) errors.push(`PROJECTOR.${id}: missing sourceRef`);
       if (spec.provenance === 'manufacturer-verified') {
         if (!spec.specSources || spec.specSources.length === 0) {
           errors.push(`PROJECTOR.${id}: manufacturer-verified entry missing specSources URL(s)`);
@@ -383,6 +437,51 @@ export function validateCatalogProvenance(
     }
   }
 
+  for (const [name, map] of catalogs.equipmentMaps ?? []) {
+    auditEquipmentCatalogMap(name, map, requireStrict, isHttpsUrl, errors, options);
+  }
+
+  return { valid: errors.length === 0, errors };
+}
+
+export function validateCatalogProvenance(
+  options: CatalogConsistencyOptions = {},
+): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  const requireStrict = options.requireStrictManifests ?? true;
+  const isHttpsUrl = (u?: string) => typeof u === 'string' && /^https:\/\/.+/i.test(u.trim());
+
+  for (const [id, spec] of Object.entries(LIGHTING_CATALOG)) {
+    if (!spec.datasheetUrl) errors.push(`LIGHTING_CATALOG.${id}: missing datasheetUrl`);
+    if (requireStrict && !id.startsWith('generic-') && !id.startsWith('unknown-') && !isHttpsUrl(spec.datasheetUrl)) {
+      errors.push(`LIGHTING_CATALOG.${id}: non-generic entry must have https datasheetUrl`);
+    }
+    checkProvenancedField(`LIGHTING.${id}.lumens`, spec.lumens, errors);
+    checkProvenancedField(`LIGHTING.${id}.powerWattsMax`, spec.powerWattsMax, errors);
+    checkProvenancedField(`LIGHTING.${id}.beamAngleDeg`, spec.beamAngleDeg, errors);
+    checkProvenancedField(`LIGHTING.${id}.fieldAngleDeg`, spec.fieldAngleDeg, errors);
+  }
+  for (const [id, spec] of Object.entries(LED_WALL_CATALOG)) {
+    if (!spec.datasheetUrl) errors.push(`LED_WALL_CATALOG.${id}: missing datasheetUrl`);
+    if (requireStrict && !spec.brand.endsWith('-Class') && !isHttpsUrl(spec.datasheetUrl)) {
+      errors.push(`LED_WALL_CATALOG.${id}: real brand entry must have https datasheetUrl`);
+    }
+    checkProvenancedField(`LED.${id}.pixelPitchMm`, spec.pixelPitchMm, errors);
+    checkProvenancedField(`LED.${id}.weightKgPerCabinet`, spec.weightKgPerCabinet, errors);
+    checkProvenancedField(`LED.${id}.powerWPerCabinetMax`, spec.powerWPerCabinetMax, errors);
+    checkProvenancedField(`LED.${id}.brightnessNitMax`, spec.brightnessNitMax, errors);
+    checkProvenancedField(`LED.${id}.processorBandwidthMbps`, spec.processorBandwidthMbps, errors);
+  }
+  for (const [id, spec] of Object.entries(ATMOSPHERE_CATALOG)) {
+    if (!spec.datasheetUrl) errors.push(`ATMOSPHERE_CATALOG.${id}: missing datasheetUrl`);
+    if (requireStrict && !id.startsWith('generic-') && !isHttpsUrl(spec.datasheetUrl)) {
+      errors.push(`ATMOSPHERE_CATALOG.${id}: non-generic entry must have https datasheetUrl`);
+    }
+    checkProvenancedField(`ATMOSPHERE.${id}.outputM3Min`, spec.outputM3Min, errors);
+    checkProvenancedField(`ATMOSPHERE.${id}.warmupTimeMin`, spec.warmupTimeMin, errors);
+    checkProvenancedField(`ATMOSPHERE.${id}.powerWattsMax`, spec.powerWattsMax, errors);
+  }
+
   for (const [id, s] of Object.entries(SENSOR_CATALOG)) {
     checkProvenancedField(`SENSOR.${id}.fovHDeg`, s.fovHDeg, errors);
     checkProvenancedField(`SENSOR.${id}.fovVDeg`, s.fovVDeg, errors);
@@ -392,15 +491,25 @@ export function validateCatalogProvenance(
       errors.push(`SENSOR.${id}: rangeMaxM < rangeMinM`);
     }
   }
-  auditEquipmentCatalogMap('SENSOR_CATALOG', SENSOR_CATALOG, requireStrict, isHttpUrl, errors);
-  auditEquipmentCatalogMap('MEDIA_SERVER_CATALOG', MEDIA_SERVER_CATALOG, requireStrict, isHttpUrl, errors);
-  auditEquipmentCatalogMap('DISPLAY_CONTROLLER_CATALOG', DISPLAY_CONTROLLER_CATALOG, requireStrict, isHttpUrl, errors);
-  auditEquipmentCatalogMap('AVOIP_CATALOG', AVOIP_CATALOG, requireStrict, isHttpUrl, errors);
-  auditEquipmentCatalogMap('SWITCH_CATALOG', SWITCH_CATALOG, requireStrict, isHttpUrl, errors);
-  auditEquipmentCatalogMap('CONTROL_DEVICE_CATALOG', CONTROL_DEVICE_CATALOG, requireStrict, isHttpUrl, errors);
-  auditEquipmentCatalogMap('CABLE_CATALOG', CABLE_CATALOG, requireStrict, isHttpUrl, errors);
-  auditEquipmentCatalogMap('POWER_CATALOG', POWER_CATALOG, requireStrict, isHttpUrl, errors);
-  auditEquipmentCatalogMap('AUDIO_CATALOG', AUDIO_CATALOG, requireStrict, isHttpUrl, errors);
+
+  const consistency = auditCatalogConsistency(
+    {
+      projectors: PROJECTOR_CATALOG,
+      equipmentMaps: [
+        ['SENSOR_CATALOG', SENSOR_CATALOG],
+        ['MEDIA_SERVER_CATALOG', MEDIA_SERVER_CATALOG],
+        ['DISPLAY_CONTROLLER_CATALOG', DISPLAY_CONTROLLER_CATALOG],
+        ['AVOIP_CATALOG', AVOIP_CATALOG],
+        ['SWITCH_CATALOG', SWITCH_CATALOG],
+        ['CONTROL_DEVICE_CATALOG', CONTROL_DEVICE_CATALOG],
+        ['CABLE_CATALOG', CABLE_CATALOG],
+        ['POWER_CATALOG', POWER_CATALOG],
+        ['AUDIO_CATALOG', AUDIO_CATALOG],
+      ],
+    },
+    options,
+  );
+  errors.push(...consistency.errors);
 
   return { valid: errors.length === 0, errors };
 }

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
+  auditCatalogConsistency,
   computeEquipmentInventory,
   computeKeystonePixelRetention,
   createProjectFromPreset,
@@ -387,5 +388,104 @@ describe('Phase 1 — Catalog integrity, explicit unresolved specs & keystone pi
     expect(captiva.status).toBe('deprecated');
     expect(captiva.provenance).toBe('estimated');
     expect(searchCatalog('captiva', { verifiedOnly: true }).totalCount).toBe(0);
+  });
+
+  test('C9: auditCatalogConsistency detects aspect ratio mismatch, port/control parity, duplicate SKUs, stale quotes, http URLs & single-source prices', () => {
+    const baseProj = resolveProjectorSpec('epson-eb-l210sf').spec;
+
+    // 1. aspectRatioLabel vs resX/resY mismatch
+    const badAspect = auditCatalogConsistency({
+      projectors: { bad1: { ...baseProj, id: 'bad1', resX: 1920, resY: 1080, aspectRatioLabel: '4:3' } },
+    });
+    expect(badAspect.valid).toBe(false);
+    expect(badAspect.errors.some((e) => e.includes('aspectRatioLabel'))).toBe(true);
+
+    // 2. control vs ports parity
+    const badCtrl = auditCatalogConsistency({
+      projectors: {
+        bad2: {
+          ...baseProj,
+          id: 'bad2',
+          ports: [{ connector: 'HDMI', direction: 'in', count: 1, signal: 'video' }],
+          control: { pjlink: 'class2', lan: true, rs232: true },
+        },
+      },
+    });
+    expect(badCtrl.valid).toBe(false);
+    expect(badCtrl.errors.some((e) => e.includes('control.lan'))).toBe(true);
+    expect(badCtrl.errors.some((e) => e.includes('control.rs232'))).toBe(true);
+
+    // 3. duplicate SKU across two distinct IDs
+    const dupSku = auditCatalogConsistency({
+      projectors: {
+        pA: { ...baseProj, id: 'pA', skus: ['DUP-SKU-1'] },
+        pB: { ...baseProj, id: 'pB', skus: ['DUP-SKU-1'] },
+      },
+    });
+    expect(dupSku.valid).toBe(false);
+    expect(dupSku.errors.some((e) => e.toLowerCase().includes('duplicate sku'))).toBe(true);
+
+    // 4. stale price quote
+    const stale = auditCatalogConsistency(
+      {
+        projectors: {
+          stale1: {
+            ...baseProj,
+            id: 'stale1',
+            prices: [
+              {
+                amount: 10_000_000,
+                currency: 'IDR',
+                priceType: 'retail',
+                sourceUrl: 'https://example.com/1',
+                sourceName: 'Store 1',
+                checkedAt: '2026-10-01',
+              },
+            ],
+          },
+        },
+      },
+      { nowDate: new Date('2026-12-11T00:00:00Z'), failOnStaleQuotes: true },
+    );
+    expect(stale.valid).toBe(false);
+    expect(stale.errors.some((e) => e.toLowerCase().includes('stale'))).toBe(true);
+
+    // 5. non-https URL rejected
+    const insecureUrl = auditCatalogConsistency({
+      projectors: {
+        http1: {
+          ...baseProj,
+          id: 'http1',
+          specSources: [{ url: 'http://insecure.example.com/spec', kind: 'official', checkedAt: '2026-12-11' }],
+        },
+      },
+    });
+    expect(insecureUrl.valid).toBe(false);
+    expect(insecureUrl.errors.some((e) => e.includes('https://'))).toBe(true);
+
+    // 6. requireMultiSourcePrices flags single-source priced entries
+    const singleSrc = auditCatalogConsistency(
+      {
+        projectors: {
+          s1: {
+            ...baseProj,
+            id: 's1',
+            prices: [
+              {
+                amount: 38_192_880,
+                currency: 'IDR',
+                priceType: 'marketplace',
+                sourceUrl: 'https://example.com/solo',
+                sourceName: 'Solo Store',
+                checkedAt: '2026-12-11',
+              },
+            ],
+          },
+        },
+      },
+      { requireMultiSourcePrices: true },
+    );
+    expect(singleSrc.valid).toBe(false);
+    expect(singleSrc.errors.some((e) => e.toLowerCase().includes('single-source'))).toBe(true);
   });
 });

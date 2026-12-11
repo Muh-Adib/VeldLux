@@ -17,7 +17,12 @@ import {
 } from '../packages/core/src';
 
 const strict = process.argv.includes('--strict');
-const audit = validateCatalogProvenance({ requireStrictManifests: strict });
+const requireMultiSource = process.argv.includes('--require-multi-source');
+const audit = validateCatalogProvenance({
+  requireStrictManifests: strict,
+  failOnStaleQuotes: strict,
+  requireMultiSourcePrices: requireMultiSource,
+});
 
 const infraCount =
   Object.keys(MEDIA_SERVER_CATALOG).length +
