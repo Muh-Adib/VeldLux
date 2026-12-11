@@ -1829,6 +1829,7 @@ export const App: React.FC = () => {
             onUpdateScaleFigure={(figure) =>
               dispatch({ type: 'UPSERT_SCALE_FIGURES', figures: [figure] })
             }
+            onSetRackPosition={(position) => dispatch({ type: 'SET_RACK_POSITION', position })}
             onAddScaleFigure={handleAddScaleFigure}
             onCycleProjector={cycleProjector}
             onFocusInspector={focusInspectorPanel}
@@ -2085,6 +2086,7 @@ export const App: React.FC = () => {
               onSetInfrastructureMethod={(method, powerControl) =>
                 dispatch({ type: 'SET_INFRASTRUCTURE_METHOD', method, powerControl })
               }
+              onSetRackPosition={(position) => dispatch({ type: 'SET_RACK_POSITION', position })}
               onUpsertLedWalls={(ledWalls) => dispatch({ type: 'UPSERT_LED_WALLS', ledWalls })}
               onDeleteLedWall={(id) => dispatch({ type: 'DELETE_LED_WALL', id })}
               onSetProjectorMedia={(projectorId, mediaMode, mediaUrl, mediaName, fitMode, mediaKind) =>

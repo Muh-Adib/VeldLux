@@ -21,6 +21,7 @@ import {
   packProjectorsForGpu,
   PROJECTOR_CATALOG,
   resolveProjectorMediaSlots,
+  resolveRackPosition,
   resolveStageDatum,
   resolveVenueFloorZones,
   sampleAcousticSplGrid,
@@ -126,6 +127,7 @@ interface Viewport3DProps {
   focusSelectedTick?: number;
   onFocusSelected?: () => void;
   onUpdateScaleFigure?: (figure: ScaleFigure) => void;
+  onSetRackPosition?: (position: Vec3 | undefined) => void;
   onAddScaleFigure?: (kind?: ScaleFigure['kind']) => void;
   onCycleProjector?: (dir: -1 | 1) => void;
   onFocusInspector?: () => void;
@@ -1933,6 +1935,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   focusSelectedTick = 0,
   onFocusSelected,
   onUpdateScaleFigure,
+  onSetRackPosition,
   onAddScaleFigure,
   onCycleProjector,
   onFocusInspector,
@@ -2253,8 +2256,43 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           onUpdateProjector={onUpdateProjector}
           onUpdateFixture={onUpdateFixture}
           onUpdateScaleFigure={onUpdateScaleFigure}
+          onUpdateRackPosition={onSetRackPosition}
           onDraggingChange={setGizmoDragging}
         />
+
+        {/* D1: Selectable & Draggable 3D AV Rack Marker */}
+        {(effectiveProject.avRig ||
+          effectiveProject.rackPosition ||
+          effectiveProject.projectors.length > 0) &&
+          (() => {
+            const rp = resolveRackPosition(effectiveProject);
+            const isRackSel = selectedId === '__av_rack__';
+            return (
+              <group
+                name="av-rack-marker"
+                position={[rp.x, rp.y, rp.z]}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelect('__av_rack__');
+                }}
+              >
+                <mesh>
+                  <boxGeometry args={[0.6, 1.35, 0.8]} />
+                  <meshStandardMaterial
+                    color="#15171C"
+                    emissive={isRackSel ? '#FF7849' : '#67E8F9'}
+                    emissiveIntensity={isRackSel ? 0.8 : 0.28}
+                    roughness={0.5}
+                    metalness={0.4}
+                  />
+                </mesh>
+                <mesh position={[0, 0.45, 0.41]}>
+                  <boxGeometry args={[0.48, 0.04, 0.01]} />
+                  <meshBasicMaterial color={isRackSel ? '#FF7849' : '#2EE6A6'} />
+                </mesh>
+              </group>
+            );
+          })()}
 
         {/* F-09 3D Stage Datum Crosshair Gizmo (shown only during Step 1 Venue calibration when no object is selected) */}
         {!selectedId &&

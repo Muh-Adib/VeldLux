@@ -29,6 +29,7 @@ import {
   ProjectStore,
   resolveDefaultAtmosphereSettings,
   resolveProjectorSpec,
+  resolveRackPosition,
   resolveVenueFloorZones,
   sampleAcousticSplGrid,
   sampleLensView13Pt,
@@ -46,7 +47,7 @@ import {
 import { z } from 'zod';
 import { registerLoadedVenueAsset, startLiveSyncBridge } from './bridge';
 
-export const MCP_TOOL_COUNT = 37;
+export const MCP_TOOL_COUNT = 38;
 
 export function registerVeldLuxTools(server: McpServer, store: ProjectStore): McpServer {
 
@@ -1796,6 +1797,70 @@ server.tool(
           {
             type: 'text',
             text: JSON.stringify(report, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    'set_rack_position',
+    'Set or reset the 3D AV Rack / server corner coordinate (in meters) used for orthogonal cable-run estimation.',
+    {
+      x: z.number().finite().min(-1000).max(1000).optional(),
+      y: z.number().finite().min(-100).max(200).optional(),
+      z: z.number().finite().min(-1000).max(1000).optional(),
+      resetToDefault: z.boolean().optional(),
+    },
+    async ({ x, y, z: zCoord, resetToDefault }) => {
+      if (resetToDefault) {
+        store.dispatch({ type: 'SET_RACK_POSITION', position: undefined });
+        const next = store.getState();
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                {
+                  revision: next.revision,
+                  rackPosition: null,
+                  effectiveRackPosition: resolveRackPosition(next),
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      }
+      if (x === undefined || y === undefined || zCoord === undefined) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                error: 'Provide finite x, y, z coordinates in meters, or set resetToDefault: true.',
+              }),
+            },
+          ],
+        };
+      }
+      const position = { x, y, z: zCoord };
+      store.dispatch({ type: 'SET_RACK_POSITION', position });
+      const next = store.getState();
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                revision: next.revision,
+                rackPosition: next.rackPosition,
+                effectiveRackPosition: resolveRackPosition(next),
+              },
+              null,
+              2,
+            ),
           },
         ],
       };

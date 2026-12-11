@@ -19,12 +19,14 @@ import {
   INFRASTRUCTURE_METHOD_LABELS,
   inventoryToCsv,
   POWER_CONTROL_LABELS,
+  resolveRackPosition,
   sampleAcousticSplGrid,
   simulateStageLightingScenario,
   validateDmxPatch,
   type EquipmentInventoryLine,
   type InfrastructureMethod,
   type PowerControlMethod,
+  type Vec3,
   type VeldLuxProject,
 } from '@veldlux/core';
 import {
@@ -59,7 +61,17 @@ export const EquipmentInventoryPanel: React.FC<{
   /** Revision label stamped into the CSV/ZIP meta rows for traceability. */
   revision?: string;
   onSetInfrastructureMethod?: (method: InfrastructureMethod, powerControl?: PowerControlMethod) => void;
-}> = ({ fixtures, projectors, project, revision, onSetInfrastructureMethod }) => {
+  onSetRackPosition?: (position: Vec3 | undefined) => void;
+  onSelectObject?: (id: string | null) => void;
+}> = ({
+  fixtures,
+  projectors,
+  project,
+  revision,
+  onSetInfrastructureMethod,
+  onSetRackPosition,
+  onSelectObject,
+}) => {
   const effectiveRevision = revision ?? `r${project.revision ?? 1}`;
   const inv = buildProjectInventory({
     ...project,
@@ -83,6 +95,7 @@ export const EquipmentInventoryPanel: React.FC<{
     (project.sensors?.length ?? 0) > 0 ? auditSensorCoverage(project) : null;
   const activeMethod: InfrastructureMethod = project.avRig?.method ?? signalAudit.method;
   const activePowerControl: PowerControlMethod = project.avRig?.powerControl ?? signalAudit.powerControl;
+  const rackPos = resolveRackPosition(project);
 
   const snapshotDate = new Date().toISOString().slice(0, 10);
   const download = (data: Uint8Array | string, filename: string, mime: string) => {
@@ -334,6 +347,59 @@ export const EquipmentInventoryPanel: React.FC<{
             {f.message}
           </div>
         ))}
+        <div
+          data-testid="av-rack-position-controls"
+          className="space-y-1 rounded-lg border border-white/[0.06] bg-[#0C0D10]/80 p-1.5"
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[9px] font-semibold uppercase tracking-wider text-[#A6ABB8]">
+              AV Rack Origin (m) {project.rackPosition ? '· Custom' : '· Corner Default'}
+            </span>
+            <div className="flex items-center gap-1">
+              {onSelectObject && (
+                <button
+                  type="button"
+                  data-testid="select-av-rack-3d"
+                  onClick={() => onSelectObject('__av_rack__')}
+                  className="rounded border border-[#67E8F9]/35 bg-[#67E8F9]/10 px-1.5 py-0.5 text-[9px] text-[#67E8F9] hover:bg-[#67E8F9]/20"
+                >
+                  Select 3D
+                </button>
+              )}
+              {project.rackPosition && onSetRackPosition && (
+                <button
+                  type="button"
+                  data-testid="reset-av-rack-pos"
+                  onClick={() => onSetRackPosition(undefined)}
+                  className="rounded border border-white/[0.12] px-1.5 py-0.5 text-[9px] text-[#A6ABB8] hover:text-[#F5F6FA]"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-1">
+            {(['x', 'y', 'z'] as const).map((axis) => (
+              <label key={axis} className="block">
+                <span className="text-[8px] uppercase text-[#707584]">{axis}</span>
+                <input
+                  type="number"
+                  step={0.5}
+                  aria-label={`AV Rack ${axis.toUpperCase()} (m)`}
+                  data-testid={`av-rack-${axis}`}
+                  disabled={!onSetRackPosition}
+                  value={Number(rackPos[axis].toFixed(2))}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (!Number.isFinite(v) || !onSetRackPosition) return;
+                    onSetRackPosition({ ...rackPos, [axis]: v });
+                  }}
+                  className="w-full rounded border border-white/[0.1] bg-[#15171C] px-1 py-0.5 font-mono text-[10px] text-[#F5F6FA] disabled:opacity-50"
+                />
+              </label>
+            ))}
+          </div>
+        </div>
       </div>
 
       {acousticReport && audioAudit && (

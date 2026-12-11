@@ -113,9 +113,17 @@ function estimateCableLengthM(a: Vec3, b: Vec3, slackFactor = 1.2): number {
   return Math.round(raw * 10) / 10;
 }
 
-function defaultRackOrigin(project: VeldLuxProject): Vec3 {
+export function defaultRackOrigin(project: VeldLuxProject): Vec3 {
   const { min } = project.venue.bounds;
   return { x: min.x + 1.0, y: min.y + 1.0, z: min.z + 1.0 };
+}
+
+/**
+ * Resolves the authoritative 3D AV Rack coordinate (user-placed `project.rackPosition`
+ * or the fallback corner origin derived from venue bounds).
+ */
+export function resolveRackPosition(project: VeldLuxProject): Vec3 {
+  return project.rackPosition ?? defaultRackOrigin(project);
 }
 
 function findSpec(specId?: string): EquipmentBase | undefined {
@@ -160,7 +168,7 @@ export function synthesizeAvRigForProject(
 ): AvRigState {
   const powerControl = options.powerControl ?? 'pjlink';
   const standbyCommunicationOn = options.standbyCommunicationOn ?? powerControl === 'pjlink';
-  const rack = options.rackPosition ?? project.rackPosition ?? defaultRackOrigin(project);
+  const rack = options.rackPosition ?? resolveRackPosition(project);
   const nodes: AvRigNode[] = [];
   const links: AvRigLink[] = [];
 

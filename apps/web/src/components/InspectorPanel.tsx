@@ -42,6 +42,7 @@ import {
   type ScreenGroup,
   type StageDatum,
   type StageFixture,
+  type Vec3,
   type VeldLuxProject,
 } from '@veldlux/core';
 import { snapToGrid } from '../lib/localSettings';
@@ -61,6 +62,7 @@ interface InspectorPanelProps {
   onUpdateGroup: (grp: ScreenGroup) => void;
   onSetStageDatum?: (datum: StageDatum) => void;
   onSetInfrastructureMethod?: (method: InfrastructureMethod, powerControl?: PowerControlMethod) => void;
+  onSetRackPosition?: (position: Vec3 | undefined) => void;
   onUpsertLedWalls?: (walls: LedWallGroup[]) => void;
   onDeleteLedWall?: (id: string) => void;
   onSetProjectorMedia?: (
@@ -103,6 +105,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onUpdateGroup,
   onSetStageDatum,
   onSetInfrastructureMethod,
+  onSetRackPosition,
   onUpsertLedWalls,
   onDeleteLedWall,
   onSetProjectorMedia,
@@ -361,6 +364,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           projectors={project.projectors}
           project={project}
           onSetInfrastructureMethod={onSetInfrastructureMethod}
+          onSetRackPosition={onSetRackPosition}
+          onSelectObject={onSelectObject}
         />
 
         {/* F-09 Interactive Stage Datum Editor */}
