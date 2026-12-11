@@ -356,4 +356,86 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
     expect(unknownVid.avSkewMs).toBeNull();
     expect(unknownVid.avSyncStatus).toBe('unknown');
   });
+
+  test('B4: aligns speaker acoustic delays independently per audience zone via servesZoneId', () => {
+    const project = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    project.audienceZones = [
+      {
+        id: 'zone-main',
+        name: 'Main Floor',
+        polygonXZ: [
+          { x: 0, z: 6 },
+          { x: 10, z: 6 },
+          { x: 10, z: 14 },
+          { x: 0, z: 14 },
+        ],
+      },
+      {
+        id: 'zone-balcony',
+        name: 'Balcony Fill',
+        polygonXZ: [
+          { x: 0, z: 18 },
+          { x: 10, z: 18 },
+          { x: 10, z: 26 },
+          { x: 0, z: 26 },
+        ],
+      },
+    ];
+
+    project.fixtures = [
+      hydrateStageFixture({
+        id: 'main-far',
+        name: 'Main Far',
+        kind: 'audio-speaker',
+        specId: 'jbl-eon712',
+        servesZoneId: 'zone-main',
+        position: { x: 5, y: 3, z: 0 }, // 10 m to centroid (5,10)
+        target: { x: 5, y: 1.5, z: 10 },
+      }),
+      hydrateStageFixture({
+        id: 'main-near',
+        name: 'Main Near',
+        kind: 'audio-speaker',
+        specId: 'jbl-eon712',
+        servesZoneId: 'zone-main',
+        position: { x: 5, y: 3, z: 6.57 }, // 3.43 m closer to zone-main centroid
+        target: { x: 5, y: 1.5, z: 10 },
+      }),
+      hydrateStageFixture({
+        id: 'balc-far',
+        name: 'Balcony Far',
+        kind: 'audio-speaker',
+        specId: 'jbl-eon712',
+        servesZoneId: 'zone-balcony',
+        position: { x: 5, y: 4, z: 10 }, // ~12 m to centroid (5,22)
+        target: { x: 5, y: 1.5, z: 22 },
+      }),
+      hydrateStageFixture({
+        id: 'balc-near',
+        name: 'Balcony Near',
+        kind: 'audio-speaker',
+        specId: 'jbl-eon712',
+        servesZoneId: 'zone-balcony',
+        position: { x: 5, y: 4, z: 18 }, // closer to zone-balcony centroid
+        target: { x: 5, y: 1.5, z: 22 },
+      }),
+    ];
+
+    const report = auditAudioChain(project);
+    const mainFar = report.delays.find((d) => d.fixtureId === 'main-far');
+    const mainNear = report.delays.find((d) => d.fixtureId === 'main-near');
+    const balcFar = report.delays.find((d) => d.fixtureId === 'balc-far');
+    const balcNear = report.delays.find((d) => d.fixtureId === 'balc-near');
+
+    expect(mainFar?.zoneId).toBe('zone-main');
+    expect(mainNear?.zoneId).toBe('zone-main');
+    expect(balcFar?.zoneId).toBe('zone-balcony');
+    expect(balcNear?.zoneId).toBe('zone-balcony');
+
+    // Both zones independently set their farthest serving speaker to 0 ms
+    expect(mainFar?.acousticDelayMs).toBe(0);
+    expect(mainNear?.acousticDelayMs).toBeGreaterThan(10);
+    expect(balcFar?.acousticDelayMs).toBe(0);
+    expect(balcNear?.acousticDelayMs).toBeGreaterThan(15);
+  });
 });

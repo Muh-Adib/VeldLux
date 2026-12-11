@@ -77,6 +77,7 @@ export function hydrateStageFixture(
     coverageAngleDeg: partial.coverageAngleDeg ?? audioSpec?.coverageHDeg?.value ?? undefined,
     ...(partial.ampChannelId ? { ampChannelId: partial.ampChannelId } : {}),
     ...(partial.tapW !== undefined ? { tapW: partial.tapW } : {}),
+    ...(partial.servesZoneId ? { servesZoneId: partial.servesZoneId } : {}),
   };
 }
 

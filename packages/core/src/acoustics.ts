@@ -44,6 +44,7 @@ export interface AcousticSimulationReport {
 export interface AudioAlignmentDelay {
   fixtureId: string;
   label: string;
+  zoneId?: string;
   distanceToRefM: number;
   acousticDelayMs: number;
 }
@@ -91,6 +92,7 @@ export interface AudioChainAuditOptions {
   ampLatencyMs?: number;
   videoChainLatencyMs?: number;
   referenceListenerPoint?: Vec3;
+  audienceZones?: AudienceZone[];
 }
 
 export function resolveAudioSpecForFixture(fixture: StageFixture): AudioEquipmentSpec | undefined {
@@ -635,22 +637,45 @@ export function auditAudioChain(
     }
   }
 
-  // Time alignment & A/V sync offset budget
+  // Time alignment & A/V sync offset budget (per-zone via servesZoneId when audienceZones exist, else single refPt)
   const refPt = options.referenceListenerPoint ?? {
     x: (project.venue.bounds.min.x + project.venue.bounds.max.x) / 2,
     y: project.venue.bounds.min.y + 1.5,
     z: (project.venue.bounds.min.z + project.venue.bounds.max.z) / 2,
   };
-  const dists = speakers.map((sp) => ({
-    fixture: sp,
-    d: Math.hypot(sp.position.x - refPt.x, sp.position.y - refPt.y, sp.position.z - refPt.z),
-  }));
-  const maxD = dists.length ? Math.max(...dists.map((x) => x.d)) : 0;
-  const delays: AudioAlignmentDelay[] = dists.map(({ fixture, d }) => {
+  const zones = options.audienceZones ?? project.audienceZones ?? [];
+  const zoneRefById = new Map<string, Vec3>();
+  for (const z of zones) {
+    if (!z.polygonXZ.length) continue;
+    const cx = z.polygonXZ.reduce((s, p) => s + p.x, 0) / z.polygonXZ.length;
+    const cz = z.polygonXZ.reduce((s, p) => s + p.z, 0) / z.polygonXZ.length;
+    const offset = z.earHeightOffsetM ?? (z.posture === 'standing' ? 1.6 : z.posture === 'seated' ? 1.2 : 1.5);
+    const floorY = resolveAcousticFloorY(cx, cz, project.venue);
+    zoneRefById.set(z.id, { x: cx, y: floorY + offset, z: cz });
+  }
+
+  const dists = speakers.map((sp) => {
+    const zoneId = sp.servesZoneId && zoneRefById.has(sp.servesZoneId) ? sp.servesZoneId : undefined;
+    const targetRef = zoneId ? zoneRefById.get(zoneId)! : refPt;
+    return {
+      fixture: sp,
+      zoneId,
+      d: Math.hypot(sp.position.x - targetRef.x, sp.position.y - targetRef.y, sp.position.z - targetRef.z),
+    };
+  });
+
+  const maxDByBucket = new Map<string, number>();
+  for (const item of dists) {
+    const key = item.zoneId ?? '__global__';
+    maxDByBucket.set(key, Math.max(maxDByBucket.get(key) ?? 0, item.d));
+  }
+  const delays: AudioAlignmentDelay[] = dists.map(({ fixture, zoneId, d }) => {
+    const maxD = maxDByBucket.get(zoneId ?? '__global__') ?? d;
     const acousticDelayMs = Math.round(((Math.max(0, maxD - d)) / 343) * 1000 * 10) / 10;
     return {
       fixtureId: fixture.id,
       label: fixture.name,
+      ...(zoneId ? { zoneId } : {}),
       distanceToRefM: Math.round(d * 100) / 100,
       acousticDelayMs,
     };

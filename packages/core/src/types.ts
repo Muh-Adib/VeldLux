@@ -784,6 +784,8 @@ export interface StageFixture {
   ampChannelId?: string;
   /** Optional per-fixture 70V/100V transformer tap setting in watts. */
   tapW?: number;
+  /** Optional target audience zone ID served by this speaker for per-zone time alignment. */
+  servesZoneId?: string;
 }
 
 export interface FixtureAudit {
