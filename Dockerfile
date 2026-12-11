@@ -10,11 +10,13 @@ COPY apps/web/package.json apps/web/package.json
 
 RUN bun install --frozen-lockfile || bun install
 
-# Copy full workspace sources
+# Copy full workspace sources (and minimal .git refs from .dockerignore for builder SHA resolution only)
+COPY package.json CHANGELOG.md ./
 COPY tsconfig.base.json ./
 COPY packages/core packages/core
 COPY packages/mcp-server packages/mcp-server
 COPY apps/web apps/web
+COPY .git .git
 
 ARG SOURCE_COMMIT=unknown
 ENV SOURCE_COMMIT=${SOURCE_COMMIT}

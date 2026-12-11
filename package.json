@@ -1,7 +1,7 @@
 {
   "name": "veldlux",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -13,7 +13,9 @@
     "test:e2e": "bun test apps/web/e2e",
     "typecheck": "bun ./packages/core/node_modules/typescript/lib/tsc.js -p packages/core/tsconfig.json --noEmit && bun ./packages/mcp-server/node_modules/typescript/lib/tsc.js -p packages/mcp-server/tsconfig.json --noEmit && bun ./apps/web/node_modules/typescript/lib/tsc.js -p apps/web/tsconfig.json --noEmit",
     "mcp": "bun run packages/mcp-server/src/server.ts",
-    "mcp:daemon": "VELDLUX_BRIDGE_ONLY=1 bun run packages/mcp-server/src/server.ts"
+    "mcp:daemon": "VELDLUX_BRIDGE_ONLY=1 bun run packages/mcp-server/src/server.ts",
+    "release:check": "bun run scripts/release-check.ts",
+    "release:cut": "bun run scripts/release-cut.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.49.1",

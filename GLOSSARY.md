@@ -138,3 +138,20 @@ A configurable non-linear control-point lattice (`3×3` or higher) evaluated in 
 
 ### Show Readiness Checklist
 The 15-point pre-show verification gate covering venue datum, lens compatibility, rigging approval, clearance/occlusion, DMX/IP/power checks, luminance measurement, local media checksums, cue rehearsal, offline recovery, and Technical Lead / Show Caller sign-off.
+
+## Release & Roadmap Governance
+
+### Release Version
+The public SemVer (`MAJOR.MINOR.PATCH`) identifier assigned to a shipped build of PrismLux Studio, shared across workspace package manifests, `CHANGELOG.md`, `/version.json`, and annotated git tags (`vX.Y.Z`). _Avoid calling a raw commit hash or an internal saved-scene number a release version._
+
+### Build Revision
+The 7-character git commit SHA (plus build timestamp) embedded into runtime artifacts (`/version.json` and the top-bar badge) to trace a live staging or release deployment back to an exact source revision. _Avoid using `dev` or `unknown` on deployed artifacts or conflating build revision with SemVer._
+
+### Project Snapshot Version
+A user-authored or auto-saved checkpoint inside a project scene file (`.flx` / LiveSync history) capturing projection state rollback points within a single show. _Avoid confusing scene-level snapshots with application release tags._
+
+### Roadmap Horizon
+The time-and-commitment bucket organizing planned work in `ROADMAP.md` (`Now`, `Next`, `Later`, `Shipped`, `Dropped`), bounded by explicit WIP limits and entry/exit gates. _Avoid treating uncommitted `Later` ideas as scheduled release promises._
+
+### Swap Rule
+The capacity-control discipline requiring one active `Now` item to finish (`Shipped`) or pause (`Next`/`Dropped`) before another item may enter `Now` when the `Now` WIP limit (`<= 3`) is reached. _Avoid silent scope expansion in the `Now` horizon._
