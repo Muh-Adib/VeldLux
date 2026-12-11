@@ -116,6 +116,51 @@ describe('D1: MCP set_rack_position & resolveRackPosition', () => {
         nodePatch: { label: 'Nope' },
       });
       expect(JSON.stringify(badNodeRes.json)).toContain('not found');
+
+      // E3: Exercise all equipment, signal, acoustic, and sensor MCP tools + input validation
+      const searchRes = await callMcpTool(base, 'search_equipment_catalog', {
+        query: 'epson',
+        categories: ['projector'],
+        minLumens: 4000,
+      });
+      expect(searchRes.status).toBe(200);
+      expect(JSON.stringify(searchRes.json)).toContain('epson-eb-l210sf');
+
+      const parseMcpPayload = (resp: Record<string, unknown>) => {
+        const text = (resp.result as { content?: Array<{ text?: string }> } | undefined)?.content?.[0]?.text;
+        return text ? (JSON.parse(text) as Record<string, unknown>) : resp;
+      };
+
+      const specRes = await callMcpTool(base, 'get_equipment_spec', { specId: 'chauvet-rogue-r2x-wash' });
+      expect(specRes.status).toBe(200);
+      expect(parseMcpPayload(specRes.json).resolved).toBe(true);
+
+      const missingSpecRes = await callMcpTool(base, 'get_equipment_spec', { specId: 'missing-id-xyz' });
+      expect(parseMcpPayload(missingSpecRes.json).found).toBe(false);
+
+      const sigGetRes = await callMcpTool(base, 'get_signal_chain', {});
+      expect(sigGetRes.status).toBe(200);
+      expect(JSON.stringify(sigGetRes.json)).toContain('mediaserver-gpu');
+
+      const sigAuditRes = await callMcpTool(base, 'audit_signal_chain', { method: 'avoip-sdvoe' });
+      expect(sigAuditRes.status).toBe(200);
+      expect(JSON.stringify(sigAuditRes.json)).toContain('avoip-sdvoe');
+
+      const splRes = await callMcpTool(base, 'simulate_acoustics', { targetSplDb: 85 });
+      expect(splRes.status).toBe(200);
+      expect(JSON.stringify(splRes.json)).toContain('estimated:simulation');
+
+      const audioRes = await callMcpTool(base, 'audit_audio_chain', { videoChainLatencyMs: 25 });
+      expect(audioRes.status).toBe(200);
+      expect(JSON.stringify(audioRes.json)).toContain('limitations');
+
+      const sensorRes = await callMcpTool(base, 'audit_sensor_coverage', { surfaceTarget: 'both' });
+      expect(sensorRes.status).toBe(200);
+      expect(JSON.stringify(sensorRes.json)).toContain('calibrationTasks');
+
+      // Out-of-bounds Zod validation rejects abusive numeric input cleanly without crashing server
+      const badBoundsRes = await callMcpTool(base, 'simulate_acoustics', { targetSplDb: 9999 });
+      expect(JSON.stringify(badBoundsRes.json).toLowerCase()).toMatch(/error|invalid|140|too_big/);
     } finally {
       bridge.server.stop(true);
     }

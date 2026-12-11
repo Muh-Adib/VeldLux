@@ -32,3 +32,22 @@
 
 - Checked `~/.agents/skills/nginjen-scrape/SKILL.md` and `scripts/nginjen.py`: requires `NGINJEN_API_KEY` env var or `~/.config/nginjen/api_key`. Both are unset in the current environment (`NGINJEN_API_KEY=UNSET`).
 - Sourcing therefore uses verified live web access (`search_web` + direct `curl` page/datasheet downloads opened and inspected directly) without bypassing credentials or inventing values. Unreachable or unverified retailer prices are explicitly left as `prices: []` and logged in `docs/data/SOURCING_BACKLOG.md`.
+
+## 4. Audit Lanjutan (E1–E3 Hardening PR #28)
+
+### E1 — UI (`EquipmentInventoryPanel`, `Viewport3D`, `InspectorPanel`, `AddProjectorPopover`)
+- **Findings fixed**:
+  1. `Viewport3D.tsx:414` retained a legacy hex `ctx.fillStyle = '#090d14'` when clearing static atlas tiles; updated to Prism Carbon `#0C0D10` (`DESIGN.md`).
+  2. `InspectorPanel.tsx:2502` previously showed `LIGHTING_CATALOG` and DMX fields for `audio-speaker` fixtures; fixed in `4535c90` to populate `AUDIO_CATALOG` and expose `ampChannelId`, `tapW`, and `servesZoneId`.
+  3. Verified `Viewport3D.tsx` GPU cleanup (`layerGeometries`, `proceduralTextures`, `staticAtlasObj`, `packedRef`, `shadowAtlasRT`, `depthMat`, `layerMaterials`, `partitionHighlightGeos`, and `AcousticSplGridOverlay` `InstancedMesh` all invoke `.dispose()` inside `useEffect` cleanups) and window/canvas event listener teardown.
+  4. Verified `AddProjectorPopover.tsx` ARIA combobox semantics (`role="dialog"`, `role="combobox"`, `aria-controls`, ArrowUp/ArrowDown/Escape keyboard navigation), full filter set, and synchronous `<select>` option synchronization.
+
+### E2 — `ProjectStore` & `LiveSync`
+- **Verified**: `avRig`, `sensors`, `rackPosition`, `audienceZones`, `audienceTestPoints`, and manual rig edits (`SET_AV_RIG_LOCKED`, `UPDATE_AV_RIG_NODE`, `UPDATE_AV_RIG_LINK`) all transition atomically through `ProjectStore.dispatch()` with 60-frame `past`/`future` undo/redo stacks and monotonic `revision` increments.
+- **Verified**: `SIMULATE_BLOCKED_COMMANDS` blocks all geometry/equipment/rig mutators when `workspaceMode === 'simulate'`.
+- **Verified**: `sync.ts` (`createInMemorySyncPair` + `applyRemoteState`) prevents `STATE_SYNC` echo loops using `originClientId` & `suppressBroadcast`, and `importFlxJson` / `exportFlxJson` preserves unknown top-level and `veldluxExtensions` fields losslessly with `schemaVersion: '2.1'`.
+- **Browser Draft Boundary**: `localStorage` draft persistence (`veldlux_studio_v2_saved_snapshot`) relies on browser quota (`try/catch` guarded); oversized binary blobs remain isolated in `veldlux-media` IndexedDB via `media-library://<assetId>`.
+
+### E3 — MCP Server Input Validation & Tool Parity (`packages/mcp-server/src/server.ts`)
+- **Hardened**: Added explicit `.max()` string lengths and `.finite().min().max()` numeric bounds to `search_equipment_catalog`, `get_equipment_spec`, `simulate_acoustics`, `audit_audio_chain`, and `audit_sensor_coverage` (alongside existing bounded schemas on `set_rack_position`, `manage_audience_zones`, and `update_av_rig`).
+- **Verified**: Unknown catalog IDs and unknown node/link IDs return structured `{ found: false }` / `{ error }` JSON responses without mutating state or leaking stack traces; automated integration tests cover all 11 equipment/signal/acoustic/sensor/rack/zone/rig tools (`MCP_TOOL_COUNT = 40`).

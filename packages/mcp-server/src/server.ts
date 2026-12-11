@@ -1518,8 +1518,8 @@ server.tool(
   'search_equipment_catalog',
   'Search VeldLux equipment catalog (projectors, sensors, infrastructure, audio) with Brand Mode facets, normalized SKU/model matching, and attribute filters.',
   {
-    query: z.string().optional(),
-    brands: z.array(z.string()).optional(),
+    query: z.string().max(160).optional(),
+    brands: z.array(z.string().max(80)).max(32).optional(),
     categories: z
       .array(
         z.enum([
@@ -1540,9 +1540,10 @@ server.tool(
           'projection-screen',
         ]),
       )
+      .max(15)
       .optional(),
-    minLumens: z.number().optional(),
-    maxThrowRatio: z.number().optional(),
+    minLumens: z.number().finite().min(0).max(500_000).optional(),
+    maxThrowRatio: z.number().finite().min(0.05).max(20).optional(),
     hasLan: z.boolean().optional(),
     pjlink: z.boolean().optional(),
     hasOpticalShift: z.boolean().optional(),
@@ -1604,7 +1605,7 @@ server.tool(
   'get_equipment_spec',
   'Get complete manufacturer-sourced specs, ports, control capabilities, source URLs, and IDR price quotes for an equipment catalog ID.',
   {
-    specId: z.string(),
+    specId: z.string().min(1).max(120),
   },
   async ({ specId }) => {
     const item = getEquipmentSpecById(specId);
@@ -1745,9 +1746,9 @@ server.tool(
   'simulate_acoustics',
   'Simulate direct-field SPL coverage across the venue audience zone (with off-axis HxV rolloff and incoherent multi-speaker summation) plus explicit physical limitations.',
   {
-    earHeightM: z.number().optional(),
-    stepM: z.number().optional(),
-    targetSplDb: z.number().optional(),
+    earHeightM: z.number().finite().min(0.1).max(20).optional(),
+    stepM: z.number().finite().min(0.25).max(20).optional(),
+    targetSplDb: z.number().finite().min(30).max(140).optional(),
   },
   async ({ earHeightM, stepM, targetSplDb }) => {
     const report = sampleAcousticSplGrid(store.getState(), { earHeightM, stepM, targetSplDb });
@@ -1766,10 +1767,10 @@ server.tool(
   'audit_audio_chain',
   'Audit loudspeakers and external amplifier headroom, low-Z parallel impedance, 70V/100V transformer tap sum, time-alignment delays (343 m/s), and A/V lip-sync budget.',
   {
-    amplifierSpecId: z.string().optional(),
-    speakersPerAmpChannel: z.number().int().min(1).optional(),
-    tapWattsPerSpeaker: z.number().positive().optional(),
-    videoChainLatencyMs: z.number().min(0).optional(),
+    amplifierSpecId: z.string().max(120).optional(),
+    speakersPerAmpChannel: z.number().int().min(1).max(64).optional(),
+    tapWattsPerSpeaker: z.number().finite().positive().max(2000).optional(),
+    videoChainLatencyMs: z.number().finite().min(0).max(5000).optional(),
   },
   async ({ amplifierSpecId, speakersPerAmpChannel, tapWattsPerSpeaker, videoChainLatencyMs }) => {
     const report = auditAudioChain(store.getState(), {
@@ -1793,7 +1794,7 @@ server.tool(
     'audit_sensor_coverage',
     'Audit 3D depth/LiDAR sensors for FOV frustum coverage, BVH line-of-sight occlusion, spatial point density (mm/px), IR ToF interference, hardware sync, and USB cable length limits.',
     {
-      earHeightM: z.number().optional(),
+      earHeightM: z.number().finite().min(0.1).max(20).optional(),
       surfaceTarget: z.enum(['floor', 'wall', 'both']).optional(),
     },
     async ({ earHeightM, surfaceTarget }) => {

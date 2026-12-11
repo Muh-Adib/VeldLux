@@ -411,7 +411,7 @@ function VenueMeshRenderer({
     if (!staticAtlasObj || staticAtlasGrid <= 0) return;
     const ctx = staticAtlasObj.canvas.getContext('2d');
     if (!ctx) return;
-    ctx.fillStyle = '#090d14';
+    ctx.fillStyle = '#0C0D10';
     ctx.fillRect(0, 0, staticAtlasObj.sizePx, staticAtlasObj.sizePx);
 
     const { atlasSlots: curAtlas, buildSlotTexture: makeTex } = slotTexInputsRef.current;
