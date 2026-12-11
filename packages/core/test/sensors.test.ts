@@ -108,4 +108,57 @@ f 13 14 15 16
     store.undo();
     expect(store.getState().sensors?.length).toBe(1);
   });
+
+  test('A8: panoramic LiDAR (hokuyo-ust-10lx 270 deg) covers 120 deg target via planar-scan model and yields positive pointSpacingMm', () => {
+    const project = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    project.venue = {
+      ...project.venue,
+      bounds: { min: { x: -6, y: 0, z: -6 }, max: { x: 6, y: 4, z: 6 } },
+      mesh: null as never,
+    };
+    const lidar: SensorHead = {
+      id: 'lidar-1',
+      name: 'Hokuyo UST-10LX',
+      specId: 'hokuyo-ust-10lx',
+      position: { x: 0, y: 1.2, z: 0 },
+      yawDeg: 0, // forward = -Z, right = +X
+      pitchDeg: 0,
+      power: true,
+      mountMode: 'floor',
+      cableLengthM: 10,
+    };
+
+    const dist = 3.0;
+    const rad120 = (120 * Math.PI) / 180;
+    const rad150 = (150 * Math.PI) / 180;
+    const pt120 = { x: dist * Math.sin(rad120), y: 1.2, z: -dist * Math.cos(rad120) };
+    const pt150 = { x: dist * Math.sin(rad150), y: 1.2, z: -dist * Math.cos(rad150) };
+
+    const cov120 = evaluateSensorHeadCoverage(lidar, project.venue, { targetPoints: [pt120] });
+    expect(cov120.evaluation.coveredCount).toBe(1);
+    expect(cov120.evaluation.coveragePct).toBe(100);
+    expect(cov120.evaluation.mmPerPxAtAvgDist).toBeNull();
+    expect(cov120.evaluation.pointSpacingMmAtAvgDist).toBeGreaterThan(0);
+
+    const cov150 = evaluateSensorHeadCoverage(lidar, project.venue, { targetPoints: [pt150] });
+    expect(cov150.evaluation.coveredCount).toBe(0);
+
+    for (const spec of Object.values(SENSOR_CATALOG)) {
+      const density = computeSensorPointDensity(spec, 3.0);
+      if (density.mmPerPx !== null) {
+        expect(Number.isFinite(density.mmPerPx)).toBe(true);
+        expect(density.mmPerPx).toBeGreaterThan(0);
+      }
+      expect(Number.isFinite(density.pointSpacingMm)).toBe(true);
+      expect(density.pointSpacingMm!).toBeGreaterThan(0);
+      expect(Number.isFinite(density.pointsPerM2)).toBe(true);
+      expect(density.pointsPerM2!).toBeGreaterThan(0);
+    }
+
+    const hokuyoDensity = computeSensorPointDensity(SENSOR_CATALOG['hokuyo-ust-10lx'], 3.0);
+    expect(hokuyoDensity.mmPerPx).toBeNull();
+    // 3000 mm * tan(0.25 deg) ≈ 13.09 mm
+    expect(hokuyoDensity.pointSpacingMm!).toBeGreaterThan(12);
+    expect(hokuyoDensity.pointSpacingMm!).toBeLessThan(14.5);
+  });
 });

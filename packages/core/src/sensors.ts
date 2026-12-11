@@ -31,6 +31,7 @@ export interface SensorHeadEvaluation {
   coveragePct: number;
   avgDistM: number | null;
   mmPerPxAtAvgDist: number | null;
+  pointSpacingMmAtAvgDist: number | null;
   pointsPerM2AtAvgDist: number | null;
   grade: SensorTrackingGrade;
   cableOk: boolean;
@@ -76,24 +77,34 @@ function parseDepthResolution(res: string | null): { w: number; h: number } {
 export function computeSensorPointDensity(
   spec: SensorSpec | undefined,
   distanceM: number,
-): { mmPerPx: number | null; pointsPerM2: number | null } {
-  if (!spec || distanceM <= 0.05) return { mmPerPx: null, pointsPerM2: null };
+): { mmPerPx: number | null; pointSpacingMm: number | null; pointsPerM2: number | null } {
+  if (!spec || distanceM <= 0.05) {
+    return { mmPerPx: null, pointSpacingMm: null, pointsPerM2: null };
+  }
   const fovH = spec.fovHDeg.value;
   const fovV = spec.fovVDeg.value;
   if (fovH == null || fovV == null || fovH <= 0 || fovV <= 0) {
-    return { mmPerPx: null, pointsPerM2: null };
+    return { mmPerPx: null, pointSpacingMm: null, pointsPerM2: null };
   }
   const { w, h } = parseDepthResolution(spec.depthResolution);
+  const isPlanarScan = spec.scanModel === 'planar-scan' || fovH >= 180;
+  if (isPlanarScan) {
+    const angResDeg = spec.angularResolutionDeg?.value ?? fovH / Math.max(1, w - 1);
+    const spacingM = distanceM * Math.tan(angResDeg * DEG2RAD);
+    const pointSpacingMm = Math.round(spacingM * 1000 * 100) / 100;
+    const linearPtsPerM = Math.round((1 / Math.max(1e-4, spacingM)) * 10) / 10;
+    return { mmPerPx: null, pointSpacingMm, pointsPerM2: linearPtsPerM };
+  }
   const spanW = 2 * distanceM * Math.tan(((fovH * 0.5) * Math.PI) / 180);
   const mmPerPx = Math.round(((spanW * 1000) / Math.max(1, w)) * 100) / 100;
   if (h <= 1) {
     const linearPtsPerM = Math.round((w / Math.max(0.05, spanW)) * 10) / 10;
-    return { mmPerPx, pointsPerM2: linearPtsPerM };
+    return { mmPerPx, pointSpacingMm: mmPerPx, pointsPerM2: linearPtsPerM };
   }
-  const spanH = 2 * distanceM * Math.tan(((fovV * 0.5) * Math.PI) / 180);
+  const spanH = 2 * distanceM * Math.tan(((Math.min(179, fovV) * 0.5) * Math.PI) / 180);
   const area = Math.max(0.01, spanW * spanH);
   const pointsPerM2 = Math.round((w * h) / area);
-  return { mmPerPx, pointsPerM2 };
+  return { mmPerPx, pointSpacingMm: mmPerPx, pointsPerM2 };
 }
 
 function defaultTargetPointsForVenue(venue: Venue, earHeightM = 1.2): Vec3[] {
@@ -144,6 +155,8 @@ export function evaluateSensorHeadCoverage(
   const halfHRad = (fovH * 0.5) * DEG2RAD;
   const halfVRad = (fovV * 0.5) * DEG2RAD;
 
+  const isPlanarScan = spec?.scanModel === 'planar-scan' || fovH >= 180;
+
   let coveredCount = 0;
   let occludedCount = 0;
   let outOfRangeCount = 0;
@@ -160,14 +173,19 @@ export function evaluateSensorHeadCoverage(
       const dir: Vec3 = { x: vx / dist, y: vy / dist, z: vz / dist };
 
       const fComp = dir.x * basis.forward.x + dir.y * basis.forward.y + dir.z * basis.forward.z;
-      if (fComp <= 0) return;
-
       const rComp = dir.x * basis.right.x + dir.y * basis.right.y + dir.z * basis.right.z;
       const uComp = dir.x * basis.up.x + dir.y * basis.up.y + dir.z * basis.up.z;
 
-      const hAng = Math.abs(Math.atan2(rComp, fComp));
-      const vAng = Math.abs(Math.atan2(uComp, fComp));
-      if (hAng > halfHRad || vAng > halfVRad) return;
+      if (isPlanarScan) {
+        const hAng = Math.abs(Math.atan2(rComp, fComp));
+        const vAng = Math.abs(Math.atan2(uComp, Math.hypot(fComp, rComp)));
+        if (hAng > halfHRad || vAng > halfVRad) return;
+      } else {
+        if (fComp <= 0) return;
+        const hAng = Math.abs(Math.atan2(rComp, fComp));
+        const vAng = Math.abs(Math.atan2(uComp, fComp));
+        if (hAng > halfHRad || vAng > halfVRad) return;
+      }
 
       if (dist < rangeMinM || dist > rangeMaxM) {
         outOfRangeCount += 1;
@@ -189,18 +207,22 @@ export function evaluateSensorHeadCoverage(
 
   const coveragePct = targets.length > 0 ? Math.round((coveredCount / targets.length) * 1000) / 10 : 0;
   const avgDistM = coveredCount > 0 ? Math.round((distSum / coveredCount) * 100) / 100 : null;
-  const density = avgDistM !== null ? computeSensorPointDensity(spec, avgDistM) : { mmPerPx: null, pointsPerM2: null };
+  const density =
+    avgDistM !== null
+      ? computeSensorPointDensity(spec, avgDistM)
+      : { mmPerPx: null, pointSpacingMm: null, pointsPerM2: null };
+  const effectiveSpacingMm = density.mmPerPx ?? density.pointSpacingMm;
 
   let grade: SensorTrackingGrade = 'blind';
   if (!sensor.power || coveredCount === 0) {
     grade = 'blind';
   } else if (
     coveragePct >= 50 &&
-    (density.mmPerPx === null || density.mmPerPx <= 15) &&
+    (effectiveSpacingMm === null || effectiveSpacingMm <= 15) &&
     occludedCount <= coveredCount * 0.25
   ) {
     grade = 'optimal';
-  } else if (coveragePct >= 20 && (density.mmPerPx === null || density.mmPerPx <= 35)) {
+  } else if (coveragePct >= 20 && (effectiveSpacingMm === null || effectiveSpacingMm <= 35)) {
     grade = 'usable';
   } else {
     grade = 'degraded';
@@ -258,6 +280,7 @@ export function evaluateSensorHeadCoverage(
       coveragePct,
       avgDistM,
       mmPerPxAtAvgDist: density.mmPerPx,
+      pointSpacingMmAtAvgDist: density.pointSpacingMm,
       pointsPerM2AtAvgDist: density.pointsPerM2,
       grade,
       cableOk,

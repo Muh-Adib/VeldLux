@@ -233,6 +233,12 @@ export const SENSOR_CATALOG: Record<string, SensorSpec> = {
   'hokuyo-ust-10lx': {
     id: 'hokuyo-ust-10lx',
     category: 'sensor',
+    scanModel: 'planar-scan',
+    angularResolutionDeg: {
+      value: 0.25,
+      provenance: 'datasheet',
+      sourceRef: '0.25 deg angular resolution (1081 steps across 270 deg)',
+    },
     brand: 'Hokuyo',
     model: 'UST-10LX',
     skus: ['UST-10LX'],

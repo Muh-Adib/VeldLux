@@ -909,6 +909,8 @@ export interface VeldLuxProject {
 
 export interface SensorSpec extends EquipmentBase {
   category: 'sensor';
+  scanModel?: 'frustum' | 'planar-scan';
+  angularResolutionDeg?: ProvenancedValue<number>;
   technology: string;
   depthResolution: string | null;
   depthFpsMax: number | null;
