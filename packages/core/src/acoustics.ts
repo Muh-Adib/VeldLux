@@ -773,3 +773,29 @@ export function auditAudioChain(
     ],
   };
 }
+
+/**
+ * Pure color mapper for 3D SPL heatmap visualization (used by Viewport3D `InstancedMesh`
+ * when `heatmapMode === 'spl'`, since `HEATMAP_MODE_ID.spl` renders outside the projection shader).
+ * Returns normalized `[r, g, b]` in `[0, 1]`: cool blue below target, emerald near target, warm red/orange when hot.
+ */
+export function mapSplDbToRgb(splDb: number, targetSplDb = 85): [number, number, number] {
+  if (!Number.isFinite(splDb) || !Number.isFinite(targetSplDb)) {
+    return [0.25, 0.28, 0.34];
+  }
+  const delta = splDb - targetSplDb;
+  if (delta <= -15) return [0.15, 0.36, 0.88];
+  if (delta <= -3) {
+    const t = (delta + 15) / 12; // 0..1
+    return [0.15 + 0.03 * t, 0.36 + 0.48 * t, 0.88 - 0.14 * t];
+  }
+  if (delta <= 6) {
+    const t = (delta + 3) / 9; // 0..1: cyan-emerald -> bright emerald
+    return [0.18 + 0.25 * t, 0.84 + 0.06 * t, 0.74 - 0.32 * t];
+  }
+  if (delta <= 16) {
+    const t = (delta - 6) / 10; // emerald-amber -> orange
+    return [0.43 + 0.55 * t, 0.9 - 0.26 * t, 0.42 - 0.26 * t];
+  }
+  return [0.98, 0.32, 0.22];
+}

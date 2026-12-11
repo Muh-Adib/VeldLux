@@ -7,6 +7,7 @@ import {
   computeSpeakerPointSplDb,
   createProjectFromPreset,
   hydrateStageFixture,
+  mapSplDbToRgb,
   sampleAcousticSplGrid,
   sumIncoherentSplDb,
   summarizePriceQuotes,
@@ -468,5 +469,22 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
     const powerNet = computePowerAndNetworkSummary(project.projectors, project.fixtures, project.ledWalls ?? []);
     expect(powerNet.installedLoadW).toBe(0);
     expect(AUDIO_CATALOG['jbl-am5212-95']!.mainsDrawW?.max).toBe(0);
+  });
+
+  test('D4: mapSplDbToRgb maps low/target/hot SPL levels deterministically and handles NaN cleanly', () => {
+    const [rLow, gLow, bLow] = mapSplDbToRgb(60, 85);
+    const [rMid, gMid, bMid] = mapSplDbToRgb(85, 85);
+    const [rHigh, gHigh, bHigh] = mapSplDbToRgb(105, 85);
+    // Low SPL shifts cool/blue, target shifts green/emerald, hot shifts warm/red-amber
+    expect(bLow).toBeGreaterThan(rLow);
+    expect(gMid).toBeGreaterThan(rMid);
+    expect(rHigh).toBeGreaterThan(bHigh);
+    // NaN/non-finite fallback stays bounded [0,1]
+    const [rn, gn, bn] = mapSplDbToRgb(Number.NaN, 85);
+    for (const c of [rn, gn, bn, rLow, gLow, bLow, rMid, gMid, bMid, rHigh, gHigh, bHigh]) {
+      expect(Number.isFinite(c)).toBe(true);
+      expect(c).toBeGreaterThanOrEqual(0);
+      expect(c).toBeLessThanOrEqual(1);
+    }
   });
 });

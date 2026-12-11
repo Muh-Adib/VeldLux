@@ -13,6 +13,8 @@ import {
 import { EquipmentInventoryPanel } from './EquipmentInventoryPanel';
 import {
   ATMOSPHERE_CATALOG,
+  AUDIO_CATALOG,
+  auditAudioChain,
   computeProjectorFrustumGeometry,
   effectiveHeadLumens,
   effectiveHeadVShiftPct,
@@ -2511,30 +2513,58 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </label>
         </div>
 
-        {/* A04 Equipment Spec, DMX Patch & Lighting Telemetry */}
+        {/* A04 / D4 Equipment Spec, Audio Chain & DMX Patch Telemetry */}
         {(() => {
           const isFog = fx!.kind === 'fog-machine';
+          const isAudio = fx!.kind === 'audio-speaker';
           const catalogEntries = isFog
             ? Object.values(ATMOSPHERE_CATALOG)
-            : Object.values(LIGHTING_CATALOG);
-          const selectedLightSpec = !isFog && fx!.specId ? LIGHTING_CATALOG[fx!.specId] : undefined;
+            : isAudio
+              ? Object.values(AUDIO_CATALOG).filter(
+                  (a) => a.subkind === 'speaker' || a.subkind === 'subwoofer',
+                )
+              : Object.values(LIGHTING_CATALOG);
+          const selectedLightSpec = !isFog && !isAudio && fx!.specId ? LIGHTING_CATALOG[fx!.specId] : undefined;
+          const selectedAudioSpec = isAudio && fx!.specId ? AUDIO_CATALOG[fx!.specId] : undefined;
+          const audioAudit = isAudio ? auditAudioChain(project) : null;
+          const fxAudioDelay = audioAudit?.delays.find((d) => d.fixtureId === fx!.id);
           const dmxReport = validateDmxPatch(project.fixtures);
           const fxDmxIssues = [
             ...dmxReport.errors.filter((i) => i.fixtureId === fx!.id),
             ...dmxReport.warnings.filter((i) => i.fixtureId === fx!.id),
           ];
-          const simResult = simulateStageLightingScenario([fx!], project.venue).results[0];
+          const simResult =
+            !isAudio ? simulateStageLightingScenario([fx!], project.venue).results[0] : undefined;
 
           return (
             <div className="space-y-2 border-t border-white/[0.08] pt-2">
               <label className="block">
-                <span className="text-[10px] text-slate-400">Catalog Spec (Datasheet)</span>
+                <span className="text-[10px] text-slate-400">
+                  {isAudio ? 'Audio Speaker Spec (Datasheet)' : 'Catalog Spec (Datasheet)'}
+                </span>
                 <select
                   data-testid="fixture-spec-select"
                   disabled={isSimulate}
-                  value={fx!.specId ?? ''}
+                  value={catalogEntries.some((s) => s.id === fx!.specId) ? (fx!.specId ?? '') : ''}
                   onChange={(e) => {
                     const nextSpecId = e.target.value || undefined;
+                    if (isAudio) {
+                      const nextAudio = nextSpecId ? AUDIO_CATALOG[nextSpecId] : undefined;
+                      onUpdateFixture({
+                        ...fx!,
+                        specId: nextSpecId,
+                        coverageAngleDeg: nextAudio?.coverageHDeg?.value ?? fx!.coverageAngleDeg,
+                        splDbAt1m:
+                          nextAudio?.maxSplContinuousDb?.value ??
+                          (nextAudio?.maxSplPeakDb?.value ? nextAudio.maxSplPeakDb.value - 6 : fx!.splDbAt1m),
+                        powerWatts: nextAudio?.mainsDrawW?.max ?? nextAudio?.powerW?.value ?? fx!.powerWatts,
+                        tapW:
+                          nextAudio?.transformerTapsW?.length
+                            ? (fx!.tapW ?? nextAudio.transformerTapsW[0])
+                            : undefined,
+                      });
+                      return;
+                    }
                     const nextLight = nextSpecId && !isFog ? LIGHTING_CATALOG[nextSpecId] : undefined;
                     onUpdateFixture({
                       ...fx!,
@@ -2549,7 +2579,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   }}
                   className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-xs text-white disabled:opacity-50"
                 >
-                  <option value="">Custom / Unlinked Spec</option>
+                  <option value="">
+                    {fx!.specId && !catalogEntries.some((s) => s.id === fx!.specId)
+                      ? `Unknown (${fx!.specId})`
+                      : 'Custom / Unlinked Spec'}
+                  </option>
                   {catalogEntries.map((spec) => (
                     <option key={spec.id} value={spec.id}>
                       {spec.brand} — {spec.model}
@@ -2557,6 +2591,86 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   ))}
                 </select>
               </label>
+
+              {isAudio && (
+                <div className="space-y-1.5 rounded border border-[#2EE6A6]/25 bg-[#0C0D10] p-2">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <label className="block">
+                      <span className="text-[10px] text-slate-400">Amp Channel ID</span>
+                      <input
+                        type="text"
+                        placeholder="ch-1"
+                        data-testid="speaker-amp-channel-input"
+                        disabled={isSimulate}
+                        value={fx!.ampChannelId ?? ''}
+                        onChange={(e) =>
+                          onUpdateFixture({
+                            ...fx!,
+                            ampChannelId: e.target.value.trim() || undefined,
+                          })
+                        }
+                        className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-1.5 py-1 font-mono text-xs text-white disabled:opacity-50"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] text-slate-400">70V/100V Tap (W)</span>
+                      <input
+                        type="number"
+                        min={1}
+                        step={5}
+                        placeholder={
+                          selectedAudioSpec?.transformerTapsW?.length
+                            ? String(selectedAudioSpec.transformerTapsW[0])
+                            : 'N/A (Low-Z)'
+                        }
+                        data-testid="speaker-tap-w-input"
+                        disabled={isSimulate || (selectedAudioSpec ? !selectedAudioSpec.transformerTapsW?.length : false)}
+                        value={fx!.tapW ?? ''}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          onUpdateFixture({
+                            ...fx!,
+                            tapW: e.target.value === '' || !Number.isFinite(v) || v <= 0 ? undefined : v,
+                          });
+                        }}
+                        className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-1.5 py-1 font-mono text-xs text-white disabled:opacity-50"
+                      />
+                    </label>
+                  </div>
+                  <label className="block">
+                    <span className="text-[10px] text-slate-400">Serves Audience Zone</span>
+                    <select
+                      data-testid="speaker-zone-select"
+                      disabled={isSimulate}
+                      value={fx!.servesZoneId ?? ''}
+                      onChange={(e) =>
+                        onUpdateFixture({
+                          ...fx!,
+                          servesZoneId: e.target.value || undefined,
+                        })
+                      }
+                      className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#1F222A] px-2 py-1 text-xs text-white disabled:opacity-50"
+                    >
+                      <option value="">All / Venue Default</option>
+                      {(project.audienceZones ?? []).map((z) => (
+                        <option key={z.id} value={z.id}>
+                          {z.name} ({z.posture ?? 'standing'})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {audioAudit && (
+                    <div
+                      data-testid="speaker-audio-audit-readout"
+                      className="font-mono text-[10px] text-[#2EE6A6]"
+                    >
+                      Delay {fxAudioDelay ? `${fxAudioDelay.acousticDelayMs} ms` : '0 ms'} ·{' '}
+                      {audioAudit.parallelLoadOhms ? `${audioAudit.parallelLoadOhms} Ω` : 'Active/70V'} ·{' '}
+                      {audioAudit.findings.length} finding(s)
+                    </div>
+                  )}
+                </div>
+              )}
 
               {fx!.kind !== 'audio-speaker' && (
                 <div className="grid grid-cols-2 gap-2">
@@ -2659,20 +2773,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
               )}
 
-              <div
-                data-testid="fixture-dmx-status"
-                className={`rounded border px-2 py-1 text-[10px] ${
-                  fxDmxIssues.some((i) => i.severity === 'error')
-                    ? 'border-rose-500/50 bg-rose-950/40 text-rose-200'
-                    : fxDmxIssues.length > 0
-                      ? 'border-amber-500/50 bg-amber-950/30 text-amber-200'
-                      : 'border-emerald-500/40 bg-emerald-950/20 text-emerald-200'
-                }`}
-              >
-                {fxDmxIssues.length === 0
-                  ? `DMX U${fx!.dmxUniverse ?? '?'}.${fx!.dmxAddress ?? '?'} OK`
-                  : fxDmxIssues.map((i) => i.message).join(' · ')}
-              </div>
+              {!isAudio && (
+                <div
+                  data-testid="fixture-dmx-status"
+                  className={`rounded border px-2 py-1 text-[10px] ${
+                    fxDmxIssues.some((i) => i.severity === 'error')
+                      ? 'border-rose-500/50 bg-rose-950/40 text-rose-200'
+                      : fxDmxIssues.length > 0
+                        ? 'border-amber-500/50 bg-amber-950/30 text-amber-200'
+                        : 'border-emerald-500/40 bg-emerald-950/20 text-emerald-200'
+                  }`}
+                >
+                  {fxDmxIssues.length === 0
+                    ? `DMX U${fx!.dmxUniverse ?? '?'}.${fx!.dmxAddress ?? '?'} OK`
+                    : fxDmxIssues.map((i) => i.message).join(' · ')}
+                </div>
+              )}
 
               {simResult && (
                 <div

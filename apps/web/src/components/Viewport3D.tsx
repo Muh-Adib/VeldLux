@@ -15,6 +15,7 @@ import {
   extractPartitionSurfaceTriangles,
   getProjectorSpec,
   getVenueMeshBuffers,
+  mapSplDbToRgb,
   MAX_GPU_TEXTURE_SLOTS,
   MAX_SHADOW_DIST_M,
   measureHead,
@@ -26,6 +27,7 @@ import {
   resolveVenueFloorZones,
   sampleAcousticSplGrid,
   updateVenueReceiverUniforms,
+  type AcousticSimulationReport,
   type CameraMode,
   type LayerMeshBuffer,
   type LayerRole,
@@ -1367,6 +1369,69 @@ function HumanScaleReference({ cx, cz, floorY }: { cx: number; cz: number; floor
 }
 
 /**
+ * D4: 3D Acoustic SPL Heatmap Surface Overlay rendered via an InstancedMesh
+ * when `heatmapMode === 'spl'` (since `HEATMAP_MODE_ID.spl === 0` renders outside the projection shader).
+ */
+function AcousticSplGridOverlay({ report }: { report: AcousticSimulationReport }) {
+  const meshRef = useRef<THREE.InstancedMesh>(null!);
+  const tileW = Math.max(0.35, Math.min(2.4, (report.cellSizeM?.x ?? 1.0) * 0.9));
+  const tileD = Math.max(0.35, Math.min(2.4, (report.cellSizeM?.z ?? 1.0) * 0.9));
+
+  const geometry = useMemo(() => new THREE.PlaneGeometry(tileW, tileD), [tileW, tileD]);
+  const material = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0.62,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      geometry.dispose();
+    };
+  }, [geometry]);
+
+  useEffect(() => {
+    return () => {
+      material.dispose();
+    };
+  }, [material]);
+
+  useEffect(() => {
+    const inst = meshRef.current;
+    if (!inst) return;
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    report.points.forEach((pt, idx) => {
+      const floorY = pt.y - report.earHeightM + 0.035;
+      dummy.position.set(pt.x, floorY, pt.z);
+      dummy.rotation.set(-Math.PI / 2, 0, 0);
+      dummy.updateMatrix();
+      inst.setMatrixAt(idx, dummy.matrix);
+      const [r, g, b] = mapSplDbToRgb(pt.splDb, report.targetSplDb);
+      color.setRGB(r, g, b);
+      inst.setColorAt(idx, color);
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  }, [report]);
+
+  if (report.points.length === 0) return null;
+  return (
+    <instancedMesh
+      ref={meshRef}
+      name="acoustic-spl-grid-instanced"
+      args={[geometry, material, report.points.length]}
+      raycast={() => null}
+    />
+  );
+}
+
+/**
  * Selectable, Gizmo-draggable Architectural Human Scale Figure (`Adult 1.72m`, `Child 1.20m`, `Operator 1.75m`).
  */
 function ScaleFigureVisual({
@@ -2343,6 +2408,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             onSelect={() => onSelect(fx.id)}
           />
         ))}
+
+        {splReport && splReport.points.length > 0 && (
+          <AcousticSplGridOverlay report={splReport} />
+        )}
       </Canvas>
 
       {/* Pure React 19 DOM Overlays (Zero R3F portal race conditions!) */}
