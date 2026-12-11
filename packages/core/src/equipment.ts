@@ -21,6 +21,7 @@ import type {
   ProjectorHead,
   SensorHead,
   StageFixture,
+  VeldLuxProject,
 } from './types';
 
 /**
@@ -152,6 +153,7 @@ function groupProjectors(heads: ProjectorHead[]): Map<string, ProjectorHead[]> {
 }
 
 /**
+ * @deprecated Prefer {@link buildProjectInventory} so sensors, AV signal-chain hardware, and LED walls are never omitted silently.
  * Aggregates projector heads + stage fixtures + optional sensors / AV signal-chain
  * hardware into a deterministic inventory/BOM structure.
  */
@@ -357,4 +359,19 @@ export function computeEquipmentInventory(
     disclaimer:
       'All counts, power, and IDR price quotes are planning estimates derived from the in-repo catalog and opened retail listings. No value here is a measured field result.',
   };
+}
+
+/**
+ * Unified pure-core inventory & BOM builder for a full VeldLuxProject (projectors,
+ * stage/audio fixtures, sensors, AV signal chain hardware/cables, and LED walls).
+ * Every UI panel and handoff exporter (CSV, XLSX, ZIP, Rider, PDF) uses this contract.
+ */
+export function buildProjectInventory(
+  project: Pick<VeldLuxProject, 'fixtures' | 'projectors' | 'sensors' | 'avRig' | 'ledWalls'>,
+): EquipmentInventory {
+  return computeEquipmentInventory(project.fixtures, project.projectors, {
+    sensors: project.sensors,
+    avRig: project.avRig,
+    ledWalls: project.ledWalls,
+  });
 }

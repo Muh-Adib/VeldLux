@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   buildHandoffZip,
-  computeEquipmentInventory,
+  buildProjectInventory,
   createProjectFromPreset,
   exportFlxJson,
   inventoryToCsv,
@@ -159,7 +159,7 @@ async function main() {
 
   // 5. Export Handoff ZIP, A4 Rider PDF, A3 Plan PDF/SVG, BOM CSV/XLSX for recommended 26u rig
   const state26 = store26.getState();
-  const inv26 = computeEquipmentInventory(state26.fixtures, state26.projectors);
+  const inv26 = buildProjectInventory(state26);
   const meta26 = {
     projectName: 'Magic Splash — Areas A–D (26 Unit ViewSonic)',
     snapshotDate: '2026-12-08',

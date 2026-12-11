@@ -13,8 +13,8 @@ import {
   auditSensorCoverage,
   auditSignalChain,
   buildHandoffZip,
+  buildProjectInventory,
   computeBomQc,
-  computeEquipmentInventory,
   computePowerAndNetworkSummary,
   INFRASTRUCTURE_METHOD_LABELS,
   inventoryToCsv,
@@ -61,11 +61,11 @@ export const EquipmentInventoryPanel: React.FC<{
   onSetInfrastructureMethod?: (method: InfrastructureMethod, powerControl?: PowerControlMethod) => void;
 }> = ({ fixtures, projectors, project, revision, onSetInfrastructureMethod }) => {
   const effectiveRevision = revision ?? `r${project.revision ?? 1}`;
-  const inv = computeEquipmentInventory(
-    fixtures as never,
-    projectors as never,
-    { sensors: project.sensors, avRig: project.avRig, ledWalls: project.ledWalls },
-  );
+  const inv = buildProjectInventory({
+    ...project,
+    fixtures: fixtures as never,
+    projectors: projectors as never,
+  });
   const dmx = validateDmxPatch(project.fixtures);
   const powerNet = computePowerAndNetworkSummary(
     project.projectors,
