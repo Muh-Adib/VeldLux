@@ -52,7 +52,7 @@ describe('Unified HTTP MCP (/mcp), CAD Converter (/api/cad/dwg-to-dxf), and Stat
         wsPath: string;
       };
       expect(health.ok).toBe(true);
-      expect(health.toolCount).toBe(29);
+      expect(health.toolCount).toBe(MCP_TOOL_COUNT);
       expect(health.mcpHttpPath).toBe('/mcp');
       expect(health.wsPath).toBe('/ws');
 
@@ -83,9 +83,11 @@ describe('Unified HTTP MCP (/mcp), CAD Converter (/api/cad/dwg-to-dxf), and Stat
         result?: { tools?: Array<{ name: string }> };
       };
       const toolNames = (mcpListJson.result?.tools ?? []).map((t) => t.name);
-      expect(toolNames.length).toBe(29);
+      expect(toolNames.length).toBe(MCP_TOOL_COUNT);
       expect(toolNames).toContain('venue_delete_layer');
       expect(toolNames).toContain('venue_smart_analyze');
+      expect(toolNames).toContain('search_equipment_catalog');
+      expect(toolNames).toContain('get_equipment_spec');
 
       // 4. Call venue_delete_layer -> deletes then restores layer cleanly
       const firstLayerId = store.getState().venue.layers[0]?.id;

@@ -2,6 +2,7 @@ export * from './types';
 export * from './warpMesh';
 export * from './atmosphere';
 export * from './catalog';
+export * from './catalogSearch';
 export * from './geometry';
 export * from './loaders';
 export * from './modeling2d';

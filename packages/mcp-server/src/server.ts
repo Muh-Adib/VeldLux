@@ -11,6 +11,7 @@ import {
   evaluatePartitionProjectorPlan,
   evaluateSurfacePhotometrics,
   extractVenueTargetPartitions,
+  getEquipmentSpecById,
   getProjectorSpec,
   importFlxJson,
   LIGHTING_SCENARIO_PRESETS,
@@ -24,8 +25,10 @@ import {
   PROJECTOR_CATALOG,
   ProjectStore,
   resolveDefaultAtmosphereSettings,
+  resolveProjectorSpec,
   resolveVenueFloorZones,
   sampleLensView13Pt,
+  searchCatalog,
   solveFloorGrid,
   solveGroupSeams,
   solveWallRectCornerPin,
@@ -38,7 +41,7 @@ import {
 import { z } from 'zod';
 import { registerLoadedVenueAsset, startLiveSyncBridge } from './bridge';
 
-export const MCP_TOOL_COUNT = 29;
+export const MCP_TOOL_COUNT = 31;
 
 export function registerVeldLuxTools(server: McpServer, store: ProjectStore): McpServer {
 
@@ -1498,6 +1501,128 @@ server.tool(
             null,
             2,
           ),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'search_equipment_catalog',
+  'Search VeldLux equipment catalog (projectors, sensors, infrastructure, audio) with Brand Mode facets, normalized SKU/model matching, and attribute filters.',
+  {
+    query: z.string().optional(),
+    brands: z.array(z.string()).optional(),
+    categories: z
+      .array(
+        z.enum([
+          'projector',
+          'sensor',
+          'media-server',
+          'display-controller',
+          'av-over-ip',
+          'switch',
+          'audio',
+          'cable',
+          'power',
+          'lighting',
+          'led-wall',
+          'atmosphere',
+        ]),
+      )
+      .optional(),
+    minLumens: z.number().optional(),
+    maxThrowRatio: z.number().optional(),
+    hasLan: z.boolean().optional(),
+    pjlink: z.boolean().optional(),
+    hasOpticalShift: z.boolean().optional(),
+    verifiedOnly: z.boolean().optional(),
+    sort: z.enum(['brand', 'lumens', 'throw', 'price', 'recent']).optional(),
+  },
+  async ({ query, brands, categories, minLumens, maxThrowRatio, hasLan, pjlink, hasOpticalShift, verifiedOnly, sort }) => {
+    const res = searchCatalog(
+      query ?? '',
+      {
+        brands,
+        categories,
+        lumens: minLumens !== undefined ? [minLumens, undefined] : undefined,
+        throwRatio: maxThrowRatio !== undefined ? [undefined, maxThrowRatio] : undefined,
+        hasLan,
+        pjlink,
+        hasOpticalShift,
+        verifiedOnly,
+      },
+      sort ?? 'brand',
+    );
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              totalCount: res.totalCount,
+              facets: res.facets,
+              items: res.items.map((it) => ({
+                id: it.id,
+                category: it.category,
+                brand: it.brand,
+                model: it.model,
+                subtitle: it.subtitle,
+                skus: it.skus,
+                lumens: it.lumens,
+                throwRatioMin: it.throwRatioMin,
+                throwRatioMax: it.throwRatioMax,
+                resolution: it.resolutionLabel,
+                powerWatts: it.powerWatts,
+                hasLan: it.hasLan,
+                hasPjlink: it.hasPjlink,
+                hasOpticalShift: it.hasOpticalShift,
+                provenance: it.provenance,
+                priceSummary: it.priceSummary.label,
+              })),
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'get_equipment_spec',
+  'Get complete manufacturer-sourced specs, ports, control capabilities, source URLs, and IDR price quotes for an equipment catalog ID.',
+  {
+    specId: z.string(),
+  },
+  async ({ specId }) => {
+    const item = getEquipmentSpecById(specId);
+    if (!item) {
+      const projFallback = resolveProjectorSpec(specId);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                found: false,
+                resolved: false,
+                requestedSpecId: specId,
+                warning: projFallback.warning,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    }
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({ found: true, resolved: true, item }, null, 2),
         },
       ],
     };

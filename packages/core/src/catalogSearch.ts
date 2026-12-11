@@ -1,0 +1,330 @@
+import {
+  derivePrimaryIdrPrice,
+  normalizeModelToken,
+  PROJECTOR_CATALOG,
+  summarizePriceQuotes,
+  type PriceSummaryResult,
+} from './catalog';
+import type { EquipmentBase, EquipmentCategory, PortSpec, ProjectorSpec } from './types';
+
+export type CatalogSortMode = 'brand' | 'lumens' | 'throw' | 'price' | 'recent';
+
+export interface CatalogSearchFilters {
+  categories?: EquipmentCategory[];
+  brands?: string[];
+  technologies?: string[];
+  lightSources?: string[];
+  lumens?: [number | undefined, number | undefined];
+  throwRatio?: [number | undefined, number | undefined];
+  resolutions?: string[];
+  priceIdr?: [number | undefined, number | undefined];
+  hasLan?: boolean;
+  hasRs232?: boolean;
+  pjlink?: boolean;
+  hasOpticalShift?: boolean;
+  status?: 'active' | 'discontinued';
+  verifiedOnly?: boolean;
+}
+
+export interface CatalogFacetCount {
+  name: string;
+  count: number;
+}
+
+export interface CatalogSearchItem {
+  id: string;
+  category: EquipmentCategory;
+  brand: string;
+  model: string;
+  subtitle: string;
+  skus: string[];
+  aliases: string[];
+  status: 'active' | 'discontinued';
+  provenance: 'manufacturer-verified' | 'user-provided' | 'estimated';
+  verified: boolean;
+  technology?: string;
+  lightSource?: string;
+  lumens?: number;
+  throwRatioMin?: number;
+  throwRatioMax?: number;
+  resolutionLabel?: string;
+  vShiftMaxPct?: number;
+  hShiftMaxPct?: number;
+  hasOpticalShift: boolean;
+  hasLan: boolean;
+  hasRs232: boolean;
+  hasPjlink: boolean;
+  ports: PortSpec[];
+  powerWatts?: number | null;
+  priceSummary: PriceSummaryResult;
+  primaryPriceIdr?: number;
+  specSources: Array<{ url: string; kind: string; checkedAt: string }>;
+  searchTokens: string[];
+  projectorSpec?: ProjectorSpec;
+  equipmentSpec?: EquipmentBase;
+}
+
+export interface CatalogSearchResult {
+  items: CatalogSearchItem[];
+  totalCount: number;
+  facets: {
+    brands: CatalogFacetCount[];
+    technologies: CatalogFacetCount[];
+    categories: CatalogFacetCount[];
+  };
+}
+
+export function projectorToSearchItem(spec: ProjectorSpec): CatalogSearchItem {
+  const ports = spec.ports ?? [];
+  const hasLan =
+    spec.control?.lan ??
+    ports.some((p) => p.connector.toLowerCase().includes('rj45') || p.connector.toLowerCase().includes('hdbaset'));
+  const hasRs232 =
+    spec.control?.rs232 ??
+    ports.some((p) => p.connector.toLowerCase().includes('rs-232') || p.connector.toLowerCase().includes('rs232'));
+  const hasPjlink = Boolean(spec.control?.pjlink);
+  const priceSummary = summarizePriceQuotes(spec.prices);
+  const primaryPriceIdr = priceSummary.idrMedian ?? derivePrimaryIdrPrice(spec.prices);
+  const resLabel = `${spec.resX}x${spec.resY}`;
+
+  return {
+    id: spec.id,
+    category: 'projector',
+    brand: spec.brand,
+    model: spec.model,
+    subtitle: spec.lens,
+    skus: spec.skus ?? [],
+    aliases: spec.aliases ?? [],
+    status: spec.status ?? 'active',
+    provenance: spec.provenance ?? 'estimated',
+    verified: spec.provenance === 'manufacturer-verified',
+    technology: spec.technology,
+    lightSource: spec.lightSource,
+    lumens: spec.lumens,
+    throwRatioMin: spec.throwRatioMin,
+    throwRatioMax: spec.throwRatioMax,
+    resolutionLabel: resLabel,
+    vShiftMaxPct: spec.vShiftMaxPct,
+    hShiftMaxPct: spec.hShiftMaxPct,
+    hasOpticalShift: spec.vShiftMaxPct > 0 || spec.hShiftMaxPct > 0,
+    hasLan: Boolean(hasLan),
+    hasRs232: Boolean(hasRs232),
+    hasPjlink,
+    ports,
+    powerWatts: spec.powerWatts,
+    priceSummary,
+    primaryPriceIdr,
+    specSources: spec.specSources ?? [],
+    searchTokens: [
+      spec.id,
+      spec.brand,
+      spec.model,
+      `${spec.brand}${spec.model}`,
+      spec.lens,
+      resLabel,
+      spec.technology ?? '',
+      ...(spec.skus ?? []),
+      ...(spec.aliases ?? []),
+    ].map(normalizeModelToken),
+    projectorSpec: spec,
+  };
+}
+
+export function equipmentToSearchItem(spec: EquipmentBase): CatalogSearchItem {
+  const ports = spec.ports ?? [];
+  const hasLan = ports.some((p) => p.connector.toLowerCase().includes('rj45') || p.signal === 'control');
+  const hasRs232 = ports.some((p) => p.connector.toLowerCase().includes('rs-232') || p.connector.toLowerCase().includes('rs232'));
+  const priceSummary = summarizePriceQuotes(spec.prices);
+
+  return {
+    id: spec.id,
+    category: spec.category,
+    brand: spec.brand,
+    model: spec.model,
+    subtitle: spec.notes ?? spec.category,
+    skus: spec.skus ?? [],
+    aliases: spec.aliases ?? [],
+    status: spec.status,
+    provenance: spec.provenance,
+    verified: spec.provenance === 'manufacturer-verified',
+    hasOpticalShift: false,
+    hasLan,
+    hasRs232,
+    hasPjlink: false,
+    ports,
+    powerWatts: spec.powerW?.value ?? null,
+    priceSummary,
+    primaryPriceIdr: priceSummary.idrMedian ?? undefined,
+    specSources: spec.specSources,
+    searchTokens: [
+      spec.id,
+      spec.brand,
+      spec.model,
+      `${spec.brand}${spec.model}`,
+      spec.category,
+      ...(spec.skus ?? []),
+      ...(spec.aliases ?? []),
+    ].map(normalizeModelToken),
+    equipmentSpec: spec,
+  };
+}
+
+const extraCatalogRegistry: EquipmentBase[] = [];
+
+export function registerSearchableCatalog(specs: EquipmentBase[]): void {
+  for (const s of specs) {
+    const idx = extraCatalogRegistry.findIndex((x) => x.id === s.id);
+    if (idx >= 0) {
+      extraCatalogRegistry[idx] = s;
+    } else {
+      extraCatalogRegistry.push(s);
+    }
+  }
+}
+
+export function listAllCatalogItems(extraItems: EquipmentBase[] = extraCatalogRegistry): CatalogSearchItem[] {
+  const projectors = Object.values(PROJECTOR_CATALOG).map(projectorToSearchItem);
+  const extras = extraItems.map(equipmentToSearchItem);
+  return [...projectors, ...extras];
+}
+
+function matchesNonBrandFilters(
+  item: CatalogSearchItem,
+  normQuery: string,
+  filters: CatalogSearchFilters,
+): boolean {
+  if (normQuery) {
+    const rawHaystack = `${item.brand} ${item.model} ${item.subtitle} ${item.id} ${item.skus.join(' ')} ${item.aliases.join(' ')}`.toLowerCase();
+    const tokenHit = item.searchTokens.some((t) => t.includes(normQuery));
+    if (!tokenHit && !rawHaystack.includes(normQuery)) {
+      return false;
+    }
+  }
+  if (filters.categories?.length && !filters.categories.includes(item.category)) {
+    return false;
+  }
+  if (filters.technologies?.length) {
+    const tech = (item.technology ?? '').toLowerCase();
+    if (!filters.technologies.some((f) => tech.includes(f.toLowerCase()))) return false;
+  }
+  if (filters.lightSources?.length) {
+    const ls = (item.lightSource ?? '').toLowerCase();
+    if (!filters.lightSources.some((f) => ls.includes(f.toLowerCase()))) return false;
+  }
+  if (filters.lumens) {
+    const [minL, maxL] = filters.lumens;
+    if (minL !== undefined && (item.lumens === undefined || item.lumens < minL)) return false;
+    if (maxL !== undefined && (item.lumens === undefined || item.lumens > maxL)) return false;
+  }
+  if (filters.throwRatio) {
+    const [minT, maxT] = filters.throwRatio;
+    if (item.throwRatioMin === undefined || item.throwRatioMax === undefined) return false;
+    if (minT !== undefined && item.throwRatioMax < minT) return false;
+    if (maxT !== undefined && item.throwRatioMin > maxT) return false;
+  }
+  if (filters.resolutions?.length) {
+    const r = (item.resolutionLabel ?? '').toLowerCase();
+    if (!filters.resolutions.some((x) => r === normalizeModelToken(x).replace('×', 'x') || r === x.toLowerCase())) {
+      return false;
+    }
+  }
+  if (filters.priceIdr) {
+    const [minP, maxP] = filters.priceIdr;
+    if (item.primaryPriceIdr === undefined) return false;
+    if (minP !== undefined && item.primaryPriceIdr < minP) return false;
+    if (maxP !== undefined && item.primaryPriceIdr > maxP) return false;
+  }
+  if (filters.hasLan && !item.hasLan) return false;
+  if (filters.hasRs232 && !item.hasRs232) return false;
+  if (filters.pjlink && !item.hasPjlink) return false;
+  if (filters.hasOpticalShift && !item.hasOpticalShift) return false;
+  if (filters.status && item.status !== filters.status) return false;
+  if (filters.verifiedOnly && !item.verified) return false;
+  return true;
+}
+
+function buildFacets(items: CatalogSearchItem[]): CatalogSearchResult['facets'] {
+  const brandMap = new Map<string, number>();
+  const techMap = new Map<string, number>();
+  const catMap = new Map<string, number>();
+  for (const it of items) {
+    brandMap.set(it.brand, (brandMap.get(it.brand) ?? 0) + 1);
+    if (it.technology) {
+      techMap.set(it.technology, (techMap.get(it.technology) ?? 0) + 1);
+    }
+    catMap.set(it.category, (catMap.get(it.category) ?? 0) + 1);
+  }
+  const toSorted = (m: Map<string, number>): CatalogFacetCount[] =>
+    [...m.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+  return {
+    brands: toSorted(brandMap),
+    technologies: toSorted(techMap),
+    categories: toSorted(catMap),
+  };
+}
+
+/**
+ * Pure-core search, Brand Mode faceting, multi-attribute filtering & sorting
+ * shared cleanly by the web UI and MCP catalog tools.
+ */
+export function searchCatalog(
+  query: string = '',
+  filters: CatalogSearchFilters = {},
+  sort: CatalogSortMode = 'brand',
+  options: { recentIds?: string[]; extraItems?: EquipmentBase[]; excludeIds?: string[] } = {},
+): CatalogSearchResult {
+  const normQuery = normalizeModelToken(query);
+  const exclude = new Set(options.excludeIds ?? []);
+  const all = listAllCatalogItems(options.extraItems).filter((it) => !exclude.has(it.id));
+
+  const baseMatches = all.filter((it) => matchesNonBrandFilters(it, normQuery, filters));
+  const facets = buildFacets(baseMatches);
+
+  const brandFilterSet = filters.brands?.length
+    ? new Set(filters.brands.map((b) => b.toLowerCase()))
+    : null;
+  const items = brandFilterSet
+    ? baseMatches.filter((it) => brandFilterSet.has(it.brand.toLowerCase()))
+    : [...baseMatches];
+
+  const recentOrder = new Map((options.recentIds ?? []).map((id, i) => [id, i]));
+  items.sort((a, b) => {
+    switch (sort) {
+      case 'lumens':
+        return (b.lumens ?? -1) - (a.lumens ?? -1) || a.brand.localeCompare(b.brand);
+      case 'throw':
+        return (a.throwRatioMin ?? 999) - (b.throwRatioMin ?? 999) || a.brand.localeCompare(b.brand);
+      case 'price': {
+        const pa = a.primaryPriceIdr ?? Number.POSITIVE_INFINITY;
+        const pb = b.primaryPriceIdr ?? Number.POSITIVE_INFINITY;
+        return pa - pb || a.brand.localeCompare(b.brand);
+      }
+      case 'recent': {
+        const ra = recentOrder.get(a.id) ?? Number.POSITIVE_INFINITY;
+        const rb = recentOrder.get(b.id) ?? Number.POSITIVE_INFINITY;
+        return ra - rb || a.brand.localeCompare(b.brand);
+      }
+      case 'brand':
+      default:
+        return a.brand.localeCompare(b.brand) || a.model.localeCompare(b.model);
+    }
+  });
+
+  return {
+    items,
+    totalCount: items.length,
+    facets,
+  };
+}
+
+export function getEquipmentSpecById(
+  id: string,
+  extraItems: EquipmentBase[] = extraCatalogRegistry,
+): CatalogSearchItem | null {
+  if (PROJECTOR_CATALOG[id]) return projectorToSearchItem(PROJECTOR_CATALOG[id]);
+  const found = extraItems.find((e) => e.id === id);
+  return found ? equipmentToSearchItem(found) : null;
+}
