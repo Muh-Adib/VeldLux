@@ -114,7 +114,6 @@ f 13 14 15 16
     project.venue = {
       ...project.venue,
       bounds: { min: { x: -6, y: 0, z: -6 }, max: { x: 6, y: 4, z: 6 } },
-      mesh: null as never,
     };
     const lidar: SensorHead = {
       id: 'lidar-1',
