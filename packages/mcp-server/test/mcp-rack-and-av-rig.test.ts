@@ -93,6 +93,29 @@ describe('D1: MCP set_rack_position & resolveRackPosition', () => {
       expect(zoneRes.status).toBe(200);
       expect(store.getState().audienceZones?.length).toBe(1);
       expect(store.getState().audienceTestPoints?.length).toBe(1);
+
+      // D9: update_av_rig MCP tool mutates node/link + locks rig cleanly with validation
+      const synthRes = await callMcpTool(base, 'set_infrastructure_method', {
+        method: 'mediaserver-gpu',
+      });
+      expect(synthRes.status).toBe(200);
+      const msId = store.getState().avRig!.nodes.find((n) => n.category === 'media-server')!.id;
+      const updRes = await callMcpTool(base, 'update_av_rig', {
+        locked: true,
+        nodeId: msId,
+        nodePatch: { specId: 'dataton-watchout-server', label: 'Watchout Cluster #1' },
+      });
+      expect(updRes.status).toBe(200);
+      expect(store.getState().avRig?.locked).toBe(true);
+      expect(store.getState().avRig?.nodes.find((n) => n.id === msId)?.specId).toBe(
+        'dataton-watchout-server',
+      );
+      // Unknown nodeId returns structured error payload without corrupting rig
+      const badNodeRes = await callMcpTool(base, 'update_av_rig', {
+        nodeId: 'unknown-node-id',
+        nodePatch: { label: 'Nope' },
+      });
+      expect(JSON.stringify(badNodeRes.json)).toContain('not found');
     } finally {
       bridge.server.stop(true);
     }

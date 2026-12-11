@@ -48,7 +48,7 @@ import {
 import { z } from 'zod';
 import { registerLoadedVenueAsset, startLiveSyncBridge } from './bridge';
 
-export const MCP_TOOL_COUNT = 39;
+export const MCP_TOOL_COUNT = 40;
 
 export function registerVeldLuxTools(server: McpServer, store: ProjectStore): McpServer {
 
@@ -1679,13 +1679,15 @@ server.tool(
       .enum(['pjlink', 'rs232', 'vendor-software', 'companion', 'manual'])
       .optional(),
     standbyCommunicationOn: z.boolean().optional(),
+    force: z.boolean().optional(),
   },
-  async ({ method, powerControl, standbyCommunicationOn }) => {
+  async ({ method, powerControl, standbyCommunicationOn, force }) => {
     store.dispatch({
       type: 'SET_INFRASTRUCTURE_METHOD',
       method,
       powerControl,
       standbyCommunicationOn,
+      force,
     });
     const next = store.getState();
     return {
@@ -1929,6 +1931,72 @@ server.tool(
                 audienceZones: next.audienceZones ?? [],
                 audienceTestPoints: next.audienceTestPoints ?? [],
                 summary,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    'update_av_rig',
+    'Manually edit a node or cable link in the active AV signal-chain rig and toggle rig lock protection against auto-resynthesis.',
+    {
+      locked: z.boolean().optional(),
+      nodeId: z.string().min(1).max(120).optional(),
+      nodePatch: z
+        .object({
+          label: z.string().min(1).max(120).optional(),
+          specId: z.string().min(1).max(80).optional(),
+          ipAddress: z.string().min(1).max(64).optional(),
+          pjlinkEnabled: z.boolean().optional(),
+        })
+        .optional(),
+      linkId: z.string().min(1).max(120).optional(),
+      linkPatch: z
+        .object({
+          cableSpecId: z.string().min(1).max(80).optional(),
+          lengthM: z.number().finite().min(0.1).max(2000).optional(),
+          connectorFrom: z.string().min(1).max(40).optional(),
+          connectorTo: z.string().min(1).max(40).optional(),
+        })
+        .optional(),
+    },
+    async ({ locked, nodeId, nodePatch, linkId, linkPatch }) => {
+      if (nodeId && nodePatch) {
+        const curRig = store.getState().avRig;
+        if (!curRig || !curRig.nodes.some((n) => n.id === nodeId)) {
+          return {
+            content: [{ type: 'text', text: JSON.stringify({ error: `AV rig node "${nodeId}" not found.` }) }],
+          };
+        }
+        store.dispatch({ type: 'UPDATE_AV_RIG_NODE', nodeId, patch: nodePatch });
+      }
+      if (linkId && linkPatch) {
+        const curRig = store.getState().avRig;
+        if (!curRig || !curRig.links.some((l) => l.id === linkId)) {
+          return {
+            content: [{ type: 'text', text: JSON.stringify({ error: `AV rig link "${linkId}" not found.` }) }],
+          };
+        }
+        store.dispatch({ type: 'UPDATE_AV_RIG_LINK', linkId, patch: linkPatch });
+      }
+      if (typeof locked === 'boolean') {
+        store.dispatch({ type: 'SET_AV_RIG_LOCKED', locked });
+      }
+      const next = store.getState();
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                revision: next.revision,
+                avRig: next.avRig,
+                audit: auditSignalChain(next),
               },
               null,
               2,
