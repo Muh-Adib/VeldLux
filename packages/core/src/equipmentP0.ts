@@ -1,4 +1,4 @@
-import { PROJECTOR_CATALOG, resolveEquipmentMainsDrawW } from './catalog';
+import { PROJECTOR_CATALOG, resolveEquipmentMainsDrawW, resolveProjectorSpec } from './catalog';
 import { AUDIO_CATALOG } from './catalogs/audio';
 import {
   AVOIP_CATALOG,
@@ -413,7 +413,8 @@ export function checkProjectorLensCompatibility(
   provenance: 'datasheet' | 'unknown-spec';
   lensLabel: string;
 } {
-  const spec = PROJECTOR_CATALOG[head.specId];
+  const rSpec = resolveProjectorSpec(head.specId);
+  const spec = rSpec.resolved ? rSpec.spec : undefined;
   if (!spec) {
     return {
       compatible: false,
@@ -750,7 +751,8 @@ export function computePowerAndNetworkSummary(
 
   for (const head of projectors) {
     const stack = Math.max(1, head.stackCount ?? 1);
-    const spec = PROJECTOR_CATALOG[head.specId];
+    const rSpec = resolveProjectorSpec(head.specId);
+  const spec = rSpec.resolved ? rSpec.spec : undefined;
     if (!spec || !Number.isFinite(spec.powerWatts) || spec.powerWatts <= 0) {
       unknownLoadCount += stack;
     } else {

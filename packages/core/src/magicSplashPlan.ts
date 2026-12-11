@@ -3,7 +3,7 @@ import { detectSurfacesAndSlices } from './blending';
 import {
   getProjectorSpec,
   hydrateProjectorHead,
-  PROJECTOR_CATALOG,
+  resolveProjectorSpec,
   validateHeadAgainstSpec,
 } from './catalog';
 import {
@@ -234,8 +234,8 @@ function round2(n: number): number {
 }
 
 function resolveCatalogSpecId(candidate: string | undefined, fallback: string): string {
-  if (candidate && PROJECTOR_CATALOG[candidate]) return candidate;
-  return PROJECTOR_CATALOG[fallback] ? fallback : 'epson-eb-l630su';
+  if (candidate && resolveProjectorSpec(candidate).resolved) return candidate;
+  return resolveProjectorSpec(fallback).resolved ? fallback : 'epson-eb-l630su';
 }
 
 function makePartition(
@@ -1794,7 +1794,7 @@ function buildSurfaceTradeoffRows(
   specIds: string[] = ['viewsonic-lsd400hd-st', 'viewsonic-lsc600wu-st', 'viewsonic-lsc601wu'],
 ): MagicSplashModelTradeoffRow[] {
   if (!partition) return [];
-  const uniqueIds = Array.from(new Set(specIds)).filter((id) => Boolean(PROJECTOR_CATALOG[id]));
+  const uniqueIds = Array.from(new Set(specIds)).filter((id) => resolveProjectorSpec(id).resolved);
   return uniqueIds.map((specId) => {
     const spec = getProjectorSpec(specId);
     const res = evaluatePartitionProjectorPlan(partition, spec, atmosphere, ambientLux, {
@@ -1999,14 +1999,14 @@ export function optimizeMagicSplash30UnitPlan(
       tier: 'economy' | 'recommended' | 'dense',
     ): ProjectorSpec => {
       const explicitArea = options.areaSpecIds?.[areaDef.id];
-      if (explicitArea && PROJECTOR_CATALOG[explicitArea]) {
+      if (explicitArea && resolveProjectorSpec(explicitArea).resolved) {
         return getProjectorSpec(explicitArea);
       }
-      if (options.specId && PROJECTOR_CATALOG[options.specId]) {
+      if (options.specId && resolveProjectorSpec(options.specId).resolved) {
         return getProjectorSpec(options.specId);
       }
       if (areaDef.surfacePolicy === 'floor-only') {
-        if (options.floorSpecId && PROJECTOR_CATALOG[options.floorSpecId]) {
+        if (options.floorSpecId && resolveProjectorSpec(options.floorSpecId).resolved) {
           return getProjectorSpec(options.floorSpecId);
         }
         if (tier === 'economy' || options.preferAreaCClass === '4k') {
@@ -2014,7 +2014,7 @@ export function optimizeMagicSplash30UnitPlan(
         }
         return getProjectorSpec('epson-eb-pu1007b-elplu03s');
       }
-      if (options.wallSpecId && PROJECTOR_CATALOG[options.wallSpecId]) {
+      if (options.wallSpecId && resolveProjectorSpec(options.wallSpecId).resolved) {
         return getProjectorSpec(options.wallSpecId);
       }
       // Choose zoom vs short-throw based on average available wall throw

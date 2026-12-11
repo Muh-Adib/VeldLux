@@ -1197,7 +1197,7 @@ server.tool(
       'epson-eb-l630su',
       'epson-eb-pu1007b-elplu03s',
       'epson-eb-pu2010b-elplu04',
-    ].filter((id) => Boolean(PROJECTOR_CATALOG[id]));
+    ].filter((id) => resolveProjectorSpec(id).resolved);
 
     const rankModelsForPartitions = (targetParts: typeof partitions) => {
       if (targetParts.length === 0) return null;

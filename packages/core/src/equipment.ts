@@ -1,4 +1,4 @@
-import { PROJECTOR_CATALOG, resolveEquipmentMainsDrawW, summarizePriceQuotes } from './catalog';
+import { resolveEquipmentMainsDrawW, resolveProjectorSpec, summarizePriceQuotes } from './catalog';
 import { AUDIO_CATALOG } from './catalogs/audio';
 import {
   AVOIP_CATALOG,
@@ -165,7 +165,8 @@ export function computeEquipmentInventory(
   const lines: EquipmentInventoryLine[] = [];
 
   for (const [specId, heads] of groupProjectors(projectorHeads)) {
-    const spec = PROJECTOR_CATALOG[specId];
+    const resolved = resolveProjectorSpec(specId);
+    const spec = resolved.resolved ? resolved.spec : undefined;
     const stackTotal = heads.reduce((sum, h) => sum + Math.max(1, h.stackCount ?? 1), 0);
     const unitWatts = spec?.powerWatts ?? 0;
     lines.push({

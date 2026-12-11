@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import {
   computeEquipmentInventory,
   computeKeystonePixelRetention,
@@ -268,5 +270,40 @@ describe('Phase 1 — Catalog integrity, explicit unresolved specs & keystone pi
     expect(outside.effectiveResX).toBe(0);
     expect(outside.effectiveResY).toBe(0);
     expect(outside.warning).toBeTruthy();
+  });
+
+  test('B11: static guard ensures no raw PROJECTOR_CATALOG[...] lookups exist outside catalog module', () => {
+    const repoRoot = resolve(import.meta.dir, '../../..');
+    const roots = [
+      join(repoRoot, 'packages/core/src'),
+      join(repoRoot, 'packages/mcp-server/src'),
+      join(repoRoot, 'apps/web/src'),
+    ];
+    const allowlist = new Set([
+      join(repoRoot, 'packages/core/src/catalog.ts'),
+      join(repoRoot, 'packages/core/src/catalogs/projectors.ts'),
+    ]);
+
+    const walk = (dir: string): string[] => {
+      const files: string[] = [];
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) files.push(...walk(full));
+        else if (/\.(ts|tsx)$/.test(entry.name)) files.push(full);
+      }
+      return files;
+    };
+
+    const violations: string[] = [];
+    for (const r of roots) {
+      for (const file of walk(r)) {
+        if (allowlist.has(file)) continue;
+        const text = readFileSync(file, 'utf8');
+        if (text.includes('PROJECTOR_CATALOG[')) {
+          violations.push(file.replace(repoRoot + '/', ''));
+        }
+      }
+    }
+    expect(violations).toEqual([]);
   });
 });

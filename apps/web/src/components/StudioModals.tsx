@@ -18,6 +18,7 @@ import {
   computeRulerScale,
   parseDxfToFloorPlan,
   PROJECTOR_CATALOG,
+  resolveProjectorSpec,
   sampleLensView13Pt,
   solveCircularArray,
   solveFloorGrid,
@@ -998,7 +999,8 @@ export const PlacementToolModal: React.FC<{
           ) * 10,
         ) / 10;
   const [yRig, setYRig] = useState(defaultRigY);
-  const selectedPlacementSpec = PROJECTOR_CATALOG[specId];
+  const selectedPlacementResolved = resolveProjectorSpec(specId);
+  const selectedPlacementSpec = selectedPlacementResolved.resolved ? selectedPlacementResolved.spec : undefined;
   const [xMin, setXMin] = useState(Math.round((b.min.x + 1) * 10) / 10);
   const [xMax, setXMax] = useState(Math.round((b.max.x - 1) * 10) / 10);
   const [zMin, setZMin] = useState(Math.round((b.min.z + 1) * 10) / 10);

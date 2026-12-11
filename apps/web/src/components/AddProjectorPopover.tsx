@@ -3,7 +3,7 @@ import { CheckCircle2, Plus, Search, ShieldAlert, X } from 'lucide-react';
 import {
   DEFAULT_PROJECTOR_SPEC_ID,
   extractVenueTargetPartitions,
-  PROJECTOR_CATALOG,
+  resolveProjectorSpec,
   searchCatalog,
   summarizePriceQuotes,
   type CatalogSortMode,
@@ -213,7 +213,8 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
   disabled = false,
   onAddProjectors,
 }) => {
-  const customBaselineSpec = PROJECTOR_CATALOG['custom-free-lens'];
+  const customBaselineResolved = resolveProjectorSpec('custom-free-lens');
+  const customBaselineSpec = customBaselineResolved.spec;
   const [search, setSearch] = useState('');
   const [selectedBrands, setSelectedBrands] = useState<string[]>([]);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
@@ -221,7 +222,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
   const [opticalShiftOnly, setOpticalShiftOnly] = useState(false);
   const [sortBy, setSortBy] = useState<CatalogSortMode>('brand');
   const [specId, setSpecId] = useState(
-    recentSpecs[0] && PROJECTOR_CATALOG[recentSpecs[0]]
+    recentSpecs[0] && resolveProjectorSpec(recentSpecs[0]).resolved
       ? recentSpecs[0]
       : DEFAULT_PROJECTOR_SPEC_ID,
   );
@@ -310,7 +311,11 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
     return [...groups.entries()];
   }, [filteredSpecs]);
 
-  const selectedSpec = PROJECTOR_CATALOG[specId] ?? filteredSpecs[0] ?? PROJECTOR_CATALOG[DEFAULT_PROJECTOR_SPEC_ID]!;
+  const currentResolved = resolveProjectorSpec(specId);
+  const selectedSpec =
+    (currentResolved.resolved ? currentResolved.spec : undefined) ??
+    filteredSpecs[0] ??
+    resolveProjectorSpec(DEFAULT_PROJECTOR_SPEC_ID).spec;
   const selectedPriceSummary = summarizePriceQuotes(selectedSpec.prices);
   const resolvedThrow = useCustomSpec
     ? (() => {
@@ -472,8 +477,9 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
             </div>
             <div className="flex flex-wrap gap-1.5">
               {recentSpecs.map((id) => {
-                const s = PROJECTOR_CATALOG[id];
-                if (!s) return null;
+                const resolvedRecent = resolveProjectorSpec(id);
+                if (!resolvedRecent.resolved) return null;
+                const s = resolvedRecent.spec;
                 return (
                   <button
                     key={id}

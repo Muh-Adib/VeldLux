@@ -23,6 +23,7 @@ import {
   measureHead,
   PROJECTOR_CATALOG,
   resolveEffectiveCornerPin,
+  resolveProjectorSpec,
   resolveStageDatum,
   simulateStageLightingScenario,
   solveWallRectCornerPin,
@@ -844,7 +845,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   if (pj) {
     const tel = measureHead(pj, project.venue, project.ambientLux);
     const frustum = computeProjectorFrustumGeometry(pj, project.venue, project.ambientLux);
-    const spec = PROJECTOR_CATALOG[pj.specId];
+    const rSpec = resolveProjectorSpec(pj.specId);
+    const spec = rSpec.resolved ? rSpec.spec : undefined;
     const activeGroup = pj.groupId ? project.groups.find((g) => g.id === pj.groupId) : undefined;
     const isIndependent = !activeGroup;
     const isFixedThrow = Boolean(spec && Math.abs(spec.throwRatioMax - spec.throwRatioMin) < 1e-4);
@@ -1143,8 +1145,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               disabled={isSimulate}
               value={pj.specId}
               onChange={(e) => {
-                const nextSpec = PROJECTOR_CATALOG[e.target.value];
-                if (nextSpec) {
+                const nextResolved = resolveProjectorSpec(e.target.value);
+                if (nextResolved.resolved) {
+                  const nextSpec = nextResolved.spec;
                   onUpdateProjector({
                     ...pj,
                     specId: nextSpec.id,
