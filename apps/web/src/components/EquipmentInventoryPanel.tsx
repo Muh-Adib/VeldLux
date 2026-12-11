@@ -16,6 +16,7 @@ import {
   buildHandoffZip,
   buildProjectInventory,
   CABLE_CATALOG,
+  collectProjectQualityWarnings,
   computeBomQc,
   computePowerAndNetworkSummary,
   CONTROL_DEVICE_CATALOG,
@@ -124,6 +125,18 @@ export const EquipmentInventoryPanel: React.FC<{
   const [diagramZoom, setDiagramZoom] = React.useState(1);
   const [diagramPan, setDiagramPan] = React.useState({ x: 0, y: 0 });
   const [selectedRigNodeId, setSelectedRigNodeId] = React.useState<string | null>(null);
+  const [warningFilter, setWarningFilter] = React.useState<'all' | 'optics' | 'sourcing'>('all');
+  const qualityWarnings = React.useMemo(
+    () => collectProjectQualityWarnings(project, inv, signalAudit),
+    [project, inv, signalAudit],
+  );
+  const filteredWarnings = React.useMemo(
+    () =>
+      warningFilter === 'all'
+        ? qualityWarnings
+        : qualityWarnings.filter((w) => w.group === warningFilter),
+    [qualityWarnings, warningFilter],
+  );
   const effectiveRig = React.useMemo(
     () =>
       project.avRig ??
@@ -340,6 +353,58 @@ export const EquipmentInventoryPanel: React.FC<{
 
       {inv.lines.length === 0 && (
         <p className="text-[#707584]">No equipment placed yet.</p>
+      )}
+
+      {qualityWarnings.length > 0 && (
+        <div
+          data-testid="quality-warnings-section"
+          className="space-y-1.5 rounded-xl border border-[#FACC15]/25 bg-[#15171C]/90 px-2.5 py-2 text-[10px]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <span className="font-semibold uppercase tracking-wider text-[#FEF08A]">
+              Quality &amp; Sourcing ({qualityWarnings.length})
+            </span>
+            <div className="flex items-center gap-1 text-[9px]">
+              {(['all', 'optics', 'sourcing'] as const).map((grp) => (
+                <button
+                  key={grp}
+                  type="button"
+                  data-testid={`quality-filter-${grp}`}
+                  onClick={() => setWarningFilter(grp)}
+                  className={`rounded px-1.5 py-0.5 capitalize ${
+                    warningFilter === grp
+                      ? 'bg-[#FACC15]/25 text-[#FEF08A]'
+                      : 'bg-[#0C0D10] text-[#A6ABB8] hover:text-[#F5F6FA]'
+                  }`}
+                >
+                  {grp}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="max-h-32 space-y-1 overflow-y-auto">
+            {filteredWarnings.map((w) => (
+              <div
+                key={w.id}
+                data-testid={`quality-warning-${w.category}`}
+                className="flex items-start gap-1.5 rounded bg-[#0C0D10] px-1.5 py-1 text-[9px] text-[#A6ABB8]"
+              >
+                <span
+                  className={`shrink-0 rounded px-1 py-px font-mono font-medium ${
+                    w.severity === 'error'
+                      ? 'bg-[#FB7185]/20 text-[#FDA4AF]'
+                      : w.severity === 'warning'
+                        ? 'bg-[#FACC15]/15 text-[#FEF08A]'
+                        : 'bg-[#C084FC]/18 text-[#E9D5FF]'
+                  }`}
+                >
+                  {w.badge}
+                </span>
+                <span className="leading-snug">{w.message}</span>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       <div

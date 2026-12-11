@@ -6,6 +6,7 @@ import {
   validateDmxPatch,
 } from './equipmentP0';
 import { simulateStageLightingScenario } from './lighting';
+import { collectProjectQualityWarnings } from './qualityWarnings';
 import { auditSignalChain, resolveRackPosition, synthesizeAvRigForProject } from './signalChain';
 import type { VeldLuxProject } from './types';
 import type { EquipmentInventory } from './equipment';
@@ -117,6 +118,11 @@ export function riderToText(
     (project.projectors.length > 0 ? synthesizeAvRigForProject(project, 'mediaserver-gpu') : undefined);
   const rackPos = resolveRackPosition(project);
   const signalAudit = auditSignalChain(project, activeRig);
+  const qualityWarnings = collectProjectQualityWarnings(project, inventory, signalAudit);
+  const qualityLines: string[] =
+    qualityWarnings.length === 0
+      ? ['- None reported.']
+      : qualityWarnings.map((w) => `- [${w.category}] (${w.badge}) ${w.message}`);
   const routingLines: string[] = activeRig
     ? [
         `- topology method: ${activeRig.method} (power control: ${activeRig.powerControl}, locked: ${Boolean(activeRig.locked)})`,
@@ -184,6 +190,10 @@ export function riderToText(
     '## AV Signal Chain Routing',
     '',
     ...routingLines,
+    '',
+    '## Quality & Sourcing Warnings',
+    '',
+    ...qualityLines,
     '',
     '## Assumptions',
     '',

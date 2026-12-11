@@ -22,6 +22,7 @@ export * from './lighting';
 export * from './equipment';
 export * from './equipmentP0';
 export * from './priceQueue';
+export * from './qualityWarnings';
 export * from './signalChain';
 export * from './signalChainDiagram';
 export * from './datum';
