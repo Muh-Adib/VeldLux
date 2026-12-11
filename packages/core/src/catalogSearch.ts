@@ -42,6 +42,7 @@ export interface CatalogSearchFilters {
   throwRatio?: [number | undefined, number | undefined];
   resolutions?: string[];
   priceIdr?: [number | undefined, number | undefined];
+  includeUnpriced?: boolean;
   hasLan?: boolean;
   hasRs232?: boolean;
   pjlink?: boolean;
@@ -156,7 +157,11 @@ export function projectorToSearchItem(spec: ProjectorSpec): CatalogSearchItem {
 
 export function equipmentToSearchItem(spec: EquipmentBase): CatalogSearchItem {
   const ports = spec.ports ?? [];
-  const hasLan = ports.some((p) => p.connector.toLowerCase().includes('rj45') || p.signal === 'control');
+  const hasLan = ports.some((p) => {
+    const c = p.connector.toLowerCase();
+    const m = (p.max ?? '').toLowerCase();
+    return c.includes('rj45') || c.includes('ethernet') || c.includes('hdbaset') || m.includes('ethernet');
+  });
   const hasRs232 = ports.some((p) => p.connector.toLowerCase().includes('rs-232') || p.connector.toLowerCase().includes('rs232'));
   const priceSummary = summarizePriceQuotes(spec.prices);
 
@@ -297,14 +302,19 @@ function getDefaultExtraSearchItems(): CatalogSearchItem[] {
   ];
 }
 
-export function listAllCatalogItems(extraItems?: EquipmentBase[]): CatalogSearchItem[] {
+export function listAllCatalogItems(
+  extraItems?: EquipmentBase[],
+  extraItemsMode: 'append' | 'replace' = 'append',
+): CatalogSearchItem[] {
   const merged = new Map<string, CatalogSearchItem>();
   for (const p of Object.values(PROJECTOR_CATALOG)) {
     const item = projectorToSearchItem(p);
     merged.set(item.id, item);
   }
-  for (const item of getDefaultExtraSearchItems()) {
-    merged.set(item.id, item);
+  if (!(extraItemsMode === 'replace' && extraItems !== undefined)) {
+    for (const item of getDefaultExtraSearchItems()) {
+      merged.set(item.id, item);
+    }
   }
   if (extraItems) {
     for (const e of extraItems) {
@@ -315,24 +325,57 @@ export function listAllCatalogItems(extraItems?: EquipmentBase[]): CatalogSearch
   return [...merged.values()];
 }
 
-function matchesNonBrandFilters(
+function getQueryMatchScore(
   item: CatalogSearchItem,
+  rawQuery: string,
+  normQuery: string,
+): number {
+  if (!rawQuery.trim()) return 1;
+  const rawHaystack = `${item.brand} ${item.model} ${item.subtitle} ${item.id} ${item.category} ${item.technology ?? ''} ${item.skus.join(' ')} ${item.aliases.join(' ')}`.toLowerCase();
+  const haystackWords = rawHaystack.split(/[\s\-_/.,;:()]+/).filter(Boolean);
+
+  let score = 0;
+  if (normQuery) {
+    if (item.searchTokens.some((t) => t === normQuery)) score += 100;
+    else if (item.searchTokens.some((t) => t.startsWith(normQuery))) score += 60;
+    else if (item.searchTokens.some((t) => t.includes(normQuery))) score += 40;
+  }
+
+  const rawTokens = rawQuery
+    .trim()
+    .toLowerCase()
+    .split(/[\s\-_/.,;:()]+/)
+    .filter(Boolean);
+  if (rawTokens.length === 0) return score;
+
+  let allTokensMatch = true;
+  let tokenScore = 0;
+  for (const tok of rawTokens) {
+    const normTok = normalizeModelToken(tok);
+    const wordExact = haystackWords.some((w) => w === tok || (normTok && normalizeModelToken(w) === normTok));
+    const wordPrefix = haystackWords.some((w) => w.startsWith(tok) || (normTok && normalizeModelToken(w).startsWith(normTok)));
+    const haySub = rawHaystack.includes(tok) || (normTok ? item.searchTokens.some((t) => t.includes(normTok)) : false);
+    if (!wordExact && !wordPrefix && !haySub) {
+      allTokensMatch = false;
+      break;
+    }
+    tokenScore += wordExact ? 25 : wordPrefix ? 15 : 8;
+  }
+
+  if (allTokensMatch) {
+    score = Math.max(score, tokenScore);
+  }
+  return score;
+}
+
+function matchesBaseFilters(
+  item: CatalogSearchItem,
+  rawQuery: string,
   normQuery: string,
   filters: CatalogSearchFilters,
 ): boolean {
-  if (normQuery) {
-    const rawHaystack = `${item.brand} ${item.model} ${item.subtitle} ${item.id} ${item.skus.join(' ')} ${item.aliases.join(' ')}`.toLowerCase();
-    const tokenHit = item.searchTokens.some((t) => t.includes(normQuery));
-    if (!tokenHit && !rawHaystack.includes(normQuery)) {
-      return false;
-    }
-  }
-  if (filters.categories?.length && !filters.categories.includes(item.category)) {
+  if (rawQuery.trim() && getQueryMatchScore(item, rawQuery, normQuery) <= 0) {
     return false;
-  }
-  if (filters.technologies?.length) {
-    const tech = (item.technology ?? '').toLowerCase();
-    if (!filters.technologies.some((f) => tech.includes(f.toLowerCase()))) return false;
   }
   if (filters.lightSources?.length) {
     const ls = (item.lightSource ?? '').toLowerCase();
@@ -357,9 +400,12 @@ function matchesNonBrandFilters(
   }
   if (filters.priceIdr) {
     const [minP, maxP] = filters.priceIdr;
-    if (item.primaryPriceIdr === undefined) return false;
-    if (minP !== undefined && item.primaryPriceIdr < minP) return false;
-    if (maxP !== undefined && item.primaryPriceIdr > maxP) return false;
+    if (item.primaryPriceIdr === undefined) {
+      if (!filters.includeUnpriced) return false;
+    } else {
+      if (minP !== undefined && item.primaryPriceIdr < minP) return false;
+      if (maxP !== undefined && item.primaryPriceIdr > maxP) return false;
+    }
   }
   if (filters.hasLan && !item.hasLan) return false;
   if (filters.hasRs232 && !item.hasRs232) return false;
@@ -370,26 +416,53 @@ function matchesNonBrandFilters(
   return true;
 }
 
-function buildFacets(items: CatalogSearchItem[]): CatalogSearchResult['facets'] {
+const matchesCategory = (item: CatalogSearchItem, filters: CatalogSearchFilters) =>
+  !filters.categories?.length || filters.categories.includes(item.category);
+
+const matchesTech = (item: CatalogSearchItem, filters: CatalogSearchFilters) => {
+  if (!filters.technologies?.length) return true;
+  const tech = (item.technology ?? '').toLowerCase();
+  return filters.technologies.some((f) => tech.includes(f.toLowerCase()));
+};
+
+const matchesBrand = (item: CatalogSearchItem, brandFilterSet: Set<string> | null) =>
+  !brandFilterSet || brandFilterSet.has(item.brand.toLowerCase());
+
+function toSortedFacets(m: Map<string, number>): CatalogFacetCount[] {
+  return [...m.entries()]
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
+function buildSelfExcludingFacets(
+  baseMatches: CatalogSearchItem[],
+  filters: CatalogSearchFilters,
+  brandFilterSet: Set<string> | null,
+): CatalogSearchResult['facets'] {
   const brandMap = new Map<string, number>();
   const techMap = new Map<string, number>();
   const catMap = new Map<string, number>();
-  for (const it of items) {
-    brandMap.set(it.brand, (brandMap.get(it.brand) ?? 0) + 1);
-    if (it.technology) {
+
+  for (const it of baseMatches) {
+    const catOk = matchesCategory(it, filters);
+    const techOk = matchesTech(it, filters);
+    const brandOk = matchesBrand(it, brandFilterSet);
+
+    if (catOk && techOk) {
+      brandMap.set(it.brand, (brandMap.get(it.brand) ?? 0) + 1);
+    }
+    if (catOk && brandOk && it.technology) {
       techMap.set(it.technology, (techMap.get(it.technology) ?? 0) + 1);
     }
-    catMap.set(it.category, (catMap.get(it.category) ?? 0) + 1);
+    if (techOk && brandOk) {
+      catMap.set(it.category, (catMap.get(it.category) ?? 0) + 1);
+    }
   }
-  const toSorted = (m: Map<string, number>): CatalogFacetCount[] =>
-    [...m.entries()]
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 
   return {
-    brands: toSorted(brandMap),
-    technologies: toSorted(techMap),
-    categories: toSorted(catMap),
+    brands: toSortedFacets(brandMap),
+    technologies: toSortedFacets(techMap),
+    categories: toSortedFacets(catMap),
   };
 }
 
@@ -401,23 +474,36 @@ export function searchCatalog(
   query: string = '',
   filters: CatalogSearchFilters = {},
   sort: CatalogSortMode = 'brand',
-  options: { recentIds?: string[]; extraItems?: EquipmentBase[]; excludeIds?: string[] } = {},
+  options: {
+    recentIds?: string[];
+    extraItems?: EquipmentBase[];
+    extraItemsMode?: 'append' | 'replace';
+    excludeIds?: string[];
+  } = {},
 ): CatalogSearchResult {
   const normQuery = normalizeModelToken(query);
   const exclude = new Set(options.excludeIds ?? []);
-  const all = listAllCatalogItems(options.extraItems).filter((it) => !exclude.has(it.id));
-
-  const baseMatches = all.filter((it) => matchesNonBrandFilters(it, normQuery, filters));
-  const facets = buildFacets(baseMatches);
+  const all = listAllCatalogItems(options.extraItems, options.extraItemsMode ?? 'append').filter(
+    (it) => !exclude.has(it.id),
+  );
 
   const brandFilterSet = filters.brands?.length
     ? new Set(filters.brands.map((b) => b.toLowerCase()))
     : null;
-  const items = brandFilterSet
-    ? baseMatches.filter((it) => brandFilterSet.has(it.brand.toLowerCase()))
-    : [...baseMatches];
+
+  const baseMatches = all.filter((it) => matchesBaseFilters(it, query, normQuery, filters));
+  const facets = buildSelfExcludingFacets(baseMatches, filters, brandFilterSet);
+
+  const items = baseMatches.filter(
+    (it) => matchesCategory(it, filters) && matchesTech(it, filters) && matchesBrand(it, brandFilterSet),
+  );
 
   const recentOrder = new Map((options.recentIds ?? []).map((id, i) => [id, i]));
+  const hasQuery = Boolean(query.trim());
+  const scoreMap = hasQuery
+    ? new Map(items.map((it) => [it.id, getQueryMatchScore(it, query, normQuery)]))
+    : null;
+
   items.sort((a, b) => {
     switch (sort) {
       case 'lumens':
@@ -435,8 +521,14 @@ export function searchCatalog(
         return ra - rb || a.brand.localeCompare(b.brand);
       }
       case 'brand':
-      default:
+      default: {
+        if (scoreMap) {
+          const sa = scoreMap.get(a.id) ?? 0;
+          const sb = scoreMap.get(b.id) ?? 0;
+          if (sb !== sa) return sb - sa;
+        }
         return a.brand.localeCompare(b.brand) || a.model.localeCompare(b.model);
+      }
     }
   });
 
@@ -450,6 +542,7 @@ export function searchCatalog(
 export function getEquipmentSpecById(
   id: string,
   extraItems?: EquipmentBase[],
+  extraItemsMode: 'append' | 'replace' = 'append',
 ): CatalogSearchItem | null {
-  return listAllCatalogItems(extraItems).find((item) => item.id === id) ?? null;
+  return listAllCatalogItems(extraItems, extraItemsMode).find((item) => item.id === id) ?? null;
 }
