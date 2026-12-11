@@ -20,10 +20,10 @@ bun run dev          # Launch VeldLux Studio 2.0 at http://127.0.0.1:5175
 bun run test         # Run headless @veldlux/core and @veldlux/web regression tests
 bun run typecheck    # Strict TypeScript check across core, mcp-server, and web
 bun run build        # Build @veldlux/core, @veldlux/mcp-server, and production Vite bundle
-bun run mcp          # Start veldlux-mcp (22 MCP tools over STDIO + LiveSync ws://127.0.0.1:4310/ws)
+bun run mcp          # Start veldlux-mcp (40 MCP tools over STDIO + LiveSync ws://127.0.0.1:4310/ws)
 ```
 
-## MCP Client Configuration (`22` Tools)
+## MCP Client Configuration (`40` Tools)
 
 ```json
 {

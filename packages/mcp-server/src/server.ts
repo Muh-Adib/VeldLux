@@ -3,14 +3,18 @@ import { resolve } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
-  ATMOSPHERE_PRESETS,
   assignShowMedia,
+  ATMOSPHERE_PRESETS,
+  auditAudioChain,
+  auditSensorCoverage,
+  auditSignalChain,
   boundsSize,
   buildCalibrationSpec,
   createProjectFromPreset,
   evaluatePartitionProjectorPlan,
   evaluateSurfacePhotometrics,
   extractVenueTargetPartitions,
+  getEquipmentSpecById,
   getProjectorSpec,
   importFlxJson,
   LIGHTING_SCENARIO_PRESETS,
@@ -24,21 +28,27 @@ import {
   PROJECTOR_CATALOG,
   ProjectStore,
   resolveDefaultAtmosphereSettings,
+  resolveProjectorSpec,
+  resolveRackPosition,
   resolveVenueFloorZones,
+  sampleAcousticSplGrid,
   sampleLensView13Pt,
+  searchCatalog,
   solveFloorGrid,
   solveGroupSeams,
   solveWallRectCornerPin,
   solveWallSpan,
   splitTargetPartition,
+  summarizeAudienceZoneAcoustics,
   SURFACE_MATERIAL_PRESETS,
+  synthesizeAvRigForProject,
   type FloorPlanSpec,
   type PresetId,
 } from '@veldlux/core';
 import { z } from 'zod';
 import { registerLoadedVenueAsset, startLiveSyncBridge } from './bridge';
 
-export const MCP_TOOL_COUNT = 29;
+export const MCP_TOOL_COUNT = 40;
 
 export function registerVeldLuxTools(server: McpServer, store: ProjectStore): McpServer {
 
@@ -1189,7 +1199,7 @@ server.tool(
       'epson-eb-l630su',
       'epson-eb-pu1007b-elplu03s',
       'epson-eb-pu2010b-elplu04',
-    ].filter((id) => Boolean(PROJECTOR_CATALOG[id]));
+    ].filter((id) => resolveProjectorSpec(id).resolved);
 
     const rankModelsForPartitions = (targetParts: typeof partitions) => {
       if (targetParts.length === 0) return null;
@@ -1503,6 +1513,502 @@ server.tool(
     };
   },
 );
+
+server.tool(
+  'search_equipment_catalog',
+  'Search VeldLux equipment catalog (projectors, sensors, infrastructure, audio) with Brand Mode facets, normalized SKU/model matching, and attribute filters.',
+  {
+    query: z.string().max(160).optional(),
+    brands: z.array(z.string().max(80)).max(32).optional(),
+    categories: z
+      .array(
+        z.enum([
+          'projector',
+          'sensor',
+          'media-server',
+          'display-controller',
+          'av-over-ip',
+          'switch',
+          'audio',
+          'cable',
+          'power',
+          'control-device',
+          'lighting',
+          'led-wall',
+          'atmosphere',
+          'rigging',
+          'projection-screen',
+        ]),
+      )
+      .max(15)
+      .optional(),
+    minLumens: z.number().finite().min(0).max(500_000).optional(),
+    maxThrowRatio: z.number().finite().min(0.05).max(20).optional(),
+    hasLan: z.boolean().optional(),
+    pjlink: z.boolean().optional(),
+    hasOpticalShift: z.boolean().optional(),
+    verifiedOnly: z.boolean().optional(),
+    sort: z.enum(['brand', 'lumens', 'throw', 'price', 'recent']).optional(),
+  },
+  async ({ query, brands, categories, minLumens, maxThrowRatio, hasLan, pjlink, hasOpticalShift, verifiedOnly, sort }) => {
+    const res = searchCatalog(
+      query ?? '',
+      {
+        brands,
+        categories,
+        lumens: minLumens !== undefined ? [minLumens, undefined] : undefined,
+        throwRatio: maxThrowRatio !== undefined ? [undefined, maxThrowRatio] : undefined,
+        hasLan,
+        pjlink,
+        hasOpticalShift,
+        verifiedOnly,
+      },
+      sort ?? 'brand',
+    );
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              totalCount: res.totalCount,
+              facets: res.facets,
+              items: res.items.map((it) => ({
+                id: it.id,
+                category: it.category,
+                brand: it.brand,
+                model: it.model,
+                subtitle: it.subtitle,
+                skus: it.skus,
+                lumens: it.lumens,
+                throwRatioMin: it.throwRatioMin,
+                throwRatioMax: it.throwRatioMax,
+                resolution: it.resolutionLabel,
+                powerWatts: it.powerWatts,
+                hasLan: it.hasLan,
+                hasPjlink: it.hasPjlink,
+                hasOpticalShift: it.hasOpticalShift,
+                provenance: it.provenance,
+                priceSummary: it.priceSummary.label,
+              })),
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'get_equipment_spec',
+  'Get complete manufacturer-sourced specs, ports, control capabilities, source URLs, and IDR price quotes for an equipment catalog ID.',
+  {
+    specId: z.string().min(1).max(120),
+  },
+  async ({ specId }) => {
+    const item = getEquipmentSpecById(specId);
+    if (!item) {
+      const projFallback = resolveProjectorSpec(specId);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                found: false,
+                resolved: false,
+                requestedSpecId: specId,
+                warning: projFallback.warning,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    }
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({ found: true, resolved: true, item }, null, 2),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'get_signal_chain',
+  'Return the current AV signal chain topology (nodes, video/control/sync links, power circuits) or synthesize a preview for the active rig.',
+  {},
+  async () => {
+    const project = store.getState();
+    const rig = project.avRig ?? synthesizeAvRigForProject(project, 'mediaserver-gpu');
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              persisted: Boolean(project.avRig),
+              avRig: rig,
+              audit: auditSignalChain(project, rig),
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'set_infrastructure_method',
+  'Switch the active project AV infrastructure topology (direct-hdmi, mediaserver-gpu, multi-pc-cluster, avoip-sdvoe, distributed-player, lan-streaming) and parallel power control.',
+  {
+    method: z.enum([
+      'direct-hdmi',
+      'mediaserver-gpu',
+      'multi-pc-cluster',
+      'avoip-sdvoe',
+      'distributed-player',
+      'lan-streaming',
+    ]),
+    powerControl: z
+      .enum(['pjlink', 'rs232', 'vendor-software', 'companion', 'manual'])
+      .optional(),
+    standbyCommunicationOn: z.boolean().optional(),
+    force: z.boolean().optional(),
+  },
+  async ({ method, powerControl, standbyCommunicationOn, force }) => {
+    store.dispatch({
+      type: 'SET_INFRASTRUCTURE_METHOD',
+      method,
+      powerControl,
+      standbyCommunicationOn,
+      force,
+    });
+    const next = store.getState();
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              revision: next.revision,
+              avRig: next.avRig,
+              audit: auditSignalChain(next),
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'audit_signal_chain',
+  'Audit the active AV signal chain for passive copper cable limit violations, GPU/switch port capacity, 10GbE bandwidth, 220V/16A MCB circuit count, mixed 3LCD/DLP blend groups, and PJLink/LAN gaps.',
+  {
+    method: z
+      .enum([
+        'direct-hdmi',
+        'mediaserver-gpu',
+        'multi-pc-cluster',
+        'avoip-sdvoe',
+        'distributed-player',
+        'lan-streaming',
+      ])
+      .optional(),
+  },
+  async ({ method }) => {
+    const project = store.getState();
+    const rig = method ? synthesizeAvRigForProject(project, method) : project.avRig;
+    const report = auditSignalChain(project, rig);
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(report, null, 2),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'simulate_acoustics',
+  'Simulate direct-field SPL coverage across the venue audience zone (with off-axis HxV rolloff and incoherent multi-speaker summation) plus explicit physical limitations.',
+  {
+    earHeightM: z.number().finite().min(0.1).max(20).optional(),
+    stepM: z.number().finite().min(0.25).max(20).optional(),
+    targetSplDb: z.number().finite().min(30).max(140).optional(),
+  },
+  async ({ earHeightM, stepM, targetSplDb }) => {
+    const report = sampleAcousticSplGrid(store.getState(), { earHeightM, stepM, targetSplDb });
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(report, null, 2),
+        },
+      ],
+    };
+  },
+);
+
+server.tool(
+  'audit_audio_chain',
+  'Audit loudspeakers and external amplifier headroom, low-Z parallel impedance, 70V/100V transformer tap sum, time-alignment delays (343 m/s), and A/V lip-sync budget.',
+  {
+    amplifierSpecId: z.string().max(120).optional(),
+    speakersPerAmpChannel: z.number().int().min(1).max(64).optional(),
+    tapWattsPerSpeaker: z.number().finite().positive().max(2000).optional(),
+    videoChainLatencyMs: z.number().finite().min(0).max(5000).optional(),
+  },
+  async ({ amplifierSpecId, speakersPerAmpChannel, tapWattsPerSpeaker, videoChainLatencyMs }) => {
+    const report = auditAudioChain(store.getState(), {
+      amplifierSpecId,
+      speakersPerAmpChannel,
+      tapWattsPerSpeaker,
+      videoChainLatencyMs,
+    });
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(report, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    'audit_sensor_coverage',
+    'Audit 3D depth/LiDAR sensors for FOV frustum coverage, BVH line-of-sight occlusion, spatial point density (mm/px), IR ToF interference, hardware sync, and USB cable length limits.',
+    {
+      earHeightM: z.number().finite().min(0.1).max(20).optional(),
+      surfaceTarget: z.enum(['floor', 'wall', 'both']).optional(),
+    },
+    async ({ earHeightM, surfaceTarget }) => {
+      const report = auditSensorCoverage(store.getState(), { earHeightM, surfaceTarget });
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(report, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    'set_rack_position',
+    'Set or reset the 3D AV Rack / server corner coordinate (in meters) used for orthogonal cable-run estimation.',
+    {
+      x: z.number().finite().min(-1000).max(1000).optional(),
+      y: z.number().finite().min(-100).max(200).optional(),
+      z: z.number().finite().min(-1000).max(1000).optional(),
+      resetToDefault: z.boolean().optional(),
+    },
+    async ({ x, y, z: zCoord, resetToDefault }) => {
+      if (resetToDefault) {
+        store.dispatch({ type: 'SET_RACK_POSITION', position: undefined });
+        const next = store.getState();
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                {
+                  revision: next.revision,
+                  rackPosition: null,
+                  effectiveRackPosition: resolveRackPosition(next),
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      }
+      if (x === undefined || y === undefined || zCoord === undefined) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                error: 'Provide finite x, y, z coordinates in meters, or set resetToDefault: true.',
+              }),
+            },
+          ],
+        };
+      }
+      const position = { x, y, z: zCoord };
+      store.dispatch({ type: 'SET_RACK_POSITION', position });
+      const next = store.getState();
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                revision: next.revision,
+                rackPosition: next.rackPosition,
+                effectiveRackPosition: resolveRackPosition(next),
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    'manage_audience_zones',
+    'Upsert or inspect acoustic audience polygon zones and named listener test points, returning per-zone min/avg/max/uniformity/headroom SPL summaries.',
+    {
+      zones: z
+        .array(
+          z.object({
+            id: z.string().min(1).max(80),
+            name: z.string().min(1).max(120),
+            posture: z.enum(['seated', 'standing']).optional(),
+            earHeightOffsetM: z.number().finite().min(0.4).max(2.5).optional(),
+            polygonXZ: z
+              .array(
+                z.object({
+                  x: z.number().finite().min(-1000).max(1000),
+                  z: z.number().finite().min(-1000).max(1000),
+                }),
+              )
+              .min(3)
+              .max(64),
+          }),
+        )
+        .optional(),
+      replaceZones: z.boolean().optional(),
+      testPoints: z
+        .array(
+          z.object({
+            id: z.string().min(1).max(80),
+            name: z.string().min(1).max(120),
+            zoneId: z.string().max(80).optional(),
+            position: z.object({
+              x: z.number().finite().min(-1000).max(1000),
+              y: z.number().finite().min(-100).max(200),
+              z: z.number().finite().min(-1000).max(1000),
+            }),
+          }),
+        )
+        .optional(),
+      replaceTestPoints: z.boolean().optional(),
+      targetSplDb: z.number().finite().min(40).max(130).optional(),
+    },
+    async ({ zones, replaceZones, testPoints, replaceTestPoints, targetSplDb }) => {
+      if (zones !== undefined) {
+        store.dispatch({ type: 'UPSERT_AUDIENCE_ZONES', zones, replace: replaceZones });
+      }
+      if (testPoints !== undefined) {
+        store.dispatch({ type: 'UPSERT_TEST_POINTS', testPoints, replace: replaceTestPoints });
+      }
+      const next = store.getState();
+      const summary = summarizeAudienceZoneAcoustics(next, { targetSplDb });
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                revision: next.revision,
+                audienceZones: next.audienceZones ?? [],
+                audienceTestPoints: next.audienceTestPoints ?? [],
+                summary,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    'update_av_rig',
+    'Manually edit a node or cable link in the active AV signal-chain rig and toggle rig lock protection against auto-resynthesis.',
+    {
+      locked: z.boolean().optional(),
+      nodeId: z.string().min(1).max(120).optional(),
+      nodePatch: z
+        .object({
+          label: z.string().min(1).max(120).optional(),
+          specId: z.string().min(1).max(80).optional(),
+          ipAddress: z.string().min(1).max(64).optional(),
+          pjlinkEnabled: z.boolean().optional(),
+        })
+        .optional(),
+      linkId: z.string().min(1).max(120).optional(),
+      linkPatch: z
+        .object({
+          cableSpecId: z.string().min(1).max(80).optional(),
+          lengthM: z.number().finite().min(0.1).max(2000).optional(),
+          connectorFrom: z.string().min(1).max(40).optional(),
+          connectorTo: z.string().min(1).max(40).optional(),
+        })
+        .optional(),
+    },
+    async ({ locked, nodeId, nodePatch, linkId, linkPatch }) => {
+      if (nodeId && nodePatch) {
+        const curRig = store.getState().avRig;
+        if (!curRig || !curRig.nodes.some((n) => n.id === nodeId)) {
+          return {
+            content: [{ type: 'text', text: JSON.stringify({ error: `AV rig node "${nodeId}" not found.` }) }],
+          };
+        }
+        store.dispatch({ type: 'UPDATE_AV_RIG_NODE', nodeId, patch: nodePatch });
+      }
+      if (linkId && linkPatch) {
+        const curRig = store.getState().avRig;
+        if (!curRig || !curRig.links.some((l) => l.id === linkId)) {
+          return {
+            content: [{ type: 'text', text: JSON.stringify({ error: `AV rig link "${linkId}" not found.` }) }],
+          };
+        }
+        store.dispatch({ type: 'UPDATE_AV_RIG_LINK', linkId, patch: linkPatch });
+      }
+      if (typeof locked === 'boolean') {
+        store.dispatch({ type: 'SET_AV_RIG_LOCKED', locked });
+      }
+      const next = store.getState();
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                revision: next.revision,
+                avRig: next.avRig,
+                audit: auditSignalChain(next),
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    },
+  );
 
 return server;
 }

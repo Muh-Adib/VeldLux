@@ -119,4 +119,29 @@ describe('release-lib governance checks', () => {
     expect(live.ok).toBe(true);
     expect(live.version).toBe(rootPkg.version);
   });
+
+  test('D9: checkRepositoryRelease detects MCP_TOOL_COUNT drift against docs (AGENTS, ARCHITECTURE, README)', () => {
+    const dir = createTempRepo('2.1.0', 2);
+    try {
+      mkdirSync(resolve(dir, 'packages/mcp-server/src'), { recursive: true });
+      writeFileSync(
+        resolve(dir, 'packages/mcp-server/src/server.ts'),
+        `export const MCP_TOOL_COUNT = 2;\nserver.tool('a', 'desc', {}, async () => ({}));\nserver.tool('b', 'desc', {}, async () => ({}));\n`,
+        'utf8',
+      );
+      writeFileSync(resolve(dir, 'AGENTS.md'), 'Panduan 2 alat `veldlux-mcp`.\n', 'utf8');
+      writeFileSync(resolve(dir, 'ARCHITECTURE.md'), '| **McpAgentBridge** | 2 MCP Tools |\n', 'utf8');
+      writeFileSync(resolve(dir, 'README.md'), '(`2` Tools)\n', 'utf8');
+
+      expect(checkRepositoryRelease(dir).ok).toBe(true);
+
+      // Drift in README.md must fail release:check
+      writeFileSync(resolve(dir, 'README.md'), '(`1` Tools)\n', 'utf8');
+      const drifted = checkRepositoryRelease(dir);
+      expect(drifted.ok).toBe(false);
+      expect(drifted.errors.some((e) => e.includes('README.md'))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

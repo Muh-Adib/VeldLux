@@ -45,7 +45,7 @@ import {
   measureHead,
   normalizePlayDockStep,
   parseMediaLibraryRef,
-  PROJECTOR_CATALOG,
+  resolveProjectorSpec,
   resolveVenueFloorZones,
   solveGroupSeams,
   solveWallRectCornerPin,
@@ -305,7 +305,8 @@ export const PlayDock: React.FC<PlayDockProps> = ({
     return project.projectors.map((pj) => {
       const tel = measureHead(pj, project.venue, project.ambientLux);
       const frustum = computeProjectorFrustumGeometry(pj, project.venue, project.ambientLux);
-      const spec = PROJECTOR_CATALOG[pj.specId];
+      const rSpec = resolveProjectorSpec(pj.specId);
+      const spec = rSpec.resolved ? rSpec.spec : undefined;
       return { pj, tel, frustum, spec };
     });
   }, [project.projectors, project.venue, project.ambientLux]);

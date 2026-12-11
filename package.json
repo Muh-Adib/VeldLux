@@ -1,7 +1,7 @@
 {
   "name": "veldlux",
   "private": true,
-  "version": "2.0.1",
+  "version": "2.1.0",
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -10,12 +10,15 @@
     "dev": "bun run --filter @veldlux/web dev",
     "build": "bun run --filter @veldlux/core build && bun run --filter @veldlux/mcp-server build && bun run --filter @veldlux/web build",
     "test": "bun test packages/core/test packages/mcp-server/test apps/web/test",
-    "test:e2e": "bun test apps/web/e2e",
+    "test:e2e": "VLX_E2E_PORT=5177 VLX_E2E_BASE=http://127.0.0.1:5177 bunx playwright test",
+    "test:e2e:pr28": "VLX_E2E_PORT=5177 VLX_E2E_BASE=http://127.0.0.1:5177 bunx playwright test apps/web/e2e/brand-catalog-search.spec.ts apps/web/e2e/equipment-workflows.spec.ts apps/web/e2e/handoff-export.spec.ts apps/web/e2e/ui-ux-responsive.spec.ts apps/web/e2e/f05-workspace.spec.ts apps/web/e2e/account-settings.spec.ts",
     "typecheck": "bun ./packages/core/node_modules/typescript/lib/tsc.js -p packages/core/tsconfig.json --noEmit && bun ./packages/mcp-server/node_modules/typescript/lib/tsc.js -p packages/mcp-server/tsconfig.json --noEmit && bun ./apps/web/node_modules/typescript/lib/tsc.js -p apps/web/tsconfig.json --noEmit",
     "mcp": "bun run packages/mcp-server/src/server.ts",
     "mcp:daemon": "VELDLUX_BRIDGE_ONLY=1 bun run packages/mcp-server/src/server.ts",
     "release:check": "bun run scripts/release-check.ts",
-    "release:cut": "bun run scripts/release-cut.ts"
+    "release:cut": "bun run scripts/release-cut.ts",
+    "catalog:audit": "bun run scripts/catalog-audit.ts",
+    "catalog:price-queue": "bun run scripts/catalog-price-queue.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.49.1",

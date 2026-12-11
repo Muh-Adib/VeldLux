@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - _No unreleased changes yet._
 
+## [2.1.0] - 2026-12-11
+
+### Added
+- Manufacturer-verified catalogs (`PROJECTOR_CATALOG`, `SENSOR_CATALOG`, `AUDIO_CATALOG`, `MEDIA_SERVER_CATALOG`, `DISPLAY_CONTROLLER_CATALOG`, `AVOIP_CATALOG`, `SWITCH_CATALOG`, `CABLE_CATALOG`, `POWER_CATALOG`) backed by official datasheets and 34 verified Indonesian store IDR quotes (`docs/data/CATALOG_REPORT.md`), enforced by `bun run catalog:audit --strict`.
+- Unified `buildProjectInventory(project)` across panel/CSV/XLSX/ZIP/Rider/PDF exports, added `ProjectorLensOption` companion BOM lines for body-only projectors, and added `SUPPORTING_EQUIPMENT_CATALOG` (Chief/Doughty rigging, Da-Lite screen, APC SRT3000XLI UPS, Furman CN-3600SE power sequencer, Klotz speakON).
+- Per-node port capacity graph enforcement (`signalChain.ts`), SDVoE source-feed encoder sizing, 10G switch provisioning, Lightware HDMI20-OPTC optical TX/RX extenders on `>50 m` runs, Moxa/Global Cache RS-232 serial gateways, FFD MCB bin-packing, per-link bandwidths, 3D AV Rack marker + `set_rack_position` MCP tool, manual AV rig editor + lock (`update_av_rig` MCP tool), and accessible SVG/PNG routing diagram + Rider section.
+- Acoustics & Sensor upgrades: 1 m far-field floor, `operatingLevelDb` & `crestFactorDb` peak headroom, polygon `AudienceZone` + named `AudienceTestPoint` summaries (`manage_audience_zones` MCP tool), ITU-R BT.1359 A/V lip-sync detectability, order-independent low-Z per-channel impedance + strict `amp-no-70v` check, 3D `InstancedMesh` SPL heatmap overlay, panoramic `planar-scan` LiDAR (`pointSpacingMm`), IR ToF crosstalk detection, hardware sync checks, and schema `2.1` lossless `.flx.json` migration (`MCP_TOOL_COUNT = 40` enforced by `release:check`).
+- Normalization of IDR price quotes to PMK 131/2024 11% effective PPN basis (`singleSource` flagging, `catalog:price-queue` CLI, UI audit badges, and filterable Quality & Sourcing Warnings in panel & Rider).
+
+### Changed
+- **Explicit Test Expectation Updates (PR #28 Review Transparency)**:
+  - `packages/core/test/realistic-physics-optics.test.ts`: restored strict `hasDigitalImageShift` coverage with an explicit 3-entry legacy allowlist (`viewsonic-ls711hd`, `benq-lh820st`, `optoma-zh450st`) so newly verified projectors cannot omit digital shift specs.
+  - `packages/core/test/signal-chain.test.ts`: updated `multi-pc-cluster` expected `videoLinkCount` from `30` to `38` because 4 cable runs `>50 m` now synthesize 3 links each (`workstation -> TX -> fiber -> RX -> projector`) via `lightware-hdmi20-optc-tx220/rx220`.
+  - `packages/core/test/acoustics.test.ts`: updated A/V sync test fixture `videoChainLatencyMs` from `70` to `85` ms because ~30.6 ms acoustic propagation delay kept `70 ms` within ITU-R BT.1359's `[-45 ms, +125 ms]` detectability window.
+- Added real manufacturer fixtures, LED panels, and hazers (`Chauvet Rogue R2X Wash`, `Robe Robin LEDBeam 150`, `Absen Polaris PL2.5 Pro`, `MDG ATMe`, `Look Solutions Unique 2.1`) to `equipmentP0.ts`.
+- Upgraded `EquipmentInventoryPanel` to Prism Carbon styling with AV Signal Chain selector, IDR budget banner, acoustic SPL summary, and sensor coverage card.
+
+### Fixed
+- Replaced silent catalog fallbacks with explicit `DEFAULT_PROJECTOR_SPEC_ID = 'unresolved-spec'` and `resolveProjectorSpec()`, enforced Sutherland–Hodgman raster clipping in `computeKeystonePixelRetention`, filtered non-finite SPL contributors in `sumIncoherentSplDb`, fixed `AUDIO_CATALOG` selection in `InspectorPanel`, completed `AddProjectorPopover` filters & ARIA combobox, and synced F7 `specId` editing state.
+
 ## [2.0.1] - 2026-12-11
 
 ### Fixed

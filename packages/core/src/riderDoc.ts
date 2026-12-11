@@ -6,6 +6,8 @@ import {
   validateDmxPatch,
 } from './equipmentP0';
 import { simulateStageLightingScenario } from './lighting';
+import { collectProjectQualityWarnings } from './qualityWarnings';
+import { auditSignalChain, resolveRackPosition, synthesizeAvRigForProject } from './signalChain';
 import type { VeldLuxProject } from './types';
 import type { EquipmentInventory } from './equipment';
 import type { BomQcReport } from './bomQc';
@@ -83,13 +85,22 @@ export function riderToText(
   } else {
     for (const l of inventory.lines) {
       const lumens = l.totalLumens === null ? NA : String(l.totalLumens);
+      const priceSuffix =
+        typeof l.totalPriceIdr === 'number' && l.priceLabel
+          ? `, est. ${l.priceLabel} x${l.count}`
+          : '';
       invLines.push(
-        `- ${l.category} ${l.label} x${l.count} — power ${l.totalPowerWatts} W, lumens ${lumens}, provenance ${l.provenance}`,
+        `- ${l.category} ${l.label} x${l.count} — power ${l.totalPowerWatts} W, lumens ${lumens}, provenance ${l.provenance}${priceSuffix}`,
       );
     }
     invLines.push(
       `- totals: projectors ${inventory.projectorCount}, fixtures ${inventory.fixtureCount}, total power ${inventory.totalPowerWatts} W (estimated)`,
     );
+    if (typeof inventory.estimatedBudgetIdr === 'number') {
+      invLines.push(
+        `- estimated budget (quoted items only): Rp ${Math.round(inventory.estimatedBudgetIdr).toLocaleString('en-US')} (${inventory.pricedLineCount ?? 0} priced, ${inventory.unpricedLineCount ?? 0} unpriced)`,
+      );
+    }
   }
 
   const datum = resolveStageDatum(project);
@@ -102,6 +113,31 @@ export function riderToText(
   const atmo = summarizeAtmosphereDevices(project.fixtures);
   const lightSim = simulateStageLightingScenario(project.fixtures, project.venue);
   const ledEvals = (project.ledWalls ?? []).map((w) => evaluateLedWallGroup(w));
+  const activeRig =
+    project.avRig ??
+    (project.projectors.length > 0 ? synthesizeAvRigForProject(project, 'mediaserver-gpu') : undefined);
+  const rackPos = resolveRackPosition(project);
+  const signalAudit = auditSignalChain(project, activeRig);
+  const qualityWarnings = collectProjectQualityWarnings(project, inventory, signalAudit);
+  const qualityLines: string[] =
+    qualityWarnings.length === 0
+      ? ['- None reported.']
+      : qualityWarnings.map((w) => `- [${w.category}] (${w.badge}) ${w.message}`);
+  const routingLines: string[] = activeRig
+    ? [
+        `- topology method: ${activeRig.method} (power control: ${activeRig.powerControl}, locked: ${Boolean(activeRig.locked)})`,
+        `- AV rack origin (1:1 m): (${rackPos.x.toFixed(1)}, ${rackPos.y.toFixed(1)}, ${rackPos.z.toFixed(1)}) m`,
+        `- nodes: ${activeRig.nodes.length} | links: video=${signalAudit.summary.videoLinkCount} [solid], audio=${activeRig.links.filter((l) => l.signal === 'audio').length} [dashed], control=${signalAudit.summary.controlLinkCount} [dotted], sync=${signalAudit.summary.syncLinkCount} [dash-dot]`,
+        `- cable assumptions: ${signalAudit.cableAssumptions ?? 'Manhattan + 1.2x slack + 1.5 m loop'}`,
+        ...activeRig.links.slice(0, 12).map(
+          (l) =>
+            `  * [${l.signal}] ${l.fromNodeId} (${l.connectorFrom}) -> ${l.toNodeId} (${l.connectorTo}) · ${l.lengthM.toFixed(1)} m`,
+        ),
+        ...(activeRig.links.length > 12
+          ? [`  * ... +${activeRig.links.length - 12} more link(s) (see interactive SVG export)`]
+          : []),
+      ]
+    : [`- AV signal rig: ${NA} (no projectors or persisted AV rig in snapshot)`];
 
   const lines: string[] = [
     '# VeldLux A4 rider (technical rider summary)',
@@ -150,6 +186,14 @@ export function riderToText(
     '## Projector QC (planning estimates)',
     '',
     ...qLines,
+    '',
+    '## AV Signal Chain Routing',
+    '',
+    ...routingLines,
+    '',
+    '## Quality & Sourcing Warnings',
+    '',
+    ...qualityLines,
     '',
     '## Assumptions',
     '',

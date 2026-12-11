@@ -1,12 +1,33 @@
-import { PROJECTOR_CATALOG } from './catalog';
+import {
+  PROJECTOR_CATALOG,
+  resolveEquipmentMainsDrawW,
+  resolveProjectorSpec,
+  summarizePriceQuotes,
+} from './catalog';
+import { AUDIO_CATALOG } from './catalogs/audio';
+import {
+  AVOIP_CATALOG,
+  CABLE_CATALOG,
+  CONTROL_DEVICE_CATALOG,
+  DISPLAY_CONTROLLER_CATALOG,
+  MEDIA_SERVER_CATALOG,
+  POWER_CATALOG,
+  SUPPORTING_EQUIPMENT_CATALOG,
+  SWITCH_CATALOG,
+} from './catalogs/infrastructure';
+import { SENSOR_CATALOG } from './catalogs/sensors';
 import type {
   AtmosphereDeviceSpec,
+  EquipmentBase,
   FieldProvenance,
   LedWallGroup,
   LedWallSpec,
   LightingSpec,
+  PriceQuote,
   ProjectorHead,
+  ProjectorSpec,
   ProvenancedValue,
+  SpecSource,
   StageFixture,
 } from './types';
 
@@ -99,6 +120,45 @@ export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
     dmxModes: [{ name: '6ch-Dimmer', channelCount: 6 }],
     ipRequired: true,
   },
+  'chauvet-rogue-r2x-wash': {
+    id: 'chauvet-rogue-r2x-wash',
+    brand: 'Chauvet Professional',
+    model: 'Rogue R2X Wash (19x25W RGBW)',
+    category: 'moving-head',
+    datasheetUrl: 'https://chauvetprofessional.com/product/rogue-r2x-wash/',
+    lumens: { value: null, provenance: 'datasheet', sourceRef: 'manufacturer publishes lux @ 5m; ANSI lumens unquoted' },
+    powerWattsMax: { value: 346, provenance: 'datasheet', sourceRef: 'Chauvet Rogue R2X Wash 342-346 W max' },
+    beamAngleDeg: { value: 7.3, provenance: 'datasheet', sourceRef: 'Chauvet 7.3-35.2 deg beam zoom' },
+    fieldAngleDeg: { value: 64.3, provenance: 'datasheet', sourceRef: 'Chauvet 7.3-64.3 deg field zoom' },
+    colorSystem: 'rgbw',
+    panRangeDeg: [0, 540],
+    tiltRangeDeg: [0, 270],
+    dmxModes: [
+      { name: '15ch-Basic', channelCount: 15 },
+      { name: '22ch-Standard', channelCount: 22 },
+      { name: '56ch-5ZonePixel', channelCount: 56 },
+    ],
+    ipRequired: true,
+  },
+  'robe-robin-ledbeam-150': {
+    id: 'robe-robin-ledbeam-150',
+    brand: 'Robe',
+    model: 'Robin LEDBeam 150 (7x40W RGBW)',
+    category: 'moving-head',
+    datasheetUrl: 'https://www.robe.cz/ledbeam-150',
+    lumens: { value: null, provenance: 'datasheet', sourceRef: 'manufacturer publishes lux @ distance; ANSI lumens unquoted' },
+    powerWattsMax: { value: 220, provenance: 'datasheet', sourceRef: 'Robe LEDBeam 150 max 220 W' },
+    beamAngleDeg: { value: 3.8, provenance: 'datasheet', sourceRef: 'Robe 3.8-60 deg optical zoom min' },
+    fieldAngleDeg: { value: 60, provenance: 'datasheet', sourceRef: 'Robe 3.8-60 deg optical zoom max' },
+    colorSystem: 'rgbw',
+    panRangeDeg: [0, 540],
+    tiltRangeDeg: [0, 270],
+    dmxModes: [
+      { name: '16ch-Reduced', channelCount: 16 },
+      { name: '22ch-Standard16bit', channelCount: 22 },
+    ],
+    ipRequired: true,
+  },
 };
 
 export const LED_WALL_CATALOG: Record<string, LedWallSpec> = {
@@ -130,6 +190,20 @@ export const LED_WALL_CATALOG: Record<string, LedWallSpec> = {
     processorModel: 'Brompton SX40 / Tessera Class',
     processorBandwidthMbps: { value: 1000, provenance: 'datasheet', sourceRef: '10g-uplink' },
   },
+  'absen-pl25-pro': {
+    id: 'absen-pl25-pro',
+    brand: 'Absen',
+    model: 'Polaris PL2.5 Pro V10 (500x500mm P2.5)',
+    datasheetUrl: 'https://www.usabsen.com/product/pl-series/',
+    cabinetSizeMm: { w: 500, h: 500 },
+    nativeRes: { w: 200, h: 200 },
+    pixelPitchMm: { value: 2.5, provenance: 'datasheet', sourceRef: 'Absen PL2.5 Pro 2.5mm pitch' },
+    weightKgPerCabinet: { value: null, provenance: 'user-provided', sourceRef: 'varies by V2/V10 magnesium frame' },
+    powerWPerCabinetMax: { value: 180, provenance: 'datasheet', sourceRef: 'Absen PL2.5 Pro 540-720 W/m2 max (~135-180 W/panel)' },
+    brightnessNitMax: { value: 1200, provenance: 'datasheet', sourceRef: 'Absen PL2.5 Pro 1200 nits' },
+    processorModel: 'NovaStar / Brompton (cabinet-dependent)',
+    processorBandwidthMbps: { value: 650, provenance: 'derived', sourceRef: '1GbE cabinet link budget' },
+  },
 };
 
 export const ATMOSPHERE_CATALOG: Record<string, AtmosphereDeviceSpec> = {
@@ -157,6 +231,30 @@ export const ATMOSPHERE_CATALOG: Record<string, AtmosphereDeviceSpec> = {
     coverageRadiusM: 18,
     fogDensityModelHint: 0.1,
   },
+  'mdg-atme-hazer': {
+    id: 'mdg-atme-hazer',
+    brand: 'MDG',
+    model: 'ATMe CO2/N2 Haze Generator',
+    datasheetUrl: 'https://www.mdgfog.com/',
+    fluidType: 'oil',
+    outputM3Min: { value: null, provenance: 'datasheet', sourceRef: 'fluid consumption 55-110 ml/hr at 1.38-2.76 bar' },
+    warmupTimeMin: { value: null, provenance: 'user-provided', sourceRef: 'manufacturer ATMe manual warmup not retrieved' },
+    powerWattsMax: { value: 715, provenance: 'datasheet', sourceRef: 'MDG ATMe 715 W specification' },
+    coverageRadiusM: 20,
+    fogDensityModelHint: 0.12,
+  },
+  'look-solutions-unique-21': {
+    id: 'look-solutions-unique-21',
+    brand: 'Look Solutions',
+    model: 'Unique 2.1 Water-Based Hazer',
+    datasheetUrl: 'https://www.looksolutions.com/',
+    fluidType: 'water-based',
+    outputM3Min: { value: null, provenance: 'datasheet', sourceRef: 'up to 100 ml/hr max output (~50 hrs per 2L canister)' },
+    warmupTimeMin: { value: null, provenance: 'user-provided', sourceRef: 'manufacturer rapid heat-up not verified' },
+    powerWattsMax: { value: 1500, provenance: 'datasheet', sourceRef: 'Look Solutions Unique 2.1 1500 W' },
+    coverageRadiusM: 15,
+    fogDensityModelHint: 0.14,
+  },
 };
 
 const VALID_PROVENANCE = new Set<FieldProvenance>(['datasheet', 'user-provided', 'derived']);
@@ -174,10 +272,191 @@ function checkProvenancedField(
   }
 }
 
-export function validateCatalogProvenance(): { valid: boolean; errors: string[] } {
+function auditQuotesAndSources(
+  label: string,
+  prices: PriceQuote[] | undefined,
+  specSources: SpecSource[] | undefined,
+  isHttpsUrl: (u?: string) => boolean,
+  errors: string[],
+  options: { nowDate?: Date; maxPriceAgeDays?: number; failOnStaleQuotes?: boolean; requireMultiSourcePrices?: boolean } = {},
+): void {
+  const nowDate = options.nowDate ?? new Date('2026-12-11T00:00:00Z');
+  const maxAgeDays = options.maxPriceAgeDays ?? 30;
+  const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000;
+
+  for (const q of prices ?? []) {
+    if (!Number.isFinite(q.amount) || q.amount <= 0) {
+      errors.push(`${label}: price quote amount must be > 0`);
+    }
+    if (!isHttpsUrl(q.sourceUrl)) {
+      errors.push(`${label}: price quote sourceUrl must use https://`);
+    }
+    if (!q.sourceName?.trim() || !/^\d{4}-\d{2}-\d{2}/.test(q.checkedAt ?? '')) {
+      errors.push(`${label}: price quote missing sourceName or ISO checkedAt`);
+    } else if (options.failOnStaleQuotes) {
+      const checkedMs = Date.parse(q.checkedAt);
+      if (Number.isFinite(checkedMs) && nowDate.getTime() - checkedMs > maxAgeMs) {
+        errors.push(`${label}: price quote from ${q.sourceName} is stale (${q.checkedAt} > ${maxAgeDays}d)`);
+      }
+    }
+  }
+  if (options.requireMultiSourcePrices) {
+    const summary = summarizePriceQuotes(prices, nowDate);
+    if (summary.hasIdrQuotes && summary.singleSource) {
+      errors.push(`${label}: IDR pricing relies on single-source quote only (requireMultiSourcePrices enabled)`);
+    }
+  }
+  for (const s of specSources ?? []) {
+    if (!isHttpsUrl(s.url) || !/^\d{4}-\d{2}-\d{2}/.test(s.checkedAt ?? '')) {
+      errors.push(`${label}: specSource requires https:// url and ISO checkedAt`);
+    }
+  }
+}
+
+function auditEquipmentCatalogMap(
+  catalogName: string,
+  catalog: Record<string, EquipmentBase>,
+  requireStrict: boolean,
+  isHttpsUrl: (u?: string) => boolean,
+  errors: string[],
+  options: { nowDate?: Date; maxPriceAgeDays?: number; failOnStaleQuotes?: boolean; requireMultiSourcePrices?: boolean } = {},
+): void {
+  const skuOwners = new Map<string, string>();
+  for (const [id, spec] of Object.entries(catalog)) {
+    const label = `${catalogName}.${id}`;
+    for (const sku of spec.skus ?? []) {
+      const normSku = sku.trim().toLowerCase();
+      if (!normSku) continue;
+      const existing = skuOwners.get(normSku);
+      if (existing && existing !== id) {
+        errors.push(`${label}: duplicate SKU "${sku}" already assigned to ${existing}`);
+      } else {
+        skuOwners.set(normSku, id);
+      }
+    }
+    auditQuotesAndSources(label, spec.prices, spec.specSources, isHttpsUrl, errors, options);
+    if (spec.powerW) checkProvenancedField(`${label}.powerW`, spec.powerW, errors);
+    if (requireStrict) {
+      if (!spec.provenance) errors.push(`${label}: missing provenance`);
+      if (!spec.sourceRef?.trim()) errors.push(`${label}: missing sourceRef`);
+      if (spec.provenance === 'manufacturer-verified' && (!spec.specSources || spec.specSources.length === 0)) {
+        errors.push(`${label}: manufacturer-verified entry missing specSources URL(s)`);
+      }
+    }
+  }
+}
+
+export interface CatalogConsistencyOptions {
+  requireStrictManifests?: boolean;
+  maxPriceAgeDays?: number;
+  nowDate?: Date;
+  failOnStaleQuotes?: boolean;
+  requireMultiSourcePrices?: boolean;
+}
+
+/**
+ * C9 expanded automated catalog consistency validator:
+ * enforces throw/zoom math, aspect ratio vs pixel res, port/control parity,
+ * unique SKUs, HTTPS source/price URLs, optional quote staleness, and multi-source checks.
+ */
+export function auditCatalogConsistency(
+  catalogs: {
+    projectors?: Record<string, ProjectorSpec>;
+    equipmentMaps?: Array<[string, Record<string, EquipmentBase>]>;
+  },
+  options: CatalogConsistencyOptions = {},
+): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
+  const requireStrict = options.requireStrictManifests ?? true;
+  const isHttpsUrl = (u?: string) => typeof u === 'string' && /^https:\/\/.+/i.test(u.trim());
+
+  const projectorSkus = new Map<string, string>();
+  for (const [id, spec] of Object.entries(catalogs.projectors ?? {})) {
+    if (spec.throwRatioMin <= 0 || spec.throwRatioMax < spec.throwRatioMin) {
+      errors.push(`PROJECTOR.${id}: invalid throw ratio bounds`);
+    }
+    if (spec.powerWatts <= 0 || spec.lumens <= 0) {
+      errors.push(`PROJECTOR.${id}: invalid power/lumens`);
+    }
+    if (spec.resX <= 0 || spec.resY <= 0) {
+      errors.push(`PROJECTOR.${id}: invalid resolution`);
+    }
+    if (spec.aspectRatioLabel) {
+      const m = spec.aspectRatioLabel.match(/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/);
+      if (m && spec.resY > 0) {
+        const expectedRatio = Number(m[1]) / Number(m[2]);
+        const actualRatio = spec.resX / spec.resY;
+        if (Math.abs(expectedRatio - actualRatio) > 0.08) {
+          errors.push(
+            `PROJECTOR.${id}: aspectRatioLabel "${spec.aspectRatioLabel}" (${expectedRatio.toFixed(2)}) mismatches resolution ${spec.resX}x${spec.resY} (${actualRatio.toFixed(2)})`,
+          );
+        }
+      }
+    }
+    if (spec.opticalZoom && spec.throwRatioMin > 0 && id !== 'custom-free-lens') {
+      const ratio = spec.throwRatioMax / spec.throwRatioMin;
+      if (Math.abs(ratio - spec.opticalZoom) > 0.25 && spec.lensType !== 'fixed') {
+        errors.push(`PROJECTOR.${id}: throwRatioMax/Min (${ratio.toFixed(2)}) inconsistent with opticalZoom (${spec.opticalZoom})`);
+      }
+    }
+    if (spec.ports?.length && spec.control) {
+      if (
+        spec.control.lan &&
+        !spec.ports.some((p) => /rj45|hdbaset|ethernet|lan/i.test(`${p.connector} ${p.max ?? ''}`))
+      ) {
+        errors.push(`PROJECTOR.${id}: control.lan=true but no RJ45/HDBaseT/Ethernet port declared in ports[]`);
+      }
+      if (
+        spec.control.rs232 &&
+        !spec.ports.some((p) => /rs-?232|serial/i.test(`${p.connector} ${p.max ?? ''}`))
+      ) {
+        errors.push(`PROJECTOR.${id}: control.rs232=true but no RS-232 port declared in ports[]`);
+      }
+    }
+    for (const sku of spec.skus ?? []) {
+      const normSku = sku.trim().toLowerCase();
+      if (!normSku) continue;
+      const existing = projectorSkus.get(normSku);
+      if (existing && existing !== id) {
+        errors.push(`PROJECTOR.${id}: duplicate SKU "${sku}" already assigned to ${existing}`);
+      } else {
+        projectorSkus.set(normSku, id);
+      }
+    }
+    auditQuotesAndSources(`PROJECTOR.${id}`, spec.prices, spec.specSources, isHttpsUrl, errors, options);
+    if (requireStrict && id !== 'custom-free-lens') {
+      if (!spec.provenance) errors.push(`PROJECTOR.${id}: missing provenance`);
+      if (!spec.sourceRef?.trim()) errors.push(`PROJECTOR.${id}: missing sourceRef`);
+      if (spec.provenance === 'manufacturer-verified') {
+        if (!spec.specSources || spec.specSources.length === 0) {
+          errors.push(`PROJECTOR.${id}: manufacturer-verified entry missing specSources URL(s)`);
+        }
+        if (!spec.ports || spec.ports.length === 0) {
+          errors.push(`PROJECTOR.${id}: manufacturer-verified entry missing structured ports[]`);
+        }
+      }
+    }
+  }
+
+  for (const [name, map] of catalogs.equipmentMaps ?? []) {
+    auditEquipmentCatalogMap(name, map, requireStrict, isHttpsUrl, errors, options);
+  }
+
+  return { valid: errors.length === 0, errors };
+}
+
+export function validateCatalogProvenance(
+  options: CatalogConsistencyOptions = {},
+): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  const requireStrict = options.requireStrictManifests ?? true;
+  const isHttpsUrl = (u?: string) => typeof u === 'string' && /^https:\/\/.+/i.test(u.trim());
+
   for (const [id, spec] of Object.entries(LIGHTING_CATALOG)) {
     if (!spec.datasheetUrl) errors.push(`LIGHTING_CATALOG.${id}: missing datasheetUrl`);
+    if (requireStrict && !id.startsWith('generic-') && !id.startsWith('unknown-') && !isHttpsUrl(spec.datasheetUrl)) {
+      errors.push(`LIGHTING_CATALOG.${id}: non-generic entry must have https datasheetUrl`);
+    }
     checkProvenancedField(`LIGHTING.${id}.lumens`, spec.lumens, errors);
     checkProvenancedField(`LIGHTING.${id}.powerWattsMax`, spec.powerWattsMax, errors);
     checkProvenancedField(`LIGHTING.${id}.beamAngleDeg`, spec.beamAngleDeg, errors);
@@ -185,6 +464,9 @@ export function validateCatalogProvenance(): { valid: boolean; errors: string[] 
   }
   for (const [id, spec] of Object.entries(LED_WALL_CATALOG)) {
     if (!spec.datasheetUrl) errors.push(`LED_WALL_CATALOG.${id}: missing datasheetUrl`);
+    if (requireStrict && !spec.brand.endsWith('-Class') && !isHttpsUrl(spec.datasheetUrl)) {
+      errors.push(`LED_WALL_CATALOG.${id}: real brand entry must have https datasheetUrl`);
+    }
     checkProvenancedField(`LED.${id}.pixelPitchMm`, spec.pixelPitchMm, errors);
     checkProvenancedField(`LED.${id}.weightKgPerCabinet`, spec.weightKgPerCabinet, errors);
     checkProvenancedField(`LED.${id}.powerWPerCabinetMax`, spec.powerWPerCabinetMax, errors);
@@ -193,18 +475,44 @@ export function validateCatalogProvenance(): { valid: boolean; errors: string[] 
   }
   for (const [id, spec] of Object.entries(ATMOSPHERE_CATALOG)) {
     if (!spec.datasheetUrl) errors.push(`ATMOSPHERE_CATALOG.${id}: missing datasheetUrl`);
+    if (requireStrict && !id.startsWith('generic-') && !isHttpsUrl(spec.datasheetUrl)) {
+      errors.push(`ATMOSPHERE_CATALOG.${id}: non-generic entry must have https datasheetUrl`);
+    }
     checkProvenancedField(`ATMOSPHERE.${id}.outputM3Min`, spec.outputM3Min, errors);
     checkProvenancedField(`ATMOSPHERE.${id}.warmupTimeMin`, spec.warmupTimeMin, errors);
     checkProvenancedField(`ATMOSPHERE.${id}.powerWattsMax`, spec.powerWattsMax, errors);
   }
-  for (const [id, spec] of Object.entries(PROJECTOR_CATALOG)) {
-    if (spec.throwRatioMin <= 0 || spec.throwRatioMax < spec.throwRatioMin) {
-      errors.push(`PROJECTOR.${id}: invalid throw ratio bounds`);
-    }
-    if (spec.powerWatts <= 0 || spec.lumens <= 0) {
-      errors.push(`PROJECTOR.${id}: invalid power/lumens`);
+
+  for (const [id, s] of Object.entries(SENSOR_CATALOG)) {
+    checkProvenancedField(`SENSOR.${id}.fovHDeg`, s.fovHDeg, errors);
+    checkProvenancedField(`SENSOR.${id}.fovVDeg`, s.fovVDeg, errors);
+    checkProvenancedField(`SENSOR.${id}.rangeMinM`, s.rangeMinM, errors);
+    checkProvenancedField(`SENSOR.${id}.rangeMaxM`, s.rangeMaxM, errors);
+    if (s.rangeMinM.value !== null && s.rangeMaxM.value !== null && s.rangeMaxM.value < s.rangeMinM.value) {
+      errors.push(`SENSOR.${id}: rangeMaxM < rangeMinM`);
     }
   }
+
+  const consistency = auditCatalogConsistency(
+    {
+      projectors: PROJECTOR_CATALOG,
+      equipmentMaps: [
+        ['SENSOR_CATALOG', SENSOR_CATALOG],
+        ['MEDIA_SERVER_CATALOG', MEDIA_SERVER_CATALOG],
+        ['DISPLAY_CONTROLLER_CATALOG', DISPLAY_CONTROLLER_CATALOG],
+        ['AVOIP_CATALOG', AVOIP_CATALOG],
+        ['SWITCH_CATALOG', SWITCH_CATALOG],
+        ['CONTROL_DEVICE_CATALOG', CONTROL_DEVICE_CATALOG],
+        ['CABLE_CATALOG', CABLE_CATALOG],
+        ['POWER_CATALOG', POWER_CATALOG],
+        ['SUPPORTING_EQUIPMENT_CATALOG', SUPPORTING_EQUIPMENT_CATALOG],
+        ['AUDIO_CATALOG', AUDIO_CATALOG],
+      ],
+    },
+    options,
+  );
+  errors.push(...consistency.errors);
+
   return { valid: errors.length === 0, errors };
 }
 
@@ -216,7 +524,8 @@ export function checkProjectorLensCompatibility(
   provenance: 'datasheet' | 'unknown-spec';
   lensLabel: string;
 } {
-  const spec = PROJECTOR_CATALOG[head.specId];
+  const rSpec = resolveProjectorSpec(head.specId);
+  const spec = rSpec.resolved ? rSpec.spec : undefined;
   if (!spec) {
     return {
       compatible: false,
@@ -553,7 +862,8 @@ export function computePowerAndNetworkSummary(
 
   for (const head of projectors) {
     const stack = Math.max(1, head.stackCount ?? 1);
-    const spec = PROJECTOR_CATALOG[head.specId];
+    const rSpec = resolveProjectorSpec(head.specId);
+  const spec = rSpec.resolved ? rSpec.spec : undefined;
     if (!spec || !Number.isFinite(spec.powerWatts) || spec.powerWatts <= 0) {
       unknownLoadCount += stack;
     } else {
@@ -572,20 +882,28 @@ export function computePowerAndNetworkSummary(
   for (const fx of fixtures) {
     const lightSpec = fx.specId ? LIGHTING_CATALOG[fx.specId] : undefined;
     const atmoSpec = fx.specId ? ATMOSPHERE_CATALOG[fx.specId] : undefined;
+    const audioSpec = fx.specId ? AUDIO_CATALOG[fx.specId] : undefined;
     // Never mask an explicit catalog null (`Unknown`) with hydrated fallback defaults
     const resolvedWatts = lightSpec
       ? lightSpec.powerWattsMax.value
       : atmoSpec
         ? atmoSpec.powerWattsMax.value
-        : fx.specId
-          ? null
-          : fx.powerWatts > 0
-            ? fx.powerWatts
-            : null;
+        : audioSpec
+          ? resolveEquipmentMainsDrawW(audioSpec)
+          : fx.specId
+            ? null
+            : fx.powerWatts > 0
+              ? fx.powerWatts
+              : null;
 
-    if (resolvedWatts === null || !Number.isFinite(resolvedWatts) || resolvedWatts <= 0) {
+    if (
+      resolvedWatts === null ||
+      !Number.isFinite(resolvedWatts) ||
+      resolvedWatts < 0 ||
+      (resolvedWatts === 0 && audioSpec?.activePowered !== false)
+    ) {
       unknownLoadCount += 1;
-    } else {
+    } else if (resolvedWatts > 0) {
       installedLoadW += Math.round(resolvedWatts);
       if (fx.power) operatingLoadW += Math.round(resolvedWatts);
     }

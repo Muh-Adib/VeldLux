@@ -1,6 +1,6 @@
 import { computeAtmosphereExtinction, resolveDefaultAtmosphereSettings } from './atmosphere';
 import { detectSurfacesAndSlices, solveGroupSeams } from './blending';
-import { getProjectorSpec, PROJECTOR_CATALOG } from './catalog';
+import { getProjectorSpec, resolveProjectorSpec } from './catalog';
 import { raycastVenue } from './geometry';
 import { resolveWallHeadVerticalOptics } from './optics';
 import { extractVenueTargetPartitions } from './partitioning';
@@ -383,7 +383,7 @@ export function planVenueProjectorsAndFeasibility(
 
   const compareIds = Array.from(
     new Set([spec.id, ...(options.compareSpecIds ?? DEFAULT_COMPARE_IDS)]),
-  ).filter((id) => Boolean(PROJECTOR_CATALOG[id]));
+  ).filter((id) => resolveProjectorSpec(id).resolved);
 
   const modelComparisons: ModelComparisonRow[] = compareIds.map((id) => {
     const cmpSpec = getProjectorSpec(id);

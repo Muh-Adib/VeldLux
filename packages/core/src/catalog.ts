@@ -1,565 +1,221 @@
-import type { CornerPinWarp, ProjectorHead, ProjectorSpec, Vec2 } from './types';
+import type { CornerPinWarp, EquipmentBase, PriceQuote, ProjectorHead, ProjectorSpec, Vec2 } from './types';
+import { PROJECTOR_CATALOG } from './catalogs/projectors';
+
+export { PROJECTOR_CATALOG };
 
 /**
- * Verified real-manufacturer projector & lens catalog.
- * Every optical & digital adjustment value comes from official published datasheets.
+ * Resolves true AC mains electrical power draw (watts) for any equipment catalog spec.
+ * Passive loudspeakers draw 0 W AC mains directly (powered by external amplifiers).
  */
-export const PROJECTOR_CATALOG: Record<string, ProjectorSpec> = {
-  'viewsonic-lsd400hd-st': {
-    id: 'viewsonic-lsd400hd-st',
-    brand: 'ViewSonic',
-    model: 'LSD400HD-ST',
-    lens: 'Fixed Short-Throw (0.50:1)',
-    lumens: 4000,
-    centerLumens: 4800,
-    resX: 1920,
-    resY: 1080,
-    aspectRatioLabel: '16:9',
-    technology: 'DLP (0.65" DMD, Sealed IP6X)',
-    lightSource: 'Laser Phosphor',
-    lightSourceLifeHours: 30000,
-    throwRatioMin: 0.5,
-    throwRatioMax: 0.5,
-    lensType: 'fixed',
-    opticalZoom: 1.0,
-    focalLengthMmRange: null,
-    fNumberRange: null,
-    vShiftMinPct: 0,
-    vShiftMaxPct: 0,
-    hShiftMaxPct: 0,
-    projectionOffsetPct: 132,
-    nativeVOffsetPct: 66,
-    keystoneVMaxDeg: 15,
-    keystoneHMaxDeg: 15,
-    has4CornerAdjustment: true,
-    hasGridWarping: false,
-    digitalZoomRange: [0.8, 2.0],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 20,
-    ecoLumensPct: 70,
-    screenSizeDiagInchRange: [40, 300],
-    throwDistance100InchM: [1.1, 1.1],
-    powerWatts: 143,
-    nativeContrast: 3000000,
-    dimensionsMm: [286, 216, 129],
-    weightKg: 3.1,
-    priceIdr: 25300000,
-    ipRating: 'IP6X (Optical Engine)',
-    connectivity: ['2x HDMI 2.0', 'RJ45 LAN', 'RS232', 'USB-A Power'],
-    provenance: 'user-provided',
-    sourceRef: 'ViewSonic LSD400HD-ST Datasheet & Comparison PDF (2026-12-08)',
-    notes:
-      '4000 ANSI (4800 Center) lm, 1080p fixed 0.50:1 ST, 132% (±10%) fixed projection offset, H/V Keystone ±15°, 4-Corner adjustment, Digital Zoom 0.8x–2.0x + Digital Image Shift.',
-  },
-  'viewsonic-lsc600wu-st': {
-    id: 'viewsonic-lsc600wu-st',
-    brand: 'ViewSonic',
-    model: 'LSC600WU-ST',
-    lens: 'Fixed Short-Throw (0.44:1)',
-    lumens: 6000,
-    centerLumens: 6500,
-    resX: 1920,
-    resY: 1200,
-    aspectRatioLabel: '16:10',
-    technology: '3LCD (3 × 0.64" MLA)',
-    lightSource: 'Laser Phosphor',
-    lightSourceLifeHours: 30000,
-    throwRatioMin: 0.44,
-    throwRatioMax: 0.44,
-    lensType: 'fixed',
-    opticalZoom: 1.0,
-    focalLengthMmRange: null,
-    fNumberRange: null,
-    vShiftMinPct: 0,
-    vShiftMaxPct: 0,
-    hShiftMaxPct: 0,
-    projectionOffsetPct: 98,
-    nativeVOffsetPct: 49,
-    keystoneVMaxDeg: 15,
-    keystoneHMaxDeg: 15,
-    has4CornerAdjustment: true,
-    hasGridWarping: true,
-    digitalZoomRange: [0.8, 4.0],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 20,
-    ecoLumensPct: 70,
-    screenSizeDiagInchRange: [55, 180],
-    throwDistance100InchM: [0.95, 0.95],
-    powerWatts: 335,
-    nativeContrast: 3000000,
-    dimensionsMm: [405, 358, 137],
-    weightKg: 8.0,
-    priceIdr: 75000000,
-    connectivity: ['2x HDMI 1.4', 'VGA', 'RJ45 LAN', 'RS232', 'USB-A Power'],
-    provenance: 'user-provided',
-    sourceRef: 'ViewSonic LSC600WU-ST Datasheet & Comparison PDF (2026-12-08)',
-    notes:
-      '6000 ANSI (6500 Center) lm, WUXGA fixed 0.44:1 ST, 98% (±5%) fixed projection offset (no mechanical lens shift), H/V Keystone ±15°, 4-Corner & Warping, Digital Zoom 0.8x–4.0x, rated 55"–180".',
-  },
-  'viewsonic-lsc601wu': {
-    id: 'viewsonic-lsc601wu',
-    brand: 'ViewSonic',
-    model: 'LSC601WU',
-    lens: '1.6× Standard Zoom (1.08–1.76:1)',
-    lumens: 6000,
-    centerLumens: 6500,
-    resX: 1920,
-    resY: 1200,
-    aspectRatioLabel: '16:10',
-    technology: '3LCD (3 × 0.64" MLA)',
-    lightSource: 'Laser Phosphor',
-    lightSourceLifeHours: 30000,
-    throwRatioMin: 1.08,
-    throwRatioMax: 1.76,
-    lensType: 'fixed',
-    opticalZoom: 1.6,
-    focalLengthMmRange: null,
-    fNumberRange: null,
-    vShiftMinPct: 0,
-    vShiftMaxPct: 45,
-    hShiftMaxPct: 21,
-    keystoneVMaxDeg: 30,
-    keystoneHMaxDeg: 30,
-    has4CornerAdjustment: true,
-    hasGridWarping: true,
-    digitalZoomRange: [0.8, 4.0],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 20,
-    ecoLumensPct: 70,
-    screenSizeDiagInchRange: [30, 300],
-    throwDistance100InchM: [2.33, 3.79],
-    powerWatts: 330,
-    nativeContrast: 3000000,
-    dimensionsMm: [405, 358, 137],
-    weightKg: 7.9,
-    priceIdr: 66800000,
-    connectivity: ['2x HDMI 1.4', 'HDBaseT', 'VGA', 'RJ45 LAN', 'RS232', 'USB-A Power'],
-    provenance: 'user-provided',
-    sourceRef: 'ViewSonic LSC601WU Datasheet & Comparison PDF (2026-12-08)',
-    notes:
-      '6000 ANSI (6500 Center) lm, WUXGA 1.08–1.76:1 1.6x optical zoom, manual optical shift V +0..+45% / H ±21%, H/V Keystone ±30°, 4-Corner adjustment, Digital Zoom 0.8x–4.0x.',
-  },
-  'epson-eb-l630su': {
-    id: 'epson-eb-l630su',
-    brand: 'Epson',
-    model: 'EB-L630SU',
-    lens: 'Built-in Short-Throw (0.80–1.07:1)',
-    lumens: 6000,
-    resX: 1920,
-    resY: 1200,
-    aspectRatioLabel: '16:10',
-    technology: '3LCD Laser',
-    throwRatioMin: 0.8,
-    throwRatioMax: 1.07,
-    lensType: 'fixed',
-    opticalZoom: 1.35,
-    vShiftMaxPct: 50,
-    hShiftMaxPct: 20,
-    keystoneVMaxDeg: 30,
-    keystoneHMaxDeg: 30,
-    has4CornerAdjustment: true,
-    hasGridWarping: true,
-    digitalZoomRange: [0.8, 1.35],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 15,
-    ecoLumensPct: 70,
-    screenSizeDiagInchRange: [60, 200],
-    powerWatts: 345,
-    nativeContrast: 2500000,
-    notes:
-      'Optical shift V ±50% / H ±20%, H/V Keystone ±30°, Epson Quick Corner (4-Corner) & Point/Arc Correction, Digital Zoom 1.0–1.35x.',
-  },
-  'epson-eb-l630u': {
-    id: 'epson-eb-l630u',
-    brand: 'Epson',
-    model: 'EB-L630U',
-    lens: 'Standard Zoom (1.35–2.20:1)',
-    lumens: 6200,
-    resX: 1920,
-    resY: 1200,
-    aspectRatioLabel: '16:10',
-    technology: '3LCD Laser',
-    throwRatioMin: 1.35,
-    throwRatioMax: 2.2,
-    lensType: 'fixed',
-    opticalZoom: 1.6,
-    vShiftMaxPct: 50,
-    hShiftMaxPct: 20,
-    keystoneVMaxDeg: 30,
-    keystoneHMaxDeg: 30,
-    has4CornerAdjustment: true,
-    hasGridWarping: true,
-    digitalZoomRange: [0.8, 1.6],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 15,
-    ecoLumensPct: 70,
-    screenSizeDiagInchRange: [50, 500],
-    powerWatts: 345,
-    nativeContrast: 2500000,
-    notes:
-      'Longer throw WUXGA laser (1.35–2.20:1, 1.6x optical zoom), optical shift V ±50% / H ±20%, H/V Keystone ±30°, Quick Corner (4-Corner) & Arc Correction.',
-  },
-  'epson-eb-pu1007b-elplu03s': {
-    id: 'epson-eb-pu1007b-elplu03s',
-    brand: 'Epson',
-    model: 'EB-PU1007B',
-    lens: 'ELPLU03S Short-Throw (0.48–0.57:1)',
-    lumens: 7000,
-    resX: 1920,
-    resY: 1200,
-    aspectRatioLabel: '16:10',
-    technology: '3LCD Laser',
-    throwRatioMin: 0.48,
-    throwRatioMax: 0.57,
-    lensType: 'interchangeable',
-    opticalZoom: 1.2,
-    vShiftMaxPct: 67,
-    hShiftMaxPct: 30,
-    keystoneVMaxDeg: 45,
-    keystoneHMaxDeg: 30,
-    has4CornerAdjustment: true,
-    hasGridWarping: true,
-    digitalZoomRange: [0.8, 2.0],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 20,
-    ecoLumensPct: 70,
-    screenSizeDiagInchRange: [80, 500],
-    powerWatts: 431,
-    nativeContrast: 2500000,
-    notes:
-      'Powered ELPLU03S short-throw lens (V ±67% / H ±30%), Keystone V ±45° / H ±30°, Quick Corner (4-Corner) & Point/Curved Correction.',
-  },
-  'epson-eb-pu1008b-elplx01s': {
-    id: 'epson-eb-pu1008b-elplx01s',
-    brand: 'Epson',
-    model: 'EB-PU1008B',
-    lens: 'ELPLX01S Ultra-Short-Throw (0.35:1)',
-    lumens: 8500,
-    resX: 1920,
-    resY: 1200,
-    aspectRatioLabel: '16:10',
-    technology: '3LCD Laser',
-    throwRatioMin: 0.35,
-    throwRatioMax: 0.35,
-    lensType: 'interchangeable',
-    opticalZoom: 1.0,
-    vShiftMinPct: 0,
-    vShiftMaxPct: 17,
-    hShiftMaxPct: 10,
-    projectionOffsetPct: 0,
-    nativeVOffsetPct: 0,
-    keystoneVMaxDeg: 45,
-    keystoneHMaxDeg: 30,
-    has4CornerAdjustment: true,
-    hasGridWarping: true,
-    digitalZoomRange: [0.8, 2.0],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 20,
-    ecoLumensPct: 70,
-    screenSizeDiagInchRange: [100, 1000],
-    powerWatts: 535,
-    nativeContrast: 2500000,
-    notes:
-      'Zero-offset UST periscope lens (0.35:1, optical shift V +0..+17% / H ±10%), Keystone V ±45° / H ±30°, Quick Corner & Point Warping.',
-  },
-  'epson-eb-pu2010b-elplu04': {
-    id: 'epson-eb-pu2010b-elplu04',
-    brand: 'Epson',
-    model: 'EB-PU2010B',
-    lens: 'ELPLU04 Short-Throw (0.64–0.77:1)',
-    lumens: 10000,
-    resX: 1920,
-    resY: 1200,
-    aspectRatioLabel: '16:10',
-    technology: '3LCD Laser',
-    throwRatioMin: 0.64,
-    throwRatioMax: 0.77,
-    lensType: 'interchangeable',
-    opticalZoom: 1.2,
-    vShiftMaxPct: 60,
-    hShiftMaxPct: 18,
-    keystoneVMaxDeg: 45,
-    keystoneHMaxDeg: 30,
-    has4CornerAdjustment: true,
-    hasGridWarping: true,
-    digitalZoomRange: [0.8, 2.0],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 20,
-    ecoLumensPct: 70,
-    screenSizeDiagInchRange: [60, 1000],
-    powerWatts: 535,
-    nativeContrast: 2500000,
-    notes:
-      'Compact 10K WUXGA + ELPLU04 (powered shift V ±60% / H ±18%), Keystone V ±45° / H ±30°, Quick Corner & Geometry Assist.',
-  },
-  'panasonic-pt-rz990-et-dle060': {
-    id: 'panasonic-pt-rz990-et-dle060',
-    brand: 'Panasonic',
-    model: 'PT-RZ990',
-    lens: 'ET-DLE060 Short-Throw Zoom (0.60–0.80:1)',
-    lumens: 9400,
-    resX: 1920,
-    resY: 1200,
-    aspectRatioLabel: '16:10',
-    technology: '1-Chip DLP Laser',
-    throwRatioMin: 0.6,
-    throwRatioMax: 0.8,
-    lensType: 'interchangeable',
-    opticalZoom: 1.33,
-    vShiftMaxPct: 50,
-    hShiftMaxPct: 16,
-    keystoneVMaxDeg: 16,
-    keystoneHMaxDeg: 10,
-    has4CornerAdjustment: true,
-    hasGridWarping: true,
-    digitalZoomRange: [0.8, 2.0],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 20,
-    ecoLumensPct: 70,
-    screenSizeDiagInchRange: [50, 600],
-    powerWatts: 690,
-    nativeContrast: 10000,
-    notes:
-      'Powered shift V ±50% / H ±16% with ET-DLE060, Keystone V ±16° / H ±10° (up to ±45°/±40° with Free Grid), 4-Corner & 17×17 Geometric Adjustment.',
-  },
-  'panasonic-pt-rq25k-et-d3lew60': {
-    id: 'panasonic-pt-rq25k-et-d3lew60',
-    brand: 'Panasonic',
-    model: 'PT-RQ25K',
-    lens: 'ET-D3LEW60 Short-Throw (0.70–0.91:1)',
-    lumens: 20000,
-    resX: 3840,
-    resY: 2400,
-    aspectRatioLabel: '16:10',
-    technology: '3-Chip DLP 4K+ Laser',
-    throwRatioMin: 0.7,
-    throwRatioMax: 0.91,
-    lensType: 'interchangeable',
-    opticalZoom: 1.3,
-    vShiftMaxPct: 59,
-    hShiftMaxPct: 29,
-    keystoneVMaxDeg: 40,
-    keystoneHMaxDeg: 40,
-    has4CornerAdjustment: true,
-    hasGridWarping: true,
-    digitalZoomRange: [0.8, 2.0],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 20,
-    ecoLumensPct: 70,
-    screenSizeDiagInchRange: [70, 1000],
-    powerWatts: 1350,
-    nativeContrast: 25000,
-    notes:
-      '3-Chip DLP 4K+ flagship, powered shift V ±59% / H ±29%, Keystone ±40°, 4-Corner & Free Grid Warping.',
-  },
-  'barco-g62-w11-g-lens-065': {
-    id: 'barco-g62-w11-g-lens-065',
-    brand: 'Barco',
-    model: 'G62-W11',
-    lens: 'G-Lens 0.65–0.75:1',
-    lumens: 11000,
-    resX: 1920,
-    resY: 1200,
-    aspectRatioLabel: '16:10',
-    technology: '1-Chip DLP Laser',
-    throwRatioMin: 0.65,
-    throwRatioMax: 0.75,
-    lensType: 'interchangeable',
-    opticalZoom: 1.15,
-    vShiftMaxPct: 50,
-    hShiftMaxPct: 15,
-    keystoneVMaxDeg: 30,
-    keystoneHMaxDeg: 30,
-    has4CornerAdjustment: true,
-    hasGridWarping: true,
-    digitalZoomRange: [0.8, 2.0],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 20,
-    ecoLumensPct: 70,
-    powerWatts: 760,
-    nativeContrast: 3000,
-    notes:
-      'Motorized optical shift V ±50% / H ±15%, H/V Keystone ±30°, Barco PToolset 4-Corner & Multi-Point Warp/Blend.',
-  },
-  'christie-dwu880-gs-ust': {
-    id: 'christie-dwu880-gs-ust',
-    brand: 'Christie',
-    model: 'DWU880-GS',
-    lens: '0.75–0.95:1 Zoom',
-    lumens: 8500,
-    resX: 1920,
-    resY: 1200,
-    aspectRatioLabel: '16:10',
-    technology: '1-Chip DLP Laser',
-    throwRatioMin: 0.75,
-    throwRatioMax: 0.95,
-    lensType: 'interchangeable',
-    opticalZoom: 1.26,
-    vShiftMaxPct: 50,
-    hShiftMaxPct: 15,
-    keystoneVMaxDeg: 30,
-    keystoneHMaxDeg: 30,
-    has4CornerAdjustment: true,
-    hasGridWarping: true,
-    digitalZoomRange: [0.8, 2.0],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 20,
-    ecoLumensPct: 70,
-    powerWatts: 560,
-    nativeContrast: 4000000,
-    notes:
-      'Motorized optical shift V ±50% / H ±15%, H/V Keystone ±30°, dedicated 4-Corner Geometry & Christie Twist™ warping.',
-  },
-  'custom-free-lens': {
-    id: 'custom-free-lens',
-    brand: 'Custom',
-    model: 'Free-Lens Optical Simulator',
-    lens: 'Unconstrained Zoom (0.20–8.00:1)',
-    lumens: 7000,
-    resX: 1920,
-    resY: 1200,
-    aspectRatioLabel: '16:10',
-    throwRatioMin: 0.2,
-    throwRatioMax: 8.0,
-    opticalZoom: 40.0,
-    vShiftMaxPct: 100,
-    hShiftMaxPct: 100,
-    keystoneVMaxDeg: 45,
-    keystoneHMaxDeg: 45,
-    has4CornerAdjustment: true,
-    hasGridWarping: true,
-    digitalZoomRange: [0.5, 4.0],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 50,
-    powerWatts: 450,
-    nativeContrast: 10000,
-    notes: 'Unconstrained optical + digital simulator for legacy .flx.json imports and exploratory optical sizing.',
-  },
-  // ── Extended verified catalog (official datasheets) ─────────────────────
-  'epson-eb-l770u': {
-    id: 'epson-eb-l770u',
-    brand: 'Epson',
-    model: 'EB-L770U',
-    lens: 'Standard Zoom (1.57–2.49:1)',
-    lumens: 7000,
-    resX: 1920,
-    resY: 1200,
-    aspectRatioLabel: '16:10',
-    technology: '3LCD Laser',
-    throwRatioMin: 1.57,
-    throwRatioMax: 2.49,
-    lensType: 'fixed',
-    opticalZoom: 1.6,
-    vShiftMaxPct: 50,
-    hShiftMaxPct: 22,
-    keystoneVMaxDeg: 30,
-    keystoneHMaxDeg: 30,
-    has4CornerAdjustment: true,
-    hasGridWarping: true,
-    digitalZoomRange: [0.8, 1.6],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 15,
-    ecoLumensPct: 70,
-    screenSizeDiagInchRange: [50, 500],
-    powerWatts: 379,
-    nativeContrast: 2500000,
-    notes: 'WUXGA 7000-lm laser; optical shift V ±50% / H ±22%, H/V Keystone ±30°, Quick Corner (4-Corner) & Arc Correction.',
-  },
-  'panasonic-pt-vmz51': {
-    id: 'panasonic-pt-vmz51',
-    brand: 'Panasonic',
-    model: 'PT-VMZ51',
-    lens: 'Built-in Short Throw (0.84–1.24:1)',
-    lumens: 5200,
-    resX: 1920,
-    resY: 1200,
-    aspectRatioLabel: '16:10',
-    technology: '3LCD Laser',
-    throwRatioMin: 0.84,
-    throwRatioMax: 1.24,
-    lensType: 'fixed',
-    opticalZoom: 1.48,
-    vShiftMinPct: 0,
-    vShiftMaxPct: 44,
-    hShiftMaxPct: 20,
-    keystoneVMaxDeg: 25,
-    keystoneHMaxDeg: 35,
-    has4CornerAdjustment: true,
-    hasGridWarping: true,
-    digitalZoomRange: [0.8, 2.0],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 20,
-    ecoLumensPct: 70,
-    screenSizeDiagInchRange: [30, 300],
-    powerWatts: 340,
-    nativeContrast: 3000000,
-    notes:
-      'Compact WUXGA laser; manual optical shift V +0..+44% / H ±20%, Keystone V ±25° / H ±35°, 4-Corner & 6-Point Correction, Digital Zoom Extender.',
-  },
-  'christie-captiva-dhd107-gs': {
-    id: 'christie-captiva-dhd107-gs',
-    brand: 'Christie',
-    model: 'Captiva DHD107-GS',
-    lens: 'Built-in Ultra Short Throw (0.36:1 fixed)',
-    lumens: 4300,
-    resX: 1920,
-    resY: 1080,
-    aspectRatioLabel: '16:9',
-    technology: '1-Chip DLP Laser',
-    throwRatioMin: 0.36,
-    throwRatioMax: 0.36,
-    lensType: 'fixed',
-    opticalZoom: 1.0,
-    vShiftMinPct: 0,
-    vShiftMaxPct: 0,
-    hShiftMaxPct: 0,
-    projectionOffsetPct: 110,
-    nativeVOffsetPct: 55,
-    keystoneVMaxDeg: 15,
-    keystoneHMaxDeg: 15,
-    has4CornerAdjustment: true,
-    hasGridWarping: false,
-    digitalZoomRange: [0.8, 2.0],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 15,
-    ecoLumensPct: 70,
-    powerWatts: 425,
-    nativeContrast: 500000,
-    notes:
-      'Fixed 0.36:1 UST (110% fixed vertical offset, no mechanical shift), H/V Keystone ±15°, 4-Corner adjustment & Digital Zoom 0.8x–2.0x.',
-  },
-  'barco-udx-w26-lens-045': {
-    id: 'barco-udx-w26-lens-045',
-    brand: 'Barco',
-    model: 'UDX-W26 + UDX-0.45',
-    lens: 'UDX-0.45 Ultra Short (0.45–0.56:1)',
-    lumens: 25500,
-    resX: 1920,
-    resY: 1200,
-    aspectRatioLabel: '16:10',
-    technology: '3-Chip DLP Barco Pulse',
-    throwRatioMin: 0.45,
-    throwRatioMax: 0.56,
-    lensType: 'interchangeable',
-    opticalZoom: 1.24,
-    vShiftMaxPct: 15,
-    hShiftMaxPct: 15,
-    keystoneVMaxDeg: 40,
-    keystoneHMaxDeg: 40,
-    has4CornerAdjustment: true,
-    hasGridWarping: true,
-    digitalZoomRange: [0.8, 2.0],
-    hasDigitalImageShift: true,
-    digitalShiftMaxPct: 20,
-    ecoLumensPct: 70,
-    powerWatts: 1400,
-    nativeContrast: 2000000,
-    notes: 'High-output 25.5K-lm laser with Barco Pulse real-time 4-Corner, H/V Keystone ±40°, and 3D Warping.',
-  },
-};
+export function resolveEquipmentMainsDrawW(
+  spec?: EquipmentBase & { activePowered?: boolean },
+): number | null {
+  if (!spec) return null;
+  if (spec.mainsDrawW && Number.isFinite(spec.mainsDrawW.max)) {
+    return Math.max(0, spec.mainsDrawW.max);
+  }
+  if (spec.activePowered === false) return 0;
+  return spec.powerW?.value ?? null;
+}
+
+export const DEFAULT_PROJECTOR_SPEC_ID = 'epson-eb-l630su' as const;
+export const DEFAULT_NADIR_PROJECTOR_SPEC_ID = 'epson-eb-pu1007b-elplu03s' as const;
+
+export function normalizeModelToken(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+// Projector catalog entries live in ./catalogs/projectors.ts (re-exported above for barrel compatibility).
+
+export interface ResolvedProjectorSpec {
+  spec: ProjectorSpec;
+  resolved: boolean;
+  requestedSpecId: string;
+  warning?: string;
+}
+
+/**
+ * Resolves a projector spec without silently masking unknown spec IDs.
+ * Callers receive `resolved: false` and an explicit warning when falling back.
+ */
+export function resolveProjectorSpec(specId: string): ResolvedProjectorSpec {
+  const trimmed = (specId || '').trim();
+  const found = trimmed ? PROJECTOR_CATALOG[trimmed] : undefined;
+  if (found) {
+    return {
+      spec: found,
+      resolved: true,
+      requestedSpecId: trimmed,
+    };
+  }
+  return {
+    spec: PROJECTOR_CATALOG[DEFAULT_PROJECTOR_SPEC_ID],
+    resolved: false,
+    requestedSpecId: specId,
+    warning: `Unresolved projector spec "${specId}" — using fallback baseline "${DEFAULT_PROJECTOR_SPEC_ID}" (${PROJECTOR_CATALOG[DEFAULT_PROJECTOR_SPEC_ID].brand} ${PROJECTOR_CATALOG[DEFAULT_PROJECTOR_SPEC_ID].model}).`,
+  };
+}
 
 export function getProjectorSpec(specId: string): ProjectorSpec {
-  return PROJECTOR_CATALOG[specId] ?? PROJECTOR_CATALOG['epson-eb-l630su'];
+  return resolveProjectorSpec(specId).spec;
+}
+
+/** Effective Indonesian VAT rate verified against PMK 131/2024 (effective 2025-01-01): 12% × DPP Nilai Lain (11/12) = 11% for non-luxury BKP. */
+export const ID_EFFECTIVE_VAT_RATE_PCT = 11;
+export const ID_VAT_REGULATION_REF =
+  'PMK 131/2024 (effective 2025-01-01: 12% PPN on 11/12 DPP Nilai Lain = 11% effective for commercial AV hardware; verified 2026-12-11)';
+
+function normalizeIdrQuoteAmount(
+  q: PriceQuote,
+  targetBasis: 'incl' | 'excl',
+  defaultVatRatePct: number,
+): number {
+  const rate = (typeof q.vatRatePct === 'number' && Number.isFinite(q.vatRatePct) && q.vatRatePct >= 0
+    ? q.vatRatePct
+    : defaultVatRatePct) / 100;
+  if (targetBasis === 'incl' && q.vatIncluded === false) {
+    return Math.round(q.amount * (1 + rate));
+  }
+  if (targetBasis === 'excl' && q.vatIncluded === true) {
+    return Math.round(q.amount / (1 + rate));
+  }
+  return Math.round(q.amount);
+}
+
+export function derivePrimaryIdrPrice(
+  prices?: PriceQuote[],
+  options: { targetVatBasis?: 'incl' | 'excl'; defaultVatRatePct?: number } = {},
+): number | undefined {
+  if (!prices || prices.length === 0) return undefined;
+  const targetBasis = options.targetVatBasis ?? 'incl';
+  const defaultRate = options.defaultVatRatePct ?? ID_EFFECTIVE_VAT_RATE_PCT;
+  const idrAmounts = prices
+    .filter((p) => p.currency === 'IDR' && Number.isFinite(p.amount) && p.amount > 0)
+    .map((p) => normalizeIdrQuoteAmount(p, targetBasis, defaultRate))
+    .sort((a, b) => a - b);
+  if (idrAmounts.length === 0) return undefined;
+  const mid = Math.floor(idrAmounts.length / 2);
+  return idrAmounts.length % 2 === 1
+    ? idrAmounts[mid]
+    : Math.round((idrAmounts[mid - 1]! + idrAmounts[mid]!) / 2);
+}
+
+export interface PriceSummaryResult {
+  hasIdrQuotes: boolean;
+  quoteCount: number;
+  idrMin: number | null;
+  idrMedian: number | null;
+  idrMax: number | null;
+  foreignQuotesCount: number;
+  spreadPct: number | null;
+  hasWideSpread: boolean;
+  hasStaleQuotes: boolean;
+  vatBasis: 'incl' | 'excl' | 'mixed' | 'unknown';
+  vatRatePct: number;
+  distinctSourceCount: number;
+  singleSource: boolean;
+  label: string;
+}
+
+export function summarizePriceQuotes(
+  prices?: PriceQuote[],
+  nowDate: Date = new Date('2026-12-11T00:00:00Z'),
+  options: { targetVatBasis?: 'incl' | 'excl'; defaultVatRatePct?: number } = {},
+): PriceSummaryResult {
+  const targetBasis = options.targetVatBasis ?? 'incl';
+  const defaultRate = options.defaultVatRatePct ?? ID_EFFECTIVE_VAT_RATE_PCT;
+  const list = prices ?? [];
+  if (list.length === 0) {
+    return {
+      hasIdrQuotes: false,
+      quoteCount: 0,
+      idrMin: null,
+      idrMedian: null,
+      idrMax: null,
+      foreignQuotesCount: 0,
+      spreadPct: null,
+      hasWideSpread: false,
+      hasStaleQuotes: false,
+      vatBasis: 'unknown',
+      vatRatePct: defaultRate,
+      distinctSourceCount: 0,
+      singleSource: false,
+      label: 'Harga belum terverifikasi',
+    };
+  }
+
+  const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+  const hasStaleQuotes = list.some((q) => {
+    const t = Date.parse(q.checkedAt);
+    return Number.isFinite(t) && nowDate.getTime() - t > thirtyDaysMs;
+  });
+
+  const idrObjs = list.filter((q) => q.currency === 'IDR' && Number.isFinite(q.amount) && q.amount > 0);
+  const idrQuotes = idrObjs
+    .map((q) => normalizeIdrQuoteAmount(q, targetBasis, defaultRate))
+    .sort((a, b) => a - b);
+  const foreignQuotesCount = list.length - idrQuotes.length;
+  const distinctSourceCount = new Set(
+    idrObjs.map((q) => q.sourceName.trim().toLowerCase() || q.sourceUrl.trim().toLowerCase()),
+  ).size;
+  const singleSource = idrObjs.length > 0 && distinctSourceCount < 2;
+
+  if (idrQuotes.length === 0) {
+    return {
+      hasIdrQuotes: false,
+      quoteCount: list.length,
+      idrMin: null,
+      idrMedian: null,
+      idrMax: null,
+      foreignQuotesCount,
+      spreadPct: null,
+      hasWideSpread: false,
+      hasStaleQuotes,
+      vatBasis: 'unknown',
+      vatRatePct: defaultRate,
+      distinctSourceCount: 0,
+      singleSource: false,
+      label: 'Harga IDR belum ditemukan',
+    };
+  }
+
+  const knownVatFlags = idrObjs.map((q) => q.vatIncluded);
+  const allKnownBool = knownVatFlags.every((v) => v === true || v === false);
+  const anyKnownBool = knownVatFlags.some((v) => v === true || v === false);
+  const vatBasis: PriceSummaryResult['vatBasis'] = allKnownBool
+    ? targetBasis
+    : anyKnownBool
+      ? 'mixed'
+      : 'unknown';
+
+  const idrMin = idrQuotes[0]!;
+  const idrMax = idrQuotes[idrQuotes.length - 1]!;
+  const mid = Math.floor(idrQuotes.length / 2);
+  const idrMedian =
+    idrQuotes.length % 2 === 1
+      ? idrQuotes[mid]!
+      : Math.round((idrQuotes[mid - 1]! + idrQuotes[mid]!) / 2);
+  const spreadPct = idrMin > 0 ? Math.round(((idrMax - idrMin) / idrMin) * 1000) / 10 : 0;
+
+  return {
+    hasIdrQuotes: true,
+    quoteCount: list.length,
+    idrMin,
+    idrMedian,
+    idrMax,
+    foreignQuotesCount,
+    spreadPct,
+    hasWideSpread: spreadPct > 25,
+    hasStaleQuotes,
+    vatBasis,
+    vatRatePct: defaultRate,
+    distinctSourceCount,
+    singleSource,
+    label:
+      idrMin === idrMax
+        ? `Rp${idrMedian.toLocaleString('id-ID')}`
+        : `Rp${idrMin.toLocaleString('id-ID')}–Rp${idrMax.toLocaleString('id-ID')} (median Rp${idrMedian.toLocaleString('id-ID')})`,
+  };
 }
 
 export function matchCatalogSpecByModelAndThrow(
@@ -567,27 +223,47 @@ export function matchCatalogSpecByModelAndThrow(
   throwRatio: number,
   isNadir: boolean,
 ): ProjectorSpec {
-  const lower = modelHint.toLowerCase();
+  const normHint = normalizeModelToken(modelHint);
   const candidates = Object.values(PROJECTOR_CATALOG).filter((s) => s.id !== 'custom-free-lens');
+
+  const matchesHint = (s: ProjectorSpec): boolean => {
+    if (!normHint) return false;
+    const tokens = [
+      s.id,
+      s.model,
+      `${s.brand}${s.model}`,
+      ...(s.skus ?? []),
+      ...(s.aliases ?? []),
+    ].map(normalizeModelToken);
+    return tokens.some((t) => t.length > 0 && (normHint.includes(t) || t.includes(normHint)));
+  };
+
   for (const s of candidates) {
-    if (
-      lower.includes(s.model.toLowerCase()) &&
-      throwRatio >= s.throwRatioMin - 0.02 &&
-      throwRatio <= s.throwRatioMax + 0.02
-    ) {
+    if (matchesHint(s) && throwRatio >= s.throwRatioMin - 0.02 && throwRatio <= s.throwRatioMax + 0.02) {
       return s;
     }
   }
-  for (const s of candidates) {
-    if (throwRatio >= s.throwRatioMin - 0.01 && throwRatio <= s.throwRatioMax + 0.01) {
-      if (isNadir && s.id.includes('pu1007')) return s;
-      if (!isNadir && s.id.includes('l630')) return s;
-    }
+
+  const byHintRelaxed = candidates.find(matchesHint);
+  if (
+    byHintRelaxed &&
+    throwRatio >= byHintRelaxed.throwRatioMin - 0.05 &&
+    throwRatio <= byHintRelaxed.throwRatioMax + 0.05
+  ) {
+    return byHintRelaxed;
   }
-  const byName = candidates.find((s) => lower.includes(s.model.toLowerCase()));
-  if (byName && throwRatio >= byName.throwRatioMin - 0.05 && throwRatio <= byName.throwRatioMax + 0.05) {
-    return byName;
+
+  // Optical throw fit without hardcoded slug substrings: prefer interchangeable lenses for overhead/nadir rigs
+  const withinThrow = candidates.filter(
+    (s) => throwRatio >= s.throwRatioMin - 0.01 && throwRatio <= s.throwRatioMax + 0.01,
+  );
+  if (withinThrow.length > 0) {
+    const preferred = withinThrow.find((s) =>
+      isNadir ? s.lensType === 'interchangeable' && s.vShiftMaxPct >= 50 : s.vShiftMaxPct >= 20,
+    );
+    return preferred ?? withinThrow[0]!;
   }
+
   return PROJECTOR_CATALOG['custom-free-lens'];
 }
 
@@ -600,14 +276,21 @@ export function hydrateProjectorHead(
 ): ProjectorHead {
   const mountMode = partial.mountMode ?? ((partial.pitchDeg ?? 0) <= -80 ? 'nadir' : 'wall');
   const defaultSpecId =
-    mountMode === 'nadir' ? 'epson-eb-pu1007b-elplu03s' : 'epson-eb-l630su';
-  const spec = getProjectorSpec(partial.specId ?? defaultSpecId);
+    mountMode === 'nadir' ? DEFAULT_NADIR_PROJECTOR_SPEC_ID : DEFAULT_PROJECTOR_SPEC_ID;
+  const requestedSpecId = partial.specId ?? defaultSpecId;
+  const resolvedResult = resolveProjectorSpec(requestedSpecId);
+  const spec = resolvedResult.spec;
   const throwRatio = partial.throwRatio ?? spec.throwRatioMin;
 
   return {
     id: partial.id,
     name: partial.name,
-    specId: spec.id,
+    specId: resolvedResult.resolved ? spec.id : requestedSpecId,
+    ...(partial.lensId !== undefined
+      ? { lensId: partial.lensId }
+      : spec.defaultLensId
+        ? { lensId: spec.defaultLensId }
+        : {}),
     groupId: partial.groupId,
     sectorId: partial.sectorId,
     power: partial.power ?? true,
@@ -896,4 +579,99 @@ export function effectiveHeadLumens(
     return Math.round(Math.max(0, head.lumens * ecoFrac * dimmer * stack));
   }
   return Math.round(Math.max(0, head.lumens * dimmer * stack));
+}
+
+export interface KeystonePixelRetentionResult {
+  retentionPct: number;
+  effectiveResX: number;
+  effectiveResY: number;
+  warning?: string;
+}
+
+function clipPolygonToUnitSquare(poly: Vec2[]): Vec2[] {
+  const clipEdge = (
+    input: Vec2[],
+    inside: (p: Vec2) => boolean,
+    intersect: (a: Vec2, b: Vec2) => Vec2,
+  ): Vec2[] => {
+    if (input.length === 0) return [];
+    const output: Vec2[] = [];
+    for (let i = 0; i < input.length; i++) {
+      const curr = input[i]!;
+      const prev = input[(i + input.length - 1) % input.length]!;
+      const currIn = inside(curr);
+      const prevIn = inside(prev);
+      if (currIn) {
+        if (!prevIn) output.push(intersect(prev, curr));
+        output.push(curr);
+      } else if (prevIn) {
+        output.push(intersect(prev, curr));
+      }
+    }
+    return output;
+  };
+
+  const interpLineU = (uBound: number) => (a: Vec2, b: Vec2): Vec2 => {
+    const du = b.u - a.u;
+    if (Math.abs(du) < 1e-12) return { u: uBound, v: a.v };
+    const t = (uBound - a.u) / du;
+    return { u: uBound, v: a.v + t * (b.v - a.v) };
+  };
+  const interpLineV = (vBound: number) => (a: Vec2, b: Vec2): Vec2 => {
+    const dv = b.v - a.v;
+    if (Math.abs(dv) < 1e-12) return { u: a.u, v: vBound };
+    const t = (vBound - a.v) / dv;
+    return { u: a.u + t * (b.u - a.u), v: vBound };
+  };
+
+  let pts = clipEdge(poly, (p) => p.u >= 0, interpLineU(0));
+  pts = clipEdge(pts, (p) => p.u <= 1, interpLineU(1));
+  pts = clipEdge(pts, (p) => p.v >= 0, interpLineV(0));
+  pts = clipEdge(pts, (p) => p.v <= 1, interpLineV(1));
+  return pts;
+}
+
+/**
+ * C9: Quantifies effective raster pixel retention after digital keystone, shrink, or 4-corner warp
+ * using the shoelace area ratio of the Sutherland–Hodgman clipped quad in `[0..1]^2`.
+ */
+export function computeKeystonePixelRetention(
+  head: Pick<
+    ProjectorHead,
+    'resX' | 'resY' | 'cornerPin' | 'keystoneVDeg' | 'keystoneHDeg' | 'digitalZoom' | 'digitalShiftHPct' | 'digitalShiftVPct'
+  >,
+): KeystonePixelRetentionResult {
+  const baseW = Math.max(1, head.resX);
+  const baseH = Math.max(1, head.resY);
+  const quad = resolveEffectiveCornerPin(head);
+  if (!quad.enabled) {
+    return {
+      retentionPct: 100,
+      effectiveResX: baseW,
+      effectiveResY: baseH,
+    };
+  }
+
+  const clipped = clipPolygonToUnitSquare([quad.sw, quad.se, quad.ne, quad.nw]);
+  let cross = 0;
+  for (let i = 0; i < clipped.length; i++) {
+    const a = clipped[i]!;
+    const b = clipped[(i + 1) % clipped.length]!;
+    cross += a.u * b.v - b.u * a.v;
+  }
+  const area = clipped.length >= 3 ? Math.max(0, Math.min(1, Math.abs(cross) * 0.5)) : 0;
+  const linearScale = Math.sqrt(area);
+  const retentionPct = Math.round(area * 1000) / 10;
+  const effectiveResX = area > 0 ? Math.max(1, Math.round(baseW * linearScale)) : 0;
+  const effectiveResY = area > 0 ? Math.max(1, Math.round(baseH * linearScale)) : 0;
+
+  return {
+    retentionPct,
+    effectiveResX,
+    effectiveResY,
+    warning:
+      retentionPct < 85
+        ? `Digital warp/keystone retains only ${retentionPct}% of raster pixels (${effectiveResX}×${effectiveResY} effective from ${baseW}×${baseH}). Prefer physical optical shift/mount alignment.`
+        : undefined,
+  };
 }

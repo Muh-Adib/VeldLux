@@ -15,15 +15,19 @@ import {
   extractPartitionSurfaceTriangles,
   getProjectorSpec,
   getVenueMeshBuffers,
+  mapSplDbToRgb,
   MAX_GPU_TEXTURE_SLOTS,
   MAX_SHADOW_DIST_M,
   measureHead,
   packProjectorsForGpu,
   PROJECTOR_CATALOG,
   resolveProjectorMediaSlots,
+  resolveRackPosition,
   resolveStageDatum,
   resolveVenueFloorZones,
+  sampleAcousticSplGrid,
   updateVenueReceiverUniforms,
+  type AcousticSimulationReport,
   type CameraMode,
   type LayerMeshBuffer,
   type LayerRole,
@@ -125,6 +129,7 @@ interface Viewport3DProps {
   focusSelectedTick?: number;
   onFocusSelected?: () => void;
   onUpdateScaleFigure?: (figure: ScaleFigure) => void;
+  onSetRackPosition?: (position: Vec3 | undefined) => void;
   onAddScaleFigure?: (kind?: ScaleFigure['kind']) => void;
   onCycleProjector?: (dir: -1 | 1) => void;
   onFocusInspector?: () => void;
@@ -406,7 +411,7 @@ function VenueMeshRenderer({
     if (!staticAtlasObj || staticAtlasGrid <= 0) return;
     const ctx = staticAtlasObj.canvas.getContext('2d');
     if (!ctx) return;
-    ctx.fillStyle = '#090d14';
+    ctx.fillStyle = '#0C0D10';
     ctx.fillRect(0, 0, staticAtlasObj.sizePx, staticAtlasObj.sizePx);
 
     const { atlasSlots: curAtlas, buildSlotTexture: makeTex } = slotTexInputsRef.current;
@@ -1272,6 +1277,49 @@ function StageFixtureVisual({
       </mesh>
     );
   }
+  if (fixture.kind === 'audio-speaker') {
+    const dir = new THREE.Vector3(
+      fixture.target.x - fixture.position.x,
+      fixture.target.y - fixture.position.y,
+      fixture.target.z - fixture.position.z,
+    );
+    const len = Math.max(0.8, Math.min(4.5, dir.length()));
+    const quat = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, -1, 0),
+      dir.lengthSq() > 1e-5 ? dir.normalize() : new THREE.Vector3(0, 0, 1),
+    );
+    const halfRad = (Math.min(140, Math.max(20, fixture.coverageAngleDeg ?? fixture.beamAngleDeg ?? 90)) * 0.5 * Math.PI) / 180;
+    const radius = Math.tan(halfRad) * len * 0.45;
+    return (
+      <group
+        position={[fixture.position.x, fixture.position.y, fixture.position.z]}
+        quaternion={quat}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelect();
+        }}
+      >
+        <mesh>
+          <boxGeometry args={[0.36, 0.52, 0.34]} />
+          <meshStandardMaterial
+            color="#15171C"
+            emissive={selected ? '#FF7849' : '#2EE6A6'}
+            emissiveIntensity={selected ? 0.85 : 0.35}
+          />
+        </mesh>
+        <mesh position={[0, -len * 0.5, 0]}>
+          <coneGeometry args={[radius, len, 18, 1, true]} />
+          <meshBasicMaterial
+            color={selected ? '#FF7849' : '#2EE6A6'}
+            transparent
+            opacity={0.14}
+            depthWrite={false}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      </group>
+    );
+  }
   return (
     <group
       position={[fixture.position.x, fixture.position.y, fixture.position.z]}
@@ -1317,6 +1365,69 @@ function HumanScaleReference({ cx, cz, floorY }: { cx: number; cz: number; floor
         <meshStandardMaterial color="#e0f2fe" emissive="#38bdf8" emissiveIntensity={0.3} />
       </mesh>
     </group>
+  );
+}
+
+/**
+ * D4: 3D Acoustic SPL Heatmap Surface Overlay rendered via an InstancedMesh
+ * when `heatmapMode === 'spl'` (since `HEATMAP_MODE_ID.spl === 0` renders outside the projection shader).
+ */
+function AcousticSplGridOverlay({ report }: { report: AcousticSimulationReport }) {
+  const meshRef = useRef<THREE.InstancedMesh>(null!);
+  const tileW = Math.max(0.35, Math.min(2.4, (report.cellSizeM?.x ?? 1.0) * 0.9));
+  const tileD = Math.max(0.35, Math.min(2.4, (report.cellSizeM?.z ?? 1.0) * 0.9));
+
+  const geometry = useMemo(() => new THREE.PlaneGeometry(tileW, tileD), [tileW, tileD]);
+  const material = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0.62,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      geometry.dispose();
+    };
+  }, [geometry]);
+
+  useEffect(() => {
+    return () => {
+      material.dispose();
+    };
+  }, [material]);
+
+  useEffect(() => {
+    const inst = meshRef.current;
+    if (!inst) return;
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    report.points.forEach((pt, idx) => {
+      const floorY = pt.y - report.earHeightM + 0.035;
+      dummy.position.set(pt.x, floorY, pt.z);
+      dummy.rotation.set(-Math.PI / 2, 0, 0);
+      dummy.updateMatrix();
+      inst.setMatrixAt(idx, dummy.matrix);
+      const [r, g, b] = mapSplDbToRgb(pt.splDb, report.targetSplDb);
+      color.setRGB(r, g, b);
+      inst.setColorAt(idx, color);
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  }, [report]);
+
+  if (report.points.length === 0) return null;
+  return (
+    <instancedMesh
+      ref={meshRef}
+      name="acoustic-spl-grid-instanced"
+      args={[geometry, material, report.points.length]}
+      raycast={() => null}
+    />
   );
 }
 
@@ -1889,6 +2000,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   focusSelectedTick = 0,
   onFocusSelected,
   onUpdateScaleFigure,
+  onSetRackPosition,
   onAddScaleFigure,
   onCycleProjector,
   onFocusInspector,
@@ -1953,11 +2065,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
   const probeReport = useMemo(() => {
     if (!effectiveProject.showHeatmapValues) return null;
+    if (effectiveProject.heatmapMode === 'spl') return null;
     const m =
       effectiveProject.heatmapMode === 'off' || !effectiveProject.heatmapMode
         ? 'lux'
         : effectiveProject.heatmapMode;
     return evaluateSurfacePhotometrics(effectiveProject, m, 6.0);
+  }, [effectiveProject]);
+
+  const splReport = useMemo(() => {
+    if (effectiveProject.heatmapMode !== 'spl') return null;
+    return sampleAcousticSplGrid(effectiveProject);
   }, [effectiveProject]);
 
   const b = effectiveProject.venue.bounds;
@@ -2203,8 +2321,43 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           onUpdateProjector={onUpdateProjector}
           onUpdateFixture={onUpdateFixture}
           onUpdateScaleFigure={onUpdateScaleFigure}
+          onUpdateRackPosition={onSetRackPosition}
           onDraggingChange={setGizmoDragging}
         />
+
+        {/* D1: Selectable & Draggable 3D AV Rack Marker */}
+        {(effectiveProject.avRig ||
+          effectiveProject.rackPosition ||
+          effectiveProject.projectors.length > 0) &&
+          (() => {
+            const rp = resolveRackPosition(effectiveProject);
+            const isRackSel = selectedId === '__av_rack__';
+            return (
+              <group
+                name="av-rack-marker"
+                position={[rp.x, rp.y, rp.z]}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelect('__av_rack__');
+                }}
+              >
+                <mesh>
+                  <boxGeometry args={[0.6, 1.35, 0.8]} />
+                  <meshStandardMaterial
+                    color="#15171C"
+                    emissive={isRackSel ? '#FF7849' : '#67E8F9'}
+                    emissiveIntensity={isRackSel ? 0.8 : 0.28}
+                    roughness={0.5}
+                    metalness={0.4}
+                  />
+                </mesh>
+                <mesh position={[0, 0.45, 0.41]}>
+                  <boxGeometry args={[0.48, 0.04, 0.01]} />
+                  <meshBasicMaterial color={isRackSel ? '#FF7849' : '#2EE6A6'} />
+                </mesh>
+              </group>
+            );
+          })()}
 
         {/* F-09 3D Stage Datum Crosshair Gizmo (shown only during Step 1 Venue calibration when no object is selected) */}
         {!selectedId &&
@@ -2255,6 +2408,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             onSelect={() => onSelect(fx.id)}
           />
         ))}
+
+        {splReport && splReport.points.length > 0 && (
+          <AcousticSplGridOverlay report={splReport} />
+        )}
       </Canvas>
 
       {/* Pure React 19 DOM Overlays (Zero R3F portal race conditions!) */}
@@ -2274,6 +2431,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           Surface {probeReport.mode.toUpperCase()} · Min {probeReport.minVal} · Avg{' '}
           {probeReport.avgVal} · Max {probeReport.maxVal} · U={Math.round(probeReport.uniformity * 100)}% · CR{' '}
           {probeReport.avgContrastRatio}:1 · estimated:simulation
+        </div>
+      )}
+
+      {splReport && (
+        <div
+          data-testid="acoustic-spl-hud"
+          className="pointer-events-none absolute bottom-3 left-3 rounded-full border border-[#2EE6A6]/45 bg-[#15171C]/95 px-3 py-1 font-mono text-[11px] text-[#2EE6A6] shadow-xl backdrop-blur-md"
+        >
+          {splReport.activeSpeakerCount > 0
+            ? `Acoustic SPL · Min ${splReport.minSplDb} · Avg ${splReport.avgSplDb} · Max ${splReport.maxSplDb} dB · ≥${splReport.targetSplDb}dB ${splReport.targetCoveragePct}% · direct-field`
+            : 'Acoustic SPL · Place powered audio speakers to simulate direct-field SPL'}
         </div>
       )}
 

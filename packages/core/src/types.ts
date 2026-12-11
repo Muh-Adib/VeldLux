@@ -44,7 +44,7 @@ export type DisplayUnit = 'm' | 'cm' | 'mm';
 
 export type VenueResizeMode = 'venue-only' | 'scale-with-devices' | 'reoptimize';
 
-export type HeatmapMode = 'off' | 'lux' | 'nit' | 'mm-per-px' | 'contrast-ratio';
+export type HeatmapMode = 'off' | 'lux' | 'nit' | 'mm-per-px' | 'contrast-ratio' | 'spl';
 
 export type HeatmapScale = 'absolute' | 'normalized' | 'deviation';
 
@@ -292,22 +292,116 @@ export interface Venue {
   rawFlxMeta?: Record<string, unknown>;
 }
 
+export interface PriceQuote {
+  amount: number;
+  currency: 'IDR' | 'USD' | 'EUR';
+  priceType: 'retail' | 'distributor' | 'marketplace' | 'msrp';
+  sourceUrl: string;
+  sourceName: string;
+  checkedAt: string;
+  /** Whether quoted amount includes Indonesian PPN (VAT); 'unknown' when storefront omits tax breakdown. */
+  vatIncluded?: boolean | 'unknown';
+  /** Applicable VAT/PPN percentage used for basis normalization (e.g. 11 under PMK 131/2024). */
+  vatRatePct?: number;
+  variantNote?: string;
+  inStock?: boolean;
+}
+
+export interface SpecSource {
+  url: string;
+  kind: 'official' | 'datasheet' | 'manual' | 'retailer';
+  checkedAt: string;
+}
+
+export interface PortSpec {
+  connector: string;
+  direction: 'in' | 'out' | 'bidir';
+  count: number;
+  signal: 'video' | 'audio' | 'control' | 'data' | 'usb' | 'sync' | 'power';
+  max?: string;
+}
+
+export type EquipmentCategory =
+  | 'projector'
+  | 'sensor'
+  | 'media-server'
+  | 'display-controller'
+  | 'av-over-ip'
+  | 'switch'
+  | 'audio'
+  | 'cable'
+  | 'power'
+  | 'control-device'
+  | 'lighting'
+  | 'led-wall'
+  | 'atmosphere'
+  | 'rigging'
+  | 'projection-screen';
+
+export interface MainsDrawSpec {
+  idle?: number;
+  typical?: number;
+  max: number;
+  provenance: FieldProvenance;
+  sourceRef?: string;
+}
+
+export interface EquipmentBase {
+  id: string;
+  category: EquipmentCategory;
+  brand: string;
+  model: string;
+  skus?: string[];
+  aliases?: string[];
+  status: 'active' | 'discontinued';
+  ports: PortSpec[];
+  powerW?: ProvenancedValue<number>;
+  /** True AC mains electrical draw (distinct from passive loudspeaker rated audio power). */
+  mainsDrawW?: MainsDrawSpec;
+  latencyMs?: ProvenancedValue<number>;
+  prices: PriceQuote[];
+  /** D7: Append-only historical price quotes retained across periodic verification refreshes. */
+  priceHistory?: PriceQuote[];
+  specSources: SpecSource[];
+  provenance: 'manufacturer-verified' | 'user-provided' | 'estimated';
+  sourceRef: string;
+  notes?: string;
+}
+
+export interface ProjectorLensOption {
+  id: string;
+  sku: string;
+  model: string;
+  throwRatioMin: number;
+  throwRatioMax: number;
+  prices?: PriceQuote[];
+}
+
 export interface ProjectorSpec {
   id: string;
   brand: string;
   model: string;
   lens: string;
+  skus?: string[];
+  status?: 'active' | 'discontinued' | 'deprecated';
+  aliases?: string[];
   lumens: number;
   centerLumens?: number;
   resX: number;
   resY: number;
   aspectRatioLabel?: string;
   technology?: string;
+  /** Structured display panel architecture used for homogeneous edge-blending checks. */
+  displayTech?: '3LCD' | 'DLP' | 'LCoS' | 'LCD' | 'other';
   lightSource?: string;
   lightSourceLifeHours?: number;
   throwRatioMin: number;
   throwRatioMax: number;
   lensType?: 'fixed' | 'interchangeable';
+  /** True when the chassis SKU ships without a bundled lens and requires a companion lens BOM item. */
+  bodyOnly?: boolean;
+  defaultLensId?: string;
+  compatibleLenses?: ProjectorLensOption[];
   opticalZoom?: number;
   focalLengthMmRange?: [number, number] | null;
   fNumberRange?: [number, number] | null;
@@ -337,12 +431,32 @@ export interface ProjectorSpec {
   screenSizeDiagInchRange?: [number, number];
   throwDistance100InchM?: [number, number];
   powerWatts: number;
+  /** Maximum / peak datasheet AC mains draw (W) used for electrical circuit sizing when higher than normal continuous powerWatts. */
+  powerWattsMax?: number;
+  /** Optional turn-on inrush multiplier relative to continuous draw (e.g. 1.5). */
+  inrushFactor?: number;
   nativeContrast?: number;
   dimensionsMm?: [number, number, number];
   weightKg?: number;
   priceIdr?: number;
   ipRating?: string;
   connectivity?: string[];
+  ports?: PortSpec[];
+  control?: {
+    pjlink?: 'class1' | 'class2';
+    rs232?: boolean;
+    lan?: boolean;
+    protocols?: string[];
+  };
+  audio?: {
+    speakerW?: number;
+    channels?: 'mono' | 'stereo';
+  };
+  prices?: PriceQuote[];
+  /** D7: Append-only historical price quotes retained across periodic verification refreshes. */
+  priceHistory?: PriceQuote[];
+  specSources?: SpecSource[];
+  latencyMs?: ProvenancedValue<number>;
   provenance?: 'manufacturer-verified' | 'user-provided' | 'estimated';
   sourceRef?: string;
   notes?: string;
@@ -428,6 +542,8 @@ export interface ProjectorHead {
   id: string;
   name: string;
   specId: string;
+  /** Selected interchangeable lens option ID (for body-only projectors). */
+  lensId?: string;
   groupId: string;
   sectorId?: string;
   power: boolean;
@@ -505,6 +621,20 @@ export interface ThrowTelemetry {
     note?: string;
   };
   pixelDensityMmPerPx: number;
+  /** C9 Keystone / Digital Shrink pixel retention percentage (0..100). */
+  keystonePixelRetentionPct?: number;
+  /** Effective horizontal raster resolution after digital keystone / shrink resampling. */
+  effectiveResX?: number;
+  /** Effective vertical raster resolution after digital keystone / shrink resampling. */
+  effectiveResY?: number;
+  /** Effective physical pixel pitch (mm/px) accounting for keystone pixel loss. */
+  effectiveMmPerPx?: number;
+  /** Quality warning when digital warp/keystone loses >15% active raster pixels. */
+  keystoneQualityWarning?: string;
+  /** True when specId resolved directly from catalog; false when using explicit default fallback. */
+  specResolved?: boolean;
+  /** Warning surfaced when specId was unknown/unresolved. */
+  specWarning?: string;
   surfaceTiltDeg: number;
   offFaceCorners?: number;
   clearance: 'ok' | 'blocked' | 'out-of-spec';
@@ -691,6 +821,12 @@ export interface StageFixture {
   /** Audio fixtures: nominal SPL at 1 m (dB) and horizontal coverage angle. */
   splDbAt1m?: number;
   coverageAngleDeg?: number;
+  /** Optional explicit amplifier channel assignment (e.g. 'ch-1', 'ch-2'). */
+  ampChannelId?: string;
+  /** Optional per-fixture 70V/100V transformer tap setting in watts. */
+  tapW?: number;
+  /** Optional target audience zone ID served by this speaker for per-zone time alignment. */
+  servesZoneId?: string;
 }
 
 export interface FixtureAudit {
@@ -770,8 +906,32 @@ export interface ScaleFigure {
   castsShadow?: boolean;
 }
 
+export interface AudienceZone {
+  id: string;
+  name: string;
+  polygonXZ: Array<{ x: number; z: number }>;
+  posture?: 'seated' | 'standing';
+  earHeightOffsetM?: number;
+}
+
+export interface AudienceTestPoint {
+  id: string;
+  name: string;
+  position: Vec3;
+  zoneId?: string;
+}
+
+export interface ElectricalConfig {
+  voltageV?: number;
+  breakerAmps?: number;
+  phase?: '1P' | '3P';
+  continuousFactor?: number;
+}
+
 export interface VeldLuxProject {
   version: '2.0';
+  /** D8: Semantic storage schema revision stamped during export/migration (e.g. '2.1'). */
+  schemaVersion?: string;
   revision?: number;
   id: string;
   /** F1 storage integrity: stable preset slug when created from a preset (distinct from unique id). */
@@ -810,6 +970,198 @@ export interface VeldLuxProject {
   /** F-10: Production Show Cues with per-fixture & per-projector states + fade timing. */
   cues?: ShowCue[];
   activeCueId?: string | null;
+  /** Phase 5: Optional AV signal chain rig & infrastructure topology. */
+  avRig?: AvRigState;
+  /** Phase 7: Optional 3D tracking/depth sensors placed in venue. */
+  sensors?: SensorHead[];
+  /** Optional acoustic/audience polygon zones for zonal SPL & delay alignment. */
+  audienceZones?: AudienceZone[];
+  /** D5: Named acoustic measurement points (e.g. FOH Mix, VIP Balcony) evaluated in zone acoustics summaries. */
+  audienceTestPoints?: AudienceTestPoint[];
+  /** Optional electrical supply configuration (voltage, MCB rating, single/3-phase) for circuit bin-packing. */
+  electricalConfig?: ElectricalConfig;
+  /** Persistent AV rack / signal origin position (meters, world 1:1 Y-up) used for cable run estimation. */
+  rackPosition?: Vec3;
+}
+
+export interface SensorSpec extends EquipmentBase {
+  category: 'sensor';
+  scanModel?: 'frustum' | 'planar-scan';
+  angularResolutionDeg?: ProvenancedValue<number>;
+  technology: string;
+  depthResolution: string | null;
+  depthFpsMax: number | null;
+  colorResolution: string | null;
+  fovHDeg: ProvenancedValue<number>;
+  fovVDeg: ProvenancedValue<number>;
+  rangeMinM: ProvenancedValue<number>;
+  rangeMaxM: ProvenancedValue<number>;
+  interfaceType: string;
+  supportedOs: string[];
+  sdk: string[];
+  hasMicArray: boolean;
+  hasImu: boolean;
+  cableLimitM: ProvenancedValue<number>;
+  multiSensorSync: string | null;
+}
+
+export interface MediaServerSpec extends EquipmentBase {
+  category: 'media-server';
+  role: 'software' | 'hardware-server';
+  gpuOutputsMax: number | null;
+  cpuSpec?: string;
+  ramGb?: number | null;
+  gpuSpec?: string;
+  syncCardSupported: boolean;
+  supportedFormats: string[];
+}
+
+export interface DisplayControllerSpec extends EquipmentBase {
+  category: 'display-controller';
+  inputConnector: string;
+  maxInputRes: string;
+  outputCount: number;
+  outputConnector: string;
+  maxOutputRes: string;
+  genlockSupported: boolean;
+}
+
+export interface AvOverIpSpec extends EquipmentBase {
+  category: 'av-over-ip';
+  role: 'encoder' | 'decoder' | 'transceiver';
+  protocol: 'SDVoE' | 'NDI' | 'DanteAV' | 'Proprietary';
+  bandwidthGbps: ProvenancedValue<number>;
+  poeRequired: boolean;
+  poeWatts: ProvenancedValue<number>;
+  latencyNote: string;
+  fiberCapable: boolean;
+  copperLimitM: number;
+}
+
+export interface NetworkSwitchSpec extends EquipmentBase {
+  category: 'switch';
+  portCount1G: number;
+  portCount10G: number;
+  poeBudgetWatts: ProvenancedValue<number>;
+  totalSwitchingGbps: ProvenancedValue<number>;
+  igmpSnooping: boolean;
+}
+
+export interface AudioEquipmentSpec extends EquipmentBase {
+  category: 'audio';
+  subkind: 'speaker' | 'subwoofer' | 'amplifier' | 'dsp-mixer' | 'aoip' | 'microphone' | 'accessory';
+  activePowered?: boolean;
+  driverConfig?: string;
+  freqResponseHz?: ProvenancedValue<string>;
+  sensitivityDb1W1M?: ProvenancedValue<number>;
+  maxSplContinuousDb?: ProvenancedValue<number>;
+  maxSplPeakDb?: ProvenancedValue<number>;
+  powerRatingRmsW?: ProvenancedValue<number>;
+  powerRatingProgramW?: ProvenancedValue<number>;
+  powerRatingPeakW?: ProvenancedValue<number>;
+  nominalImpedanceOhm?: ProvenancedValue<number>;
+  coverageHDeg?: ProvenancedValue<number>;
+  coverageVDeg?: ProvenancedValue<number>;
+  transformerTapsW?: number[];
+  ampChannels?: number;
+  ampWattsPerChAt8Ohm?: ProvenancedValue<number>;
+  ampWattsPerChAt4Ohm?: ProvenancedValue<number>;
+  ampWatts70V100V?: ProvenancedValue<number>;
+  dspInternal?: boolean;
+  audioNetwork?: string[];
+  dspIoCount?: { in: number; out: number };
+  sampleRateKhz?: number | null;
+  latencyMs?: ProvenancedValue<number>;
+  ipRating?: string;
+  riggingNotes?: string;
+  dimensionsMm?: [number, number, number];
+  weightKg?: number | null;
+}
+
+export interface CableSpec extends EquipmentBase {
+  category: 'cable';
+  signal: PortSpec['signal'];
+  connectorA: string;
+  connectorB: string;
+  maxLengthM: ProvenancedValue<number>;
+  bandwidthNote: string;
+  activeOrOptical: boolean;
+}
+
+export interface PowerDistroSpec extends EquipmentBase {
+  category: 'power';
+  voltageV: number;
+  phase: '1P' | '3P';
+  breakerAmps: number;
+  maxContinuousW: number;
+  outlets: number;
+}
+
+export interface ControlDeviceSpec extends EquipmentBase {
+  category: 'control-device';
+  serialPortCount: number;
+  serialProtocols: Array<'RS-232' | 'RS-422' | 'RS-485'>;
+  uplinkInterface: 'RJ45' | 'USB';
+}
+
+export type InfrastructureMethod =
+  | 'direct-hdmi'
+  | 'mediaserver-gpu'
+  | 'multi-pc-cluster'
+  | 'avoip-sdvoe'
+  | 'distributed-player'
+  | 'lan-streaming';
+
+export type PowerControlMethod = 'pjlink' | 'rs232' | 'vendor-software' | 'companion' | 'manual';
+
+export interface AvRigNode {
+  id: string;
+  label: string;
+  category: EquipmentCategory | 'projector-endpoint' | 'sensor-endpoint' | 'audio-endpoint';
+  specId?: string;
+  refEntityId?: string;
+  ipAddress?: string;
+  pjlinkEnabled?: boolean;
+}
+
+export interface AvRigLink {
+  id: string;
+  fromNodeId: string;
+  toNodeId: string;
+  signal: 'video' | 'audio' | 'control' | 'sync';
+  connectorFrom: string;
+  connectorTo: string;
+  cableSpecId?: string;
+  lengthM: number;
+}
+
+export interface AvRigState {
+  method: InfrastructureMethod;
+  powerControl: PowerControlMethod;
+  standbyCommunicationOn: boolean;
+  nodes: AvRigNode[];
+  links: AvRigLink[];
+  /** D2: When true, auto-synthesis (`SET_INFRASTRUCTURE_METHOD` without `force: true`) preserves manual rig edits. */
+  locked?: boolean;
+  /** D2: Indicates the rig has user/agent node or link customizations diverging from synthesized defaults. */
+  manualEdits?: boolean;
+  notes?: string;
+}
+
+export interface SensorHead {
+  id: string;
+  name: string;
+  specId: string;
+  position: Vec3;
+  yawDeg: number;
+  pitchDeg: number;
+  power: boolean;
+  mountMode: 'wall' | 'ceiling' | 'truss' | 'floor';
+  cableLengthM?: number;
+  /** D6: Target tracking plane(s) for interactive sensor coverage audit. */
+  surfaceTarget?: 'floor' | 'wall' | 'both';
+  /** D6: True when hardware sync trigger cable (8-pin / 3.5mm) is daisy-chained across sensors. */
+  syncDaisyChained?: boolean;
 }
 
 export interface ShowCue {

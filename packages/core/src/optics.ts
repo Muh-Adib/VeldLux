@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { computeAtmosphereExtinction } from './atmosphere';
 import {
+  computeKeystonePixelRetention,
   effectiveHeadLumens,
   effectiveHeadVShiftPct,
   getProjectorSpec,
   hydrateProjectorHead,
   resolveEffectiveCornerPin,
+  resolveProjectorSpec,
   validateHeadAgainstSpec,
 } from './catalog';
 import { checkClearance, findNearestTruss, raycastVenue } from './geometry';
@@ -311,13 +313,17 @@ export function measureHead(
   const gain = options.surfaceScreenGain ?? venue.screenGain ?? 1.0;
   const refl = options.surfaceReflectance ?? venue.reflectance ?? 0.6;
   const centerNit = Math.round(((centerLux * refl * gain) / Math.PI) * 10) / 10;
-  const spec = getProjectorSpec(head.specId);
+  const resolvedSpec = resolveProjectorSpec(head.specId);
+  const spec = resolvedSpec.spec;
   const nativeContrast = spec.nativeContrast ?? 10000;
   const ambNit = (Math.max(0, ambientLux) * refl) / Math.PI;
   const veilNit = ((centerLux * ext.veilingScatterFraction) * 0.65) / Math.PI;
   const blackNit = Math.max(0.02, ambNit + veilNit + centerNit / Math.max(500, nativeContrast));
   const contrastRatio = Math.round(((centerNit + ambNit + veilNit) / blackNit) * 10) / 10;
   const pixelDensityMmPerPx = Math.round(((beamWidthM * 1000) / Math.max(1, head.resX)) * 100) / 100;
+  const pixelRetention = computeKeystonePixelRetention(head);
+  const effectiveMmPerPx =
+    Math.round(((beamWidthM * 1000) / Math.max(1, pixelRetention.effectiveResX)) * 100) / 100;
 
   // Check 4 inset corners (0.04, 0.96) for off-face misses
   let offFaceCorners = 0;
@@ -357,6 +363,13 @@ export function measureHead(
       note: 'Simulated estimate from spec lumens — not a field measurement.',
     },
     pixelDensityMmPerPx,
+    keystonePixelRetentionPct: pixelRetention.retentionPct,
+    effectiveResX: pixelRetention.effectiveResX,
+    effectiveResY: pixelRetention.effectiveResY,
+    effectiveMmPerPx,
+    keystoneQualityWarning: pixelRetention.warning,
+    specResolved: resolvedSpec.resolved,
+    specWarning: resolvedSpec.warning,
     surfaceTiltDeg,
     offFaceCorners,
     clearance,

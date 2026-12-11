@@ -1,0 +1,101 @@
+import { computeKeystonePixelRetention, resolveProjectorSpec } from './catalog';
+import { buildProjectInventory, type EquipmentInventory } from './equipment';
+import { auditSignalChain, type SignalChainAuditReport } from './signalChain';
+import type { VeldLuxProject } from './types';
+
+export type ProjectQualityWarningCategory =
+  | 'unresolved-spec'
+  | 'pixel-retention'
+  | 'blend-tech-mix'
+  | 'single-source'
+  | 'stale-quote';
+
+export interface ProjectQualityWarning {
+  id: string;
+  category: ProjectQualityWarningCategory;
+  group: 'optics' | 'sourcing';
+  severity: 'error' | 'warning' | 'info';
+  badge: string;
+  message: string;
+  entityId?: string;
+}
+
+/**
+ * D12: Collects optical, catalog-resolution, blend-architecture, and sourcing quality warnings
+ * so both the UI (`EquipmentInventoryPanel`) and Technical Rider share one deterministic list.
+ */
+export function collectProjectQualityWarnings(
+  project: VeldLuxProject,
+  inventory: EquipmentInventory = buildProjectInventory(project),
+  signalAudit: SignalChainAuditReport = auditSignalChain(project),
+): ProjectQualityWarning[] {
+  const warnings: ProjectQualityWarning[] = [];
+
+  for (const h of project.projectors) {
+    const resolved = resolveProjectorSpec(h.specId);
+    if (!resolved.resolved) {
+      warnings.push({
+        id: `qw-unresolved-${h.id}`,
+        category: 'unresolved-spec',
+        group: 'optics',
+        severity: 'warning',
+        badge: 'specResolved=false',
+        message: `Projector "${h.name}" references unknown spec "${h.specId}" (fallback defaults active).`,
+        entityId: h.id,
+      });
+    }
+    const retention = computeKeystonePixelRetention(h);
+    if (retention.retentionPct < 85) {
+      warnings.push({
+        id: `qw-retention-${h.id}`,
+        category: 'pixel-retention',
+        group: 'optics',
+        severity: 'warning',
+        badge: `${retention.retentionPct}% pixels`,
+        message: `Projector "${h.name}" retains only ${retention.retentionPct}% raster pixels (${retention.effectiveResX}×${retention.effectiveResY}).`,
+        entityId: h.id,
+      });
+    }
+  }
+
+  for (const f of signalAudit.findings) {
+    if (f.category === 'blend-consistency' && f.id.startsWith('blend-tech-mix-')) {
+      warnings.push({
+        id: `qw-${f.id}`,
+        category: 'blend-tech-mix',
+        group: 'optics',
+        severity: f.severity,
+        badge: '3LCD/DLP Mix',
+        message: f.message,
+        entityId: f.affectedIds?.[0],
+      });
+    }
+  }
+
+  for (const line of inventory.lines) {
+    if (line.singleSource) {
+      warnings.push({
+        id: `qw-single-src-${line.key}`,
+        category: 'single-source',
+        group: 'sourcing',
+        severity: 'info',
+        badge: '1 sumber',
+        message: `BOM "${line.label}" backed by single vendor IDR quote (add second store quote).`,
+        entityId: line.key,
+      });
+    }
+    if (line.hasStaleQuotes) {
+      warnings.push({
+        id: `qw-stale-${line.key}`,
+        category: 'stale-quote',
+        group: 'sourcing',
+        severity: 'warning',
+        badge: 'Harga basi >30h',
+        message: `BOM "${line.label}" contains price quote >30 days old (run catalog:price-queue).`,
+        entityId: line.key,
+      });
+    }
+  }
+
+  return warnings;
+}

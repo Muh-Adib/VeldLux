@@ -32,6 +32,9 @@ const HEADER = [
   'provenance',
   'source',
   'notes',
+  'unit_price_idr',
+  'total_price_idr',
+  'price_source',
 ] as const;
 
 const csvEscape = (v: string): string =>
@@ -49,6 +52,9 @@ const fmtLine = (l: EquipmentInventoryLine, universes: number[]): string[] => [
   l.provenance,
   l.source,
   l.notes ?? 'N/A',
+  typeof l.unitPriceIdr === 'number' ? String(l.unitPriceIdr) : 'N/A',
+  typeof l.totalPriceIdr === 'number' ? String(l.totalPriceIdr) : 'N/A',
+  l.priceSourceUrl ?? 'N/A',
 ];
 
 /**
@@ -63,7 +69,14 @@ export function inventoryToCsv(
   const rows: string[][] = [];
 
   rows.push(['#', 'veldlux-bom', meta.projectName, meta.snapshotDate, meta.revision]);
-  rows.push(['#', 'report', 'equipment-bom', 'estimated', inventory.provenance]);
+  rows.push([
+    '#',
+    'report',
+    'equipment-bom',
+    'estimated',
+    inventory.provenance,
+    `vat_basis=${inventory.vatBasisNote ?? 'IDR incl. PPN 11% (PMK 131/2024)'}`,
+  ]);
   rows.push([...HEADER]);
 
   for (const line of inventory.lines) {
@@ -73,6 +86,9 @@ export function inventoryToCsv(
   rows.push(['#', 'totals', 'projectors', String(inventory.projectorCount)]);
   rows.push(['#', 'totals', 'fixtures', String(inventory.fixtureCount)]);
   rows.push(['#', 'totals', 'total_power_watts', String(inventory.totalPowerWatts)]);
+  if (inventory.lines.length > 0 && typeof inventory.estimatedBudgetIdr === 'number') {
+    rows.push(['#', 'totals', 'estimated_budget_idr', String(inventory.estimatedBudgetIdr)]);
+  }
   rows.push(['#', 'disclaimer', inventory.disclaimer]);
 
   return rows.map((r) => r.map(csvEscape).join(',')).join('\r\n') + '\r\n';

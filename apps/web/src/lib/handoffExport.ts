@@ -6,8 +6,8 @@
  */
 import {
   buildHandoffZip,
+  buildProjectInventory,
   computeBomQc,
-  computeEquipmentInventory,
   inventoryToXlsx,
   planToPdf,
   planToSvg,
@@ -41,7 +41,7 @@ export function exportBomXlsxBytes(
   nowIso: string = new Date().toISOString(),
 ): { revision: string; xlsxBytes: Uint8Array } {
   const meta = makeMeta(project, nowIso);
-  const inventory = computeEquipmentInventory(project.fixtures, project.projectors);
+  const inventory = buildProjectInventory(project);
   return { revision: meta.revision, xlsxBytes: inventoryToXlsx(inventory, meta) };
 }
 
@@ -50,7 +50,7 @@ export function exportRiderText(
   nowIso: string = new Date().toISOString(),
 ): { revision: string; riderText: string } {
   const meta = makeMeta(project, nowIso);
-  const inventory = computeEquipmentInventory(project.fixtures, project.projectors);
+  const inventory = buildProjectInventory(project);
   const qc = computeBomQc(project.projectors, project.venue);
   return { revision: meta.revision, riderText: riderToText(project, inventory, qc, meta) };
 }
@@ -70,7 +70,7 @@ export function exportHandoffZipBytes(
   options?: { printScale?: number },
 ): { revision: string; zipBytes: Uint8Array } {
   const meta = makeMeta(project, nowIso);
-  const inventory = computeEquipmentInventory(project.fixtures, project.projectors);
+  const inventory = buildProjectInventory(project);
   const qc = computeBomQc(project.projectors, project.venue);
   return {
     revision: meta.revision,
@@ -83,7 +83,7 @@ export function buildProjectHandoffArtifacts(
   nowIso: string = new Date().toISOString(),
 ): ProjectHandoffArtifacts {
   const meta = makeMeta(project, nowIso);
-  const inventory = computeEquipmentInventory(project.fixtures, project.projectors);
+  const inventory = buildProjectInventory(project);
   const qc = computeBomQc(project.projectors, project.venue);
 
   return {
@@ -101,7 +101,7 @@ export function exportRiderPdfBytes(
   nowIso: string = new Date().toISOString(),
 ): { pdfBytes: Uint8Array; revision: string } {
   const meta = makeMeta(project, nowIso);
-  const inventory = computeEquipmentInventory(project.fixtures, project.projectors);
+  const inventory = buildProjectInventory(project);
   const qc = computeBomQc(project.projectors, project.venue);
   return {
     pdfBytes: riderToPdf(project, inventory, qc, {

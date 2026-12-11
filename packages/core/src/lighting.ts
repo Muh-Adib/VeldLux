@@ -1,3 +1,4 @@
+import { AUDIO_CATALOG } from './catalogs/audio';
 import { LIGHTING_CATALOG } from './equipmentP0';
 import { pointInBoxXZ } from './geometry';
 import type {
@@ -36,6 +37,13 @@ export function hydrateStageFixture(
 ): StageFixture {
   const defs = FIXTURE_DEFAULTS[partial.kind] ?? FIXTURE_DEFAULTS['led-par'];
   const spec = partial.specId ? LIGHTING_CATALOG[partial.specId] : undefined;
+  const audioSpec =
+    partial.kind === 'audio-speaker' && partial.specId ? AUDIO_CATALOG[partial.specId] : undefined;
+  const derivedAudioSpl =
+    audioSpec?.maxSplContinuousDb?.value ??
+    (audioSpec?.sensitivityDb1W1M?.value != null && audioSpec?.powerRatingRmsW?.value != null
+      ? Math.round((audioSpec.sensitivityDb1W1M.value + 10 * Math.log10(audioSpec.powerRatingRmsW.value)) * 10) / 10
+      : undefined);
   return {
     id: partial.id,
     name: partial.name,
@@ -46,10 +54,10 @@ export function hydrateStageFixture(
     target: { ...partial.target },
     colorHex: partial.colorHex ?? '#38bdf8',
     intensity: partial.intensity ?? 80,
-    beamAngleDeg: partial.beamAngleDeg ?? spec?.beamAngleDeg.value ?? defs.beamAngleDeg,
+    beamAngleDeg: partial.beamAngleDeg ?? spec?.beamAngleDeg.value ?? audioSpec?.coverageHDeg?.value ?? defs.beamAngleDeg,
     powerWatts:
       partial.powerWatts ??
-      (spec ? (spec.powerWattsMax.value ?? 0) : defs.powerWatts),
+      (audioSpec ? (audioSpec.powerW?.value ?? 0) : spec ? (spec.powerWattsMax.value ?? 0) : defs.powerWatts),
     castsShadow:
       partial.kind === 'fog-machine'
         ? (partial.castsShadow ?? false)
@@ -62,11 +70,14 @@ export function hydrateStageFixture(
     dmxUniverse: partial.dmxUniverse,
     specId: partial.specId,
     dmxModeName: partial.dmxModeName,
-    fieldAngleDeg: partial.fieldAngleDeg ?? spec?.fieldAngleDeg.value ?? undefined,
+    fieldAngleDeg: partial.fieldAngleDeg ?? spec?.fieldAngleDeg.value ?? audioSpec?.coverageVDeg?.value ?? undefined,
     lumens: partial.lumens !== undefined ? partial.lumens : (spec ? spec.lumens.value : undefined),
     ipRequired: partial.ipRequired ?? spec?.ipRequired,
-    splDbAt1m: partial.splDbAt1m,
-    coverageAngleDeg: partial.coverageAngleDeg,
+    splDbAt1m: partial.splDbAt1m ?? derivedAudioSpl,
+    coverageAngleDeg: partial.coverageAngleDeg ?? audioSpec?.coverageHDeg?.value ?? undefined,
+    ...(partial.ampChannelId ? { ampChannelId: partial.ampChannelId } : {}),
+    ...(partial.tapW !== undefined ? { tapW: partial.tapW } : {}),
+    ...(partial.servesZoneId ? { servesZoneId: partial.servesZoneId } : {}),
   };
 }
 
