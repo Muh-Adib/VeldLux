@@ -75,6 +75,8 @@ export function hydrateStageFixture(
     ipRequired: partial.ipRequired ?? spec?.ipRequired,
     splDbAt1m: partial.splDbAt1m ?? derivedAudioSpl,
     coverageAngleDeg: partial.coverageAngleDeg ?? audioSpec?.coverageHDeg?.value ?? undefined,
+    ...(partial.ampChannelId ? { ampChannelId: partial.ampChannelId } : {}),
+    ...(partial.tapW !== undefined ? { tapW: partial.tapW } : {}),
   };
 }
 

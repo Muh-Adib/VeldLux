@@ -778,6 +778,10 @@ export interface StageFixture {
   /** Audio fixtures: nominal SPL at 1 m (dB) and horizontal coverage angle. */
   splDbAt1m?: number;
   coverageAngleDeg?: number;
+  /** Optional explicit amplifier channel assignment (e.g. 'ch-1', 'ch-2'). */
+  ampChannelId?: string;
+  /** Optional per-fixture 70V/100V transformer tap setting in watts. */
+  tapW?: number;
 }
 
 export interface FixtureAudit {

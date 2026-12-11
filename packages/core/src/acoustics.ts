@@ -40,6 +40,15 @@ export interface AudioAuditFinding {
   affectedIds?: string[];
 }
 
+export interface AudioAmpChannelLoad {
+  channelId: string;
+  parallelLoadOhms: number;
+  totalRmsW: number;
+  ampWattsAtLoad: number;
+  headroomRatio: number | null;
+  fixtureIds: string[];
+}
+
 export interface AudioChainAuditReport {
   speakerCount: number;
   valid: boolean;
@@ -48,6 +57,7 @@ export interface AudioChainAuditReport {
   totalAudioPowerWatts: number;
   parallelLoadOhms: number | null;
   tapLoadWatts70v100v: number;
+  channelLoads?: AudioAmpChannelLoad[];
   delays: AudioAlignmentDelay[];
   findings: AudioAuditFinding[];
   limitations: string[];
@@ -240,6 +250,7 @@ export function auditAudioChain(
   let totalAudioPowerWatts = 0;
   let tapLoadWatts70v100v = 0;
   let parallelLoadOhms: number | null = null;
+  let channelLoads: AudioAmpChannelLoad[] | undefined;
   const passiveSpecs: Array<{ fixture: StageFixture; spec: AudioEquipmentSpec }> = [];
 
   for (const sp of speakers) {
@@ -287,7 +298,6 @@ export function auditAudioChain(
 
   if (ampSpec) {
     totalAudioPowerWatts += ampSpec.powerW?.value ?? 0;
-    const perChCount = Math.max(1, options.speakersPerAmpChannel ?? Math.ceil(passiveSpecs.length / Math.max(1, ampSpec.ampChannels ?? 1)));
 
     if (tapLoadWatts70v100v > 0 && ampSpec.ampWatts70V100V?.value) {
       const safeLimit = ampSpec.ampWatts70V100V.value * 0.8;
@@ -300,28 +310,111 @@ export function auditAudioChain(
         });
       }
     } else if (passiveSpecs.length > 0) {
-      const sampleSp = passiveSpecs[0]!.spec;
-      const nomOhm = sampleSp.nominalImpedanceOhm?.value ?? 8;
-      parallelLoadOhms = Math.round((nomOhm / perChCount) * 100) / 100;
-      if (parallelLoadOhms < 4) {
+      const hasExplicitChannels = passiveSpecs.some((p) => Boolean(p.fixture.ampChannelId));
+      const channelBuckets = new Map<string, Array<{ fixture: StageFixture; spec: AudioEquipmentSpec }>>();
+
+      if (hasExplicitChannels) {
+        const sortedExplicit = [...passiveSpecs].sort(
+          (a, b) =>
+            (a.fixture.ampChannelId ?? 'ch-unassigned').localeCompare(b.fixture.ampChannelId ?? 'ch-unassigned') ||
+            a.fixture.id.localeCompare(b.fixture.id),
+        );
+        for (const item of sortedExplicit) {
+          const cid = item.fixture.ampChannelId ?? 'ch-unassigned';
+          const list = channelBuckets.get(cid) ?? [];
+          list.push(item);
+          channelBuckets.set(cid, list);
+        }
+      } else {
+        const sortedCanonical = [...passiveSpecs].sort(
+          (a, b) =>
+            (b.spec.powerRatingRmsW?.value ?? 100) - (a.spec.powerRatingRmsW?.value ?? 100) ||
+            (a.spec.nominalImpedanceOhm?.value ?? 8) - (b.spec.nominalImpedanceOhm?.value ?? 8) ||
+            a.spec.id.localeCompare(b.spec.id) ||
+            a.fixture.id.localeCompare(b.fixture.id),
+        );
+        if (typeof options.speakersPerAmpChannel === 'number' && options.speakersPerAmpChannel > 0) {
+          const perCh = Math.max(1, options.speakersPerAmpChannel);
+          sortedCanonical.forEach((item, idx) => {
+            const cid = `ch-${Math.floor(idx / perCh) + 1}`;
+            const list = channelBuckets.get(cid) ?? [];
+            list.push(item);
+            channelBuckets.set(cid, list);
+          });
+        } else {
+          const numCh = Math.max(1, ampSpec.ampChannels ?? 1);
+          const buckets = Array.from({ length: numCh }, (_, idx) => ({
+            channelId: `ch-${idx + 1}`,
+            sumRms: 0,
+            items: [] as Array<{ fixture: StageFixture; spec: AudioEquipmentSpec }>,
+          }));
+          for (const item of sortedCanonical) {
+            buckets.sort((a, b) => a.sumRms - b.sumRms || a.items.length - b.items.length || a.channelId.localeCompare(b.channelId));
+            buckets[0]!.items.push(item);
+            buckets[0]!.sumRms += item.spec.powerRatingRmsW?.value ?? 100;
+          }
+          buckets.sort((a, b) => a.channelId.localeCompare(b.channelId));
+          for (const b of buckets) {
+            if (b.items.length > 0) channelBuckets.set(b.channelId, b.items);
+          }
+        }
+      }
+
+      channelLoads = [...channelBuckets.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([channelId, items]) => {
+          const invZSum = items.reduce(
+            (sum, p) => sum + 1 / Math.max(0.5, p.spec.nominalImpedanceOhm?.value ?? 8),
+            0,
+          );
+          const chOhms = Math.round((1 / Math.max(1e-6, invZSum)) * 100) / 100;
+          const totalRmsW = Math.round(
+            items.reduce((sum, p) => sum + (p.spec.powerRatingRmsW?.value ?? 100), 0),
+          );
+          const ampWattsAtLoad =
+            chOhms <= 4
+              ? (ampSpec.ampWattsPerChAt4Ohm?.value ?? ampSpec.ampWattsPerChAt8Ohm?.value ?? 0)
+              : (ampSpec.ampWattsPerChAt8Ohm?.value ?? 0);
+          const headroomRatio =
+            ampWattsAtLoad > 0 && totalRmsW > 0
+              ? Math.round((ampWattsAtLoad / totalRmsW) * 100) / 100
+              : null;
+          return {
+            channelId,
+            parallelLoadOhms: chOhms,
+            totalRmsW,
+            ampWattsAtLoad,
+            headroomRatio,
+            fixtureIds: items.map((p) => p.fixture.id),
+          };
+        });
+
+      parallelLoadOhms = channelLoads.length
+        ? Math.min(...channelLoads.map((c) => c.parallelLoadOhms))
+        : null;
+
+      const overloadedCh = channelLoads.filter((c) => c.parallelLoadOhms < 4);
+      if (overloadedCh.length > 0) {
+        const minZ = Math.min(...overloadedCh.map((c) => c.parallelLoadOhms));
         findings.push({
           id: 'low-z-overload',
-          severity: parallelLoadOhms < 2 ? 'error' : 'warning',
+          severity: minZ < 2 ? 'error' : 'warning',
           category: 'impedance',
-          message: `${perChCount}× ${nomOhm} Ω parallel load gives ${parallelLoadOhms} Ω per channel on ${ampSpec.brand} ${ampSpec.model} — verify 2 Ω thermal stability and cable gauge.`,
+          message: `Channel(s) ${overloadedCh.map((c) => `${c.channelId} (${c.parallelLoadOhms} Ω)`).join(', ')} on ${ampSpec.brand} ${ampSpec.model} drop below 4 Ω — verify thermal stability and cable gauge.`,
+          affectedIds: overloadedCh.flatMap((c) => c.fixtureIds),
         });
       }
-      const ampW =
-        parallelLoadOhms <= 4
-          ? (ampSpec.ampWattsPerChAt4Ohm?.value ?? ampSpec.ampWattsPerChAt8Ohm?.value ?? 0)
-          : (ampSpec.ampWattsPerChAt8Ohm?.value ?? 0);
-      const spRms = (sampleSp.powerRatingRmsW?.value ?? 100) * perChCount;
-      if (ampW > 0 && ampW < spRms * 1.2) {
+
+      const lowHeadroomCh = channelLoads.filter(
+        (c) => c.ampWattsAtLoad > 0 && c.ampWattsAtLoad < c.totalRmsW * 1.2,
+      );
+      if (lowHeadroomCh.length > 0) {
         findings.push({
           id: 'amp-low-headroom',
           severity: 'warning',
           category: 'amp-headroom',
-          message: `Amplifier delivers ${ampW} W vs ${spRms} W parallel RMS (<1.2× headroom; 1.5–2× recommended to avoid clipping).`,
+          message: `Amplifier channel(s) ${lowHeadroomCh.map((c) => `${c.channelId} (${c.ampWattsAtLoad} W vs ${c.totalRmsW} W RMS)`).join(', ')} fall below 1.2× headroom (1.5–2× recommended).`,
+          affectedIds: lowHeadroomCh.flatMap((c) => c.fixtureIds),
         });
       }
     }
@@ -377,6 +470,7 @@ export function auditAudioChain(
     totalAudioPowerWatts: Math.round(totalAudioPowerWatts),
     parallelLoadOhms,
     tapLoadWatts70v100v,
+    ...(channelLoads ? { channelLoads } : {}),
     delays,
     findings,
     limitations: [

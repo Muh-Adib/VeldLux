@@ -130,4 +130,57 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
     expect(ok.valid).toBe(true);
     expect(ok.tapLoadWatts70v100v).toBe(150);
   });
+
+  test('A6: computes order-independent per-channel amp headroom and exact parallel impedance', () => {
+    const mkSpeaker = (id: string, specId: string, x: number, ampChannelId?: string) =>
+      hydrateStageFixture({
+        id,
+        name: id,
+        kind: 'audio-speaker',
+        specId,
+        position: { x, y: 3, z: 2 },
+        target: { x, y: 1.5, z: 6 },
+        ...(ampChannelId ? { ampChannelId } : {}),
+      });
+
+    const pForward = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    pForward.fixtures = [
+      mkSpeaker('sp-toa', 'toa-zs-1030b', 2),
+      mkSpeaker('sp-jbl-1', 'jbl-am5212-95', 5),
+      mkSpeaker('sp-jbl-2', 'jbl-am5212-95', 8),
+      mkSpeaker('sp-jbl-3', 'jbl-am5212-95', 11),
+    ];
+
+    const pReversed = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    pReversed.fixtures = [...pForward.fixtures].reverse();
+
+    const auditFwd = auditAudioChain(pForward, { amplifierSpecId: 'crown-xls-2002' });
+    const auditRev = auditAudioChain(pReversed, { amplifierSpecId: 'crown-xls-2002' });
+
+    // Order-independent: both must report 4 ohm and flag amp-low-headroom on the 2x JBL channel (600W vs 650W < 720W)
+    expect(auditFwd.parallelLoadOhms).toBe(4);
+    expect(auditRev.parallelLoadOhms).toBe(4);
+    expect(auditFwd.findings.some((f) => f.id === 'amp-low-headroom')).toBe(true);
+    expect(auditRev.findings.some((f) => f.id === 'amp-low-headroom')).toBe(true);
+    expect(auditFwd.channelLoads).toEqual(auditRev.channelLoads);
+
+    // Explicit per-channel assignment verification:
+    // ch-1: 2x JBL (8||8 = 4 ohm, 600W RMS vs 650W @ 4 ohm) -> low headroom
+    // ch-2: 1x TOA (8 ohm, 30W) + 1x JBL (8 ohm, 300W) -> 4 ohm, 330W RMS vs 650W @ 4 ohm -> headroom ~1.97x (ok)
+    const pExplicit = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    pExplicit.fixtures = [
+      mkSpeaker('e-toa', 'toa-zs-1030b', 2, 'ch-2'),
+      mkSpeaker('e-jbl-a', 'jbl-am5212-95', 5, 'ch-1'),
+      mkSpeaker('e-jbl-b', 'jbl-am5212-95', 8, 'ch-1'),
+      mkSpeaker('e-jbl-c', 'jbl-am5212-95', 11, 'ch-2'),
+    ];
+    const expAudit = auditAudioChain(pExplicit, { amplifierSpecId: 'crown-xls-2002' });
+    const ch1 = expAudit.channelLoads?.find((c) => c.channelId === 'ch-1');
+    const ch2 = expAudit.channelLoads?.find((c) => c.channelId === 'ch-2');
+    expect(ch1?.parallelLoadOhms).toBe(4);
+    expect(ch1?.totalRmsW).toBe(600);
+    expect(ch2?.parallelLoadOhms).toBe(4);
+    expect(ch2?.totalRmsW).toBe(330);
+    expect(expAudit.findings.some((f) => f.id === 'amp-low-headroom')).toBe(true);
+  });
 });
