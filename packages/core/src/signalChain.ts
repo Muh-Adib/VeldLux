@@ -1153,7 +1153,7 @@ export function auditSignalChain(
   const errorCount = findings.filter((f) => f.severity === 'error').length;
   const warningCount = findings.filter((f) => f.severity === 'warning').length;
 
-  const rackPosUsed = project.rackPosition ?? defaultRackOrigin(project);
+  const rackPosUsed = resolveRackPosition(project);
   const cableAssumptions =
     `Estimated cable lengths assume orthogonal truss/wall Manhattan path (|dx|+|dy|+|dz|) from rack origin ` +
     `(${rackPosUsed.x.toFixed(1)}, ${rackPosUsed.y.toFixed(1)}, ${rackPosUsed.z.toFixed(1)}) m, ` +
@@ -1185,5 +1185,91 @@ export function auditSignalChain(
       switchPortsAvailable,
       estimatedBandwidthGbps,
     } as SignalChainAuditReport['summary'],
+  };
+}
+
+export interface AvRigDiffResult {
+  addedNodes: string[];
+  removedNodes: string[];
+  changedNodes: string[];
+  addedLinks: string[];
+  removedLinks: string[];
+  changedLinks: string[];
+  hasChanges: boolean;
+}
+
+/**
+ * Computes structural differences between a current (potentially user-edited) `AvRigState`
+ * and a freshly synthesized baseline rig.
+ */
+export function diffAvRig(currentRig: AvRigState, synthesizedRig: AvRigState): AvRigDiffResult {
+  const curNodes = new Map(currentRig.nodes.map((n) => [n.id, n]));
+  const synNodes = new Map(synthesizedRig.nodes.map((n) => [n.id, n]));
+  const addedNodes: string[] = [];
+  const removedNodes: string[] = [];
+  const changedNodes: string[] = [];
+
+  for (const [id, n] of curNodes) {
+    const s = synNodes.get(id);
+    if (!s) {
+      addedNodes.push(id);
+    } else if (
+      n.specId !== s.specId ||
+      n.label !== s.label ||
+      n.category !== s.category ||
+      n.ipAddress !== s.ipAddress ||
+      n.pjlinkEnabled !== s.pjlinkEnabled
+    ) {
+      changedNodes.push(id);
+    }
+  }
+  for (const id of synNodes.keys()) {
+    if (!curNodes.has(id)) removedNodes.push(id);
+  }
+
+  const curLinks = new Map(currentRig.links.map((l) => [l.id, l]));
+  const synLinks = new Map(synthesizedRig.links.map((l) => [l.id, l]));
+  const addedLinks: string[] = [];
+  const removedLinks: string[] = [];
+  const changedLinks: string[] = [];
+
+  for (const [id, l] of curLinks) {
+    const s = synLinks.get(id);
+    if (!s) {
+      addedLinks.push(id);
+    } else if (
+      l.fromNodeId !== s.fromNodeId ||
+      l.toNodeId !== s.toNodeId ||
+      l.signal !== s.signal ||
+      l.cableSpecId !== s.cableSpecId ||
+      l.connectorFrom !== s.connectorFrom ||
+      l.connectorTo !== s.connectorTo ||
+      Math.abs(l.lengthM - s.lengthM) > 1e-3
+    ) {
+      changedLinks.push(id);
+    }
+  }
+  for (const id of synLinks.keys()) {
+    if (!curLinks.has(id)) removedLinks.push(id);
+  }
+
+  const hasChanges =
+    addedNodes.length > 0 ||
+    removedNodes.length > 0 ||
+    changedNodes.length > 0 ||
+    addedLinks.length > 0 ||
+    removedLinks.length > 0 ||
+    changedLinks.length > 0 ||
+    currentRig.method !== synthesizedRig.method ||
+    currentRig.powerControl !== synthesizedRig.powerControl;
+
+  return {
+    addedNodes,
+    removedNodes,
+    changedNodes,
+    addedLinks,
+    removedLinks,
+    changedLinks,
+    hasChanges,
   };
 }

@@ -1124,6 +1124,10 @@ export interface AvRigState {
   standbyCommunicationOn: boolean;
   nodes: AvRigNode[];
   links: AvRigLink[];
+  /** D2: When true, auto-synthesis (`SET_INFRASTRUCTURE_METHOD` without `force: true`) preserves manual rig edits. */
+  locked?: boolean;
+  /** D2: Indicates the rig has user/agent node or link customizations diverging from synthesized defaults. */
+  manualEdits?: boolean;
   notes?: string;
 }
 

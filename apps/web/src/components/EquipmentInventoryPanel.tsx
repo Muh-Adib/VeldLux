@@ -12,17 +12,27 @@ import {
   auditAudioChain,
   auditSensorCoverage,
   auditSignalChain,
+  AVOIP_CATALOG,
   buildHandoffZip,
   buildProjectInventory,
+  CABLE_CATALOG,
   computeBomQc,
   computePowerAndNetworkSummary,
+  CONTROL_DEVICE_CATALOG,
+  diffAvRig,
+  DISPLAY_CONTROLLER_CATALOG,
   INFRASTRUCTURE_METHOD_LABELS,
   inventoryToCsv,
+  MEDIA_SERVER_CATALOG,
   POWER_CONTROL_LABELS,
   resolveRackPosition,
   sampleAcousticSplGrid,
   simulateStageLightingScenario,
+  SWITCH_CATALOG,
+  synthesizeAvRigForProject,
   validateDmxPatch,
+  type AvRigLink,
+  type AvRigNode,
   type EquipmentInventoryLine,
   type InfrastructureMethod,
   type PowerControlMethod,
@@ -62,6 +72,9 @@ export const EquipmentInventoryPanel: React.FC<{
   revision?: string;
   onSetInfrastructureMethod?: (method: InfrastructureMethod, powerControl?: PowerControlMethod) => void;
   onSetRackPosition?: (position: Vec3 | undefined) => void;
+  onSetAvRigLocked?: (locked: boolean) => void;
+  onUpdateAvRigNode?: (nodeId: string, patch: Partial<Pick<AvRigNode, 'label' | 'specId' | 'ipAddress' | 'pjlinkEnabled'>>) => void;
+  onUpdateAvRigLink?: (linkId: string, patch: Partial<Pick<AvRigLink, 'cableSpecId' | 'lengthM'>>) => void;
   onSelectObject?: (id: string | null) => void;
 }> = ({
   fixtures,
@@ -70,6 +83,9 @@ export const EquipmentInventoryPanel: React.FC<{
   revision,
   onSetInfrastructureMethod,
   onSetRackPosition,
+  onSetAvRigLocked,
+  onUpdateAvRigNode,
+  onUpdateAvRigLink,
   onSelectObject,
 }) => {
   const effectiveRevision = revision ?? `r${project.revision ?? 1}`;
@@ -96,6 +112,28 @@ export const EquipmentInventoryPanel: React.FC<{
   const activeMethod: InfrastructureMethod = project.avRig?.method ?? signalAudit.method;
   const activePowerControl: PowerControlMethod = project.avRig?.powerControl ?? signalAudit.powerControl;
   const rackPos = resolveRackPosition(project);
+  const rigLocked = Boolean(project.avRig?.locked);
+  const [rigEditorOpen, setRigEditorOpen] = React.useState(false);
+  const effectiveRig = React.useMemo(
+    () =>
+      project.avRig ??
+      synthesizeAvRigForProject(project, activeMethod, { powerControl: activePowerControl }),
+    [project, activeMethod, activePowerControl],
+  );
+  const rigDiff = React.useMemo(() => {
+    if (!project.avRig) return null;
+    const baseline = synthesizeAvRigForProject(project, activeMethod, {
+      powerControl: activePowerControl,
+    });
+    return diffAvRig(project.avRig, baseline);
+  }, [project, activeMethod, activePowerControl]);
+  const editableNodes = React.useMemo(
+    () =>
+      effectiveRig.nodes.filter(
+        (n) => n.category !== 'projector-endpoint' && n.category !== 'sensor-endpoint' && n.category !== 'audio-endpoint',
+      ),
+    [effectiveRig.nodes],
+  );
 
   const snapshotDate = new Date().toISOString().slice(0, 10);
   const download = (data: Uint8Array | string, filename: string, mime: string) => {
@@ -296,8 +334,8 @@ export const EquipmentInventoryPanel: React.FC<{
           aria-label="AV infrastructure topology"
           value={activeMethod}
           onChange={(e) => onSetInfrastructureMethod?.(e.target.value as InfrastructureMethod, activePowerControl)}
-          disabled={!onSetInfrastructureMethod}
-          className="w-full rounded-lg border border-white/[0.1] bg-[#0C0D10] px-2 py-1 text-[10px] text-[#F5F6FA] outline-none focus:border-[#FF7849]/60"
+          disabled={!onSetInfrastructureMethod || rigLocked}
+          className="w-full rounded-lg border border-white/[0.1] bg-[#0C0D10] px-2 py-1 text-[10px] text-[#F5F6FA] outline-none focus:border-[#FF7849]/60 disabled:opacity-55"
         >
           {(Object.keys(INFRASTRUCTURE_METHOD_LABELS) as InfrastructureMethod[]).map((m) => (
             <option key={m} value={m}>
@@ -333,6 +371,106 @@ export const EquipmentInventoryPanel: React.FC<{
             {signalAudit.summary.estimatedBandwidthGbps} Gbps
           </span>
         </div>
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <div className="flex items-center gap-1">
+            {onSetAvRigLocked && (
+              <button
+                type="button"
+                data-testid="av-rig-lock-toggle"
+                onClick={() => onSetAvRigLocked(!rigLocked)}
+                className={`rounded border px-1.5 py-0.5 text-[9px] font-medium ${
+                  rigLocked
+                    ? 'border-[#FF7849]/50 bg-[#FF7849]/15 text-[#FF7849]'
+                    : 'border-white/[0.12] bg-[#0C0D10] text-[#A6ABB8] hover:text-[#F5F6FA]'
+                }`}
+              >
+                {rigLocked ? 'Locked Rig' : 'Lock Rig'}
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="av-rig-editor-toggle"
+              onClick={() => setRigEditorOpen((v) => !v)}
+              className="rounded border border-white/[0.12] bg-[#0C0D10] px-1.5 py-0.5 text-[9px] text-[#67E8F9] hover:border-[#67E8F9]/45"
+            >
+              {rigEditorOpen ? 'Hide Rig Editor' : `Edit Rig (${editableNodes.length})`}
+            </button>
+          </div>
+          {rigDiff?.hasChanges && (
+            <span
+              data-testid="av-rig-diff-badge"
+              className="rounded bg-[#C084FC]/18 px-1.5 py-0.5 font-mono text-[9px] text-[#E9D5FF]"
+            >
+              Diff: {rigDiff.changedNodes.length}N/{rigDiff.changedLinks.length}L
+            </span>
+          )}
+        </div>
+        {rigEditorOpen && (
+          <div
+            data-testid="av-rig-inline-editor"
+            className="max-h-40 space-y-1.5 overflow-y-auto rounded-lg border border-white/[0.08] bg-[#0C0D10]/90 p-1.5"
+          >
+            {editableNodes.slice(0, 6).map((node) => {
+              const catalog =
+                node.category === 'media-server'
+                  ? MEDIA_SERVER_CATALOG
+                  : node.category === 'display-controller'
+                    ? DISPLAY_CONTROLLER_CATALOG
+                    : node.category === 'switch'
+                      ? SWITCH_CATALOG
+                      : node.category === 'control-device'
+                        ? CONTROL_DEVICE_CATALOG
+                        : AVOIP_CATALOG;
+              const options = Object.values(catalog);
+              return (
+                <div key={node.id} className="flex items-center justify-between gap-1 text-[9px]">
+                  <span className="truncate text-[#A6ABB8]" title={node.label}>
+                    {node.label}
+                  </span>
+                  <select
+                    aria-label={`Spec for ${node.label}`}
+                    disabled={!onUpdateAvRigNode}
+                    value={options.some((o) => o.id === node.specId) ? (node.specId ?? '') : ''}
+                    onChange={(e) => onUpdateAvRigNode?.(node.id, { specId: e.target.value || undefined })}
+                    className="max-w-[130px] rounded border border-white/[0.1] bg-[#15171C] px-1 py-0.5 text-[9px] text-[#F5F6FA]"
+                  >
+                    {!options.some((o) => o.id === node.specId) && node.specId && (
+                      <option value="">{node.specId}</option>
+                    )}
+                    {options.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.brand} {opt.model}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              );
+            })}
+            {effectiveRig.links.slice(0, 4).map((lk) => {
+              const cableOpts = Object.values(CABLE_CATALOG);
+              return (
+                <div key={lk.id} className="flex items-center justify-between gap-1 text-[9px] text-[#707584]">
+                  <span className="truncate">
+                    {lk.signal}: {lk.id} ({lk.lengthM}m)
+                  </span>
+                  <select
+                    aria-label={`Cable for ${lk.id}`}
+                    disabled={!onUpdateAvRigLink}
+                    value={cableOpts.some((c) => c.id === lk.cableSpecId) ? (lk.cableSpecId ?? '') : ''}
+                    onChange={(e) => onUpdateAvRigLink?.(lk.id, { cableSpecId: e.target.value || undefined })}
+                    className="max-w-[130px] rounded border border-white/[0.1] bg-[#15171C] px-1 py-0.5 text-[9px] text-[#F5F6FA]"
+                  >
+                    {cableOpts.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.model}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              );
+            })}
+          </div>
+        )}
         {signalAudit.findings.slice(0, 3).map((f) => (
           <div
             key={f.id}

@@ -2087,6 +2087,13 @@ export const App: React.FC = () => {
                 dispatch({ type: 'SET_INFRASTRUCTURE_METHOD', method, powerControl })
               }
               onSetRackPosition={(position) => dispatch({ type: 'SET_RACK_POSITION', position })}
+              onSetAvRigLocked={(locked) => dispatch({ type: 'SET_AV_RIG_LOCKED', locked })}
+              onUpdateAvRigNode={(nodeId, patch) =>
+                dispatch({ type: 'UPDATE_AV_RIG_NODE', nodeId, patch })
+              }
+              onUpdateAvRigLink={(linkId, patch) =>
+                dispatch({ type: 'UPDATE_AV_RIG_LINK', linkId, patch })
+              }
               onUpsertLedWalls={(ledWalls) => dispatch({ type: 'UPSERT_LED_WALLS', ledWalls })}
               onDeleteLedWall={(id) => dispatch({ type: 'DELETE_LED_WALL', id })}
               onSetProjectorMedia={(projectorId, mediaMode, mediaUrl, mediaName, fitMode, mediaKind) =>

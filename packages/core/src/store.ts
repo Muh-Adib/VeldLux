@@ -20,6 +20,8 @@ import { synthesizeAvRigForProject } from './signalChain';
 import type {
   AmbientPreset,
   AtmosphereSettings,
+  AvRigLink,
+  AvRigNode,
   AvRigState,
   CameraMode,
   CornerPinWarp,
@@ -170,8 +172,25 @@ export type ProjectCommand =
   | { type: 'VERIFY_VENUE_SCALE'; verified: boolean; reference?: string }
   | { type: 'EXTRUDE_FLOOR_PLAN'; spec: FloorPlanSpec; venueName?: string }
   | { type: 'SET_AV_RIG'; avRig: AvRigState | undefined }
+  | { type: 'SET_AV_RIG_LOCKED'; locked: boolean }
+  | {
+      type: 'UPDATE_AV_RIG_NODE';
+      nodeId: string;
+      patch: Partial<Pick<AvRigNode, 'label' | 'specId' | 'ipAddress' | 'pjlinkEnabled'>>;
+    }
+  | {
+      type: 'UPDATE_AV_RIG_LINK';
+      linkId: string;
+      patch: Partial<Pick<AvRigLink, 'cableSpecId' | 'lengthM' | 'connectorFrom' | 'connectorTo'>>;
+    }
   | { type: 'SET_RACK_POSITION'; position: Vec3 | undefined }
-  | { type: 'SET_INFRASTRUCTURE_METHOD'; method: InfrastructureMethod; powerControl?: PowerControlMethod; standbyCommunicationOn?: boolean }
+  | {
+      type: 'SET_INFRASTRUCTURE_METHOD';
+      method: InfrastructureMethod;
+      powerControl?: PowerControlMethod;
+      standbyCommunicationOn?: boolean;
+      force?: boolean;
+    }
   | { type: 'UPSERT_SENSORS'; sensors: SensorHead[] }
   | { type: 'DELETE_SENSOR'; id: string }
   | { type: 'REPLACE_PROJECT'; project: VeldLuxProject };
@@ -532,6 +551,9 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'VERIFY_VENUE_SCALE',
   'EXTRUDE_FLOOR_PLAN',
   'SET_AV_RIG',
+  'SET_AV_RIG_LOCKED',
+  'UPDATE_AV_RIG_NODE',
+  'UPDATE_AV_RIG_LINK',
   'SET_RACK_POSITION',
   'SET_INFRASTRUCTURE_METHOD',
   'UPSERT_SENSORS',
@@ -1331,12 +1353,57 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
         ...state,
         avRig: cmd.avRig,
       };
+    case 'SET_AV_RIG_LOCKED': {
+      const baseRig = state.avRig ?? synthesizeAvRigForProject(state, 'mediaserver-gpu');
+      return {
+        ...state,
+        avRig: { ...baseRig, locked: cmd.locked },
+      };
+    }
+    case 'UPDATE_AV_RIG_NODE': {
+      const baseRig = state.avRig ?? synthesizeAvRigForProject(state, 'mediaserver-gpu');
+      let found = false;
+      const nextNodes = baseRig.nodes.map((n) => {
+        if (n.id !== cmd.nodeId) return n;
+        found = true;
+        return { ...n, ...cmd.patch };
+      });
+      if (!found) return state;
+      return {
+        ...state,
+        avRig: { ...baseRig, manualEdits: true, nodes: nextNodes },
+      };
+    }
+    case 'UPDATE_AV_RIG_LINK': {
+      const baseRig = state.avRig ?? synthesizeAvRigForProject(state, 'mediaserver-gpu');
+      let found = false;
+      const nextLinks = baseRig.links.map((l) => {
+        if (l.id !== cmd.linkId) return l;
+        found = true;
+        return {
+          ...l,
+          ...cmd.patch,
+          lengthM:
+            typeof cmd.patch.lengthM === 'number' && Number.isFinite(cmd.patch.lengthM)
+              ? Math.max(0.1, cmd.patch.lengthM)
+              : l.lengthM,
+        };
+      });
+      if (!found) return state;
+      return {
+        ...state,
+        avRig: { ...baseRig, manualEdits: true, links: nextLinks },
+      };
+    }
     case 'SET_RACK_POSITION':
       return {
         ...state,
         rackPosition: cmd.position ? { ...cmd.position } : undefined,
       };
     case 'SET_INFRASTRUCTURE_METHOD': {
+      if (state.avRig?.locked && !cmd.force) {
+        return state;
+      }
       const nextRig = synthesizeAvRigForProject(state, cmd.method, {
         powerControl: cmd.powerControl ?? state.avRig?.powerControl,
         standbyCommunicationOn: cmd.standbyCommunicationOn ?? state.avRig?.standbyCommunicationOn,

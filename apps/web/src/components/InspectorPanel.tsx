@@ -30,6 +30,8 @@ import {
   toMediaLibraryRef,
   validateDmxPatch,
   type AmbientPreset,
+  type AvRigLink,
+  type AvRigNode,
   type CameraMode,
   type CornerPinWarp,
   type EnvironmentPatch,
@@ -63,6 +65,9 @@ interface InspectorPanelProps {
   onSetStageDatum?: (datum: StageDatum) => void;
   onSetInfrastructureMethod?: (method: InfrastructureMethod, powerControl?: PowerControlMethod) => void;
   onSetRackPosition?: (position: Vec3 | undefined) => void;
+  onSetAvRigLocked?: (locked: boolean) => void;
+  onUpdateAvRigNode?: (nodeId: string, patch: Partial<Pick<AvRigNode, 'label' | 'specId' | 'ipAddress' | 'pjlinkEnabled'>>) => void;
+  onUpdateAvRigLink?: (linkId: string, patch: Partial<Pick<AvRigLink, 'cableSpecId' | 'lengthM'>>) => void;
   onUpsertLedWalls?: (walls: LedWallGroup[]) => void;
   onDeleteLedWall?: (id: string) => void;
   onSetProjectorMedia?: (
@@ -106,6 +111,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onSetStageDatum,
   onSetInfrastructureMethod,
   onSetRackPosition,
+  onSetAvRigLocked,
+  onUpdateAvRigNode,
+  onUpdateAvRigLink,
   onUpsertLedWalls,
   onDeleteLedWall,
   onSetProjectorMedia,
@@ -365,6 +373,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           project={project}
           onSetInfrastructureMethod={onSetInfrastructureMethod}
           onSetRackPosition={onSetRackPosition}
+          onSetAvRigLocked={onSetAvRigLocked}
+          onUpdateAvRigNode={onUpdateAvRigNode}
+          onUpdateAvRigLink={onUpdateAvRigLink}
           onSelectObject={onSelectObject}
         />
 

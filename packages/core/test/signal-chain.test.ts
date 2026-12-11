@@ -3,6 +3,7 @@ import {
   auditSignalChain,
   computeEquipmentInventory,
   createProjectFromPreset,
+  diffAvRig,
   exportFlxJson,
   hydrateProjectorHead,
   importFlxJson,
@@ -549,5 +550,75 @@ describe('Phase 5 — AV signal chain engine, MCB power circuits & 30-projector 
     const audit = auditSignalChain(store.getState(), nearRig);
     expect(audit.cableAssumptions ?? '').toContain('1.5');
     expect((audit.cableAssumptions ?? '').toLowerCase()).toContain('orthogonal');
+  });
+
+  test('D2: supports manual AV rig node/link editing, rig lock preservation, undo/redo & diffAvRig', () => {
+    const store = new ProjectStore(createProjectFromPreset('magic-splash-27pj-xcross'));
+    store.dispatch({ type: 'SET_INFRASTRUCTURE_METHOD', method: 'mediaserver-gpu' });
+    const initialRig = store.getState().avRig!;
+    const msNode = initialRig.nodes.find((n) => n.category === 'media-server')!;
+    const firstVideoLink = initialRig.links.find((l) => l.signal === 'video')!;
+
+    // Manual edit marks rig as manually edited and shows up in diffAvRig
+    store.dispatch({
+      type: 'UPDATE_AV_RIG_NODE',
+      nodeId: msNode.id,
+      patch: { specId: 'dataton-watchout-server', label: 'Primary Watchout Server' },
+    });
+    store.dispatch({
+      type: 'UPDATE_AV_RIG_LINK',
+      linkId: firstVideoLink.id,
+      patch: { cableSpecId: 'cable-fiber-lc-om3-300m', connectorFrom: 'SFP+', connectorTo: 'SFP+' },
+    });
+
+    const editedRig = store.getState().avRig!;
+    expect(editedRig.manualEdits).toBe(true);
+    expect(editedRig.nodes.find((n) => n.id === msNode.id)?.specId).toBe('dataton-watchout-server');
+    expect(editedRig.links.find((l) => l.id === firstVideoLink.id)?.cableSpecId).toBe(
+      'cable-fiber-lc-om3-300m',
+    );
+
+    const synthRig = synthesizeAvRigForProject(store.getState(), 'mediaserver-gpu');
+    const diff = diffAvRig(editedRig, synthRig);
+    expect(diff.hasChanges).toBe(true);
+    expect(diff.changedNodes).toContain(msNode.id);
+    expect(diff.changedLinks).toContain(firstVideoLink.id);
+
+    // Lock rig and verify SET_INFRASTRUCTURE_METHOD without force preserves custom edits
+    store.dispatch({ type: 'SET_AV_RIG_LOCKED', locked: true });
+    expect(store.getState().avRig?.locked).toBe(true);
+
+    store.dispatch({ type: 'SET_INFRASTRUCTURE_METHOD', method: 'avoip-sdvoe' });
+    expect(store.getState().avRig?.method).toBe('mediaserver-gpu');
+    expect(store.getState().avRig?.nodes.find((n) => n.id === msNode.id)?.specId).toBe(
+      'dataton-watchout-server',
+    );
+
+    // Force overwrite replaces locked rig
+    store.dispatch({ type: 'SET_INFRASTRUCTURE_METHOD', method: 'avoip-sdvoe', force: true });
+    expect(store.getState().avRig?.method).toBe('avoip-sdvoe');
+
+    // Undo restores locked custom rig
+    store.undo();
+    expect(store.getState().avRig?.method).toBe('mediaserver-gpu');
+    expect(store.getState().avRig?.locked).toBe(true);
+
+    // Edge cases: unknown nodeId/linkId are safe no-ops without bumping revision
+    const revBeforeNoop = store.getState().revision;
+    store.dispatch({ type: 'UPDATE_AV_RIG_NODE', nodeId: 'non-existent-node', patch: { label: 'X' } });
+    store.dispatch({ type: 'UPDATE_AV_RIG_LINK', linkId: 'non-existent-link', patch: { lengthM: 10 } });
+    expect(store.getState().revision).toBe(revBeforeNoop);
+
+    // Edge cases: negative/NaN lengthM clamped cleanly
+    store.dispatch({ type: 'UPDATE_AV_RIG_LINK', linkId: firstVideoLink.id, patch: { lengthM: -5 } });
+    expect(store.getState().avRig?.links.find((l) => l.id === firstVideoLink.id)?.lengthM).toBe(0.1);
+    const lenBeforeNan = store.getState().avRig?.links.find((l) => l.id === firstVideoLink.id)?.lengthM;
+    store.dispatch({ type: 'UPDATE_AV_RIG_LINK', linkId: firstVideoLink.id, patch: { lengthM: Number.NaN } });
+    expect(store.getState().avRig?.links.find((l) => l.id === firstVideoLink.id)?.lengthM).toBe(lenBeforeNan);
+
+    // Edge case: simulate mode blocks AV rig mutations
+    store.dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'simulate' });
+    store.dispatch({ type: 'SET_AV_RIG_LOCKED', locked: false });
+    expect(store.getState().avRig?.locked).toBe(true);
   });
 });
