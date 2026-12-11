@@ -169,6 +169,7 @@ export type ProjectCommand =
   | { type: 'VERIFY_VENUE_SCALE'; verified: boolean; reference?: string }
   | { type: 'EXTRUDE_FLOOR_PLAN'; spec: FloorPlanSpec; venueName?: string }
   | { type: 'SET_AV_RIG'; avRig: AvRigState | undefined }
+  | { type: 'SET_RACK_POSITION'; position: Vec3 | undefined }
   | { type: 'SET_INFRASTRUCTURE_METHOD'; method: InfrastructureMethod; powerControl?: PowerControlMethod; standbyCommunicationOn?: boolean }
   | { type: 'UPSERT_SENSORS'; sensors: SensorHead[] }
   | { type: 'DELETE_SENSOR'; id: string }
@@ -530,6 +531,7 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'VERIFY_VENUE_SCALE',
   'EXTRUDE_FLOOR_PLAN',
   'SET_AV_RIG',
+  'SET_RACK_POSITION',
   'SET_INFRASTRUCTURE_METHOD',
   'UPSERT_SENSORS',
   'DELETE_SENSOR',
@@ -1328,6 +1330,11 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
         ...state,
         avRig: cmd.avRig,
       };
+    case 'SET_RACK_POSITION':
+      return {
+        ...state,
+        rackPosition: cmd.position ? { ...cmd.position } : undefined,
+      };
     case 'SET_INFRASTRUCTURE_METHOD': {
       const nextRig = synthesizeAvRigForProject(state, cmd.method, {
         powerControl: cmd.powerControl ?? state.avRig?.powerControl,
@@ -1667,6 +1674,11 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     cues: Array.isArray(ext?.cues) ? ext.cues : undefined,
     activeCueId: ext?.activeCueId ?? null,
     avRig: (ext as { avRig?: AvRigState } | undefined)?.avRig,
+    rackPosition: (ext as { rackPosition?: Vec3 } | undefined)?.rackPosition,
+    audienceZones: Array.isArray((ext as { audienceZones?: VeldLuxProject['audienceZones'] } | undefined)?.audienceZones)
+      ? (ext as { audienceZones?: VeldLuxProject['audienceZones'] }).audienceZones
+      : undefined,
+    electricalConfig: (ext as { electricalConfig?: VeldLuxProject['electricalConfig'] } | undefined)?.electricalConfig,
     sensors: Array.isArray((ext as { sensors?: VeldLuxProject['sensors'] } | undefined)?.sensors)
       ? (ext as { sensors?: VeldLuxProject['sensors'] }).sensors
       : undefined,
@@ -1823,6 +1835,9 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
       cues: project.cues ?? [],
       activeCueId: project.activeCueId ?? null,
       avRig: project.avRig,
+      rackPosition: project.rackPosition,
+      audienceZones: project.audienceZones,
+      electricalConfig: project.electricalConfig,
       sensors: project.sensors,
       venueMeta: {
         id: project.venue.id,

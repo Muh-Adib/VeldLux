@@ -69,6 +69,7 @@ export interface SignalChainAuditReport {
   circuits?: ElectricalCircuitAllocation[];
   linkBandwidthsGbps?: LinkBandwidthEstimate[];
   igmpSnoopingRequired?: boolean;
+  cableAssumptions?: string;
   findings: SignalChainAuditFinding[];
   summary: {
     projectorCount: number;
@@ -159,7 +160,7 @@ export function synthesizeAvRigForProject(
 ): AvRigState {
   const powerControl = options.powerControl ?? 'pjlink';
   const standbyCommunicationOn = options.standbyCommunicationOn ?? powerControl === 'pjlink';
-  const rack = options.rackPosition ?? defaultRackOrigin(project);
+  const rack = options.rackPosition ?? project.rackPosition ?? defaultRackOrigin(project);
   const nodes: AvRigNode[] = [];
   const links: AvRigLink[] = [];
 
@@ -1144,6 +1145,12 @@ export function auditSignalChain(
   const errorCount = findings.filter((f) => f.severity === 'error').length;
   const warningCount = findings.filter((f) => f.severity === 'warning').length;
 
+  const rackPosUsed = project.rackPosition ?? defaultRackOrigin(project);
+  const cableAssumptions =
+    `Estimated cable lengths assume orthogonal truss/wall Manhattan path (|dx|+|dy|+|dz|) from rack origin ` +
+    `(${rackPosUsed.x.toFixed(1)}, ${rackPosUsed.y.toFixed(1)}, ${rackPosUsed.z.toFixed(1)}) m, ` +
+    `multiplied by 1.2 routing slack factor plus 1.5 m rack/rigging service loop.`;
+
   return {
     method: rig.method,
     powerControl: rig.powerControl,
@@ -1153,6 +1160,7 @@ export function auditSignalChain(
     circuits,
     linkBandwidthsGbps,
     igmpSnoopingRequired,
+    cableAssumptions,
     findings,
     summary: {
       projectorCount: project.projectors.length,

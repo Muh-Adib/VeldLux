@@ -511,4 +511,43 @@ describe('Phase 5 — AV signal chain engine, MCB power circuits & 30-projector 
     expect(resolveProjectorSpec('epson-eb-l210sf').spec.displayTech).toBe('3LCD');
     expect(resolveProjectorSpec('viewsonic-ls711hd').spec.displayTech).toBe('DLP');
   });
+
+  test('B9: persists rackPosition with undo/redo & .flx.json round-trip, shortens runs, and documents cableAssumptions', () => {
+    const base = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    const store = new ProjectStore({
+      ...base,
+      projectors: [
+        hydrateProjectorHead({
+          id: 'b9-pj-1',
+          name: 'B9 PJ 1',
+          groupId: 'wall-1',
+          specId: 'epson-eb-l210sf',
+          position: { x: 14, y: 3, z: 8 },
+        }),
+      ],
+    });
+
+    const farRig = synthesizeAvRigForProject(store.getState(), 'direct-hdmi');
+    const farVidLen = farRig.links.find((l) => l.signal === 'video')!.lengthM;
+
+    store.dispatch({ type: 'SET_RACK_POSITION', position: { x: 13, y: 1, z: 7 } });
+    expect(store.getState().rackPosition).toEqual({ x: 13, y: 1, z: 7 });
+
+    const nearRig = synthesizeAvRigForProject(store.getState(), 'direct-hdmi');
+    const nearVidLen = nearRig.links.find((l) => l.signal === 'video')!.lengthM;
+    expect(nearVidLen).toBeLessThan(farVidLen);
+
+    const flx = exportFlxJson(store.getState());
+    const reopened = importFlxJson(flx, store.getState().venue);
+    expect(reopened.rackPosition).toEqual({ x: 13, y: 1, z: 7 });
+
+    store.undo();
+    expect(store.getState().rackPosition).toBeUndefined();
+    store.redo();
+    expect(store.getState().rackPosition).toEqual({ x: 13, y: 1, z: 7 });
+
+    const audit = auditSignalChain(store.getState(), nearRig);
+    expect(audit.cableAssumptions).toContain('1.5');
+    expect(audit.cableAssumptions.toLowerCase()).toContain('orthogonal');
+  });
 });

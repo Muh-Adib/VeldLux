@@ -944,6 +944,8 @@ export interface VeldLuxProject {
   audienceZones?: AudienceZone[];
   /** Optional electrical supply configuration (voltage, MCB rating, single/3-phase) for circuit bin-packing. */
   electricalConfig?: ElectricalConfig;
+  /** Persistent AV rack / signal origin position (meters, world 1:1 Y-up) used for cable run estimation. */
+  rackPosition?: Vec3;
 }
 
 export interface SensorSpec extends EquipmentBase {
