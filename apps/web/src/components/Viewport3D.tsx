@@ -2243,7 +2243,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </>
         )}
 
-        {effectiveProject.projectors.map((head) => (
+        {effectiveProject.projectors.filter((head) => !head.hidden).map((head) => (
           <ProjectorBodyVisual
             key={head.id}
             head={head}
@@ -2398,7 +2398,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             );
           })()}
 
-        {project.fixtures.map((fx) => (
+        {project.fixtures.filter((fx) => !fx.hidden).map((fx) => (
           <StageFixtureVisual
             key={fx.id}
             fixture={fx}

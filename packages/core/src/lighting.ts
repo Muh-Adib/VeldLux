@@ -78,6 +78,9 @@ export function hydrateStageFixture(
     ...(partial.ampChannelId ? { ampChannelId: partial.ampChannelId } : {}),
     ...(partial.tapW !== undefined ? { tapW: partial.tapW } : {}),
     ...(partial.servesZoneId ? { servesZoneId: partial.servesZoneId } : {}),
+    ...(partial.groupId ? { groupId: partial.groupId } : {}),
+    ...(partial.locked ? { locked: true } : {}),
+    ...(partial.hidden ? { hidden: true } : {}),
   };
 }
 
