@@ -207,6 +207,61 @@ export function checkRoadmap(
   return { errors, counts: parsed.counts };
 }
 
+export function checkMcpDocsConsistency(repoDir: string): string[] {
+  const errors: string[] = [];
+  const serverPath = resolve(repoDir, 'packages/mcp-server/src/server.ts');
+  if (!existsSync(serverPath)) return errors;
+
+  const serverSrc = readFileSync(serverPath, 'utf8');
+  const countMatch = serverSrc.match(/\bMCP_TOOL_COUNT\s*=\s*(\d+)/);
+  if (!countMatch) {
+    errors.push('packages/mcp-server/src/server.ts is missing `MCP_TOOL_COUNT = <N>`.');
+    return errors;
+  }
+  const declaredCount = Number(countMatch[1]);
+  const registeredTools = (serverSrc.match(/\bserver\.tool\s*\(/g) ?? []).length;
+  if (registeredTools !== declaredCount) {
+    errors.push(
+      `MCP_TOOL_COUNT (${declaredCount}) in packages/mcp-server/src/server.ts does not match actual server.tool() registrations (${registeredTools}).`,
+    );
+  }
+
+  const docTargets: Array<{ rel: string; patterns: RegExp[] }> = [
+    { rel: 'AGENTS.md', patterns: [/(?<![:\d])(\d+)\s+alat\s+`?veldlux-mcp`?/gi] },
+    { rel: 'ARCHITECTURE.md', patterns: [/(?<![:\d])(\d+)\s+MCP\s+Tools?\b/gi] },
+    {
+      rel: 'README.md',
+      patterns: [/(?<![:\d])(\d+)\s+MCP\s+tools?\b/gi, /\(`?(\d+)`?\s+Tools?\)/gi],
+    },
+  ];
+
+  for (const target of docTargets) {
+    const docPath = resolve(repoDir, target.rel);
+    if (!existsSync(docPath)) continue;
+    const text = readFileSync(docPath, 'utf8');
+    const foundCounts: number[] = [];
+    for (const pat of target.patterns) {
+      pat.lastIndex = 0;
+      for (const m of text.matchAll(pat)) {
+        if (m[1]) foundCounts.push(Number(m[1]));
+      }
+    }
+    if (foundCounts.length === 0) {
+      errors.push(`${target.rel} does not mention the MCP tool count (${declaredCount}).`);
+    } else {
+      for (const n of foundCounts) {
+        if (n !== declaredCount) {
+          errors.push(
+            `${target.rel} lists ${n} MCP tools, out of sync with MCP_TOOL_COUNT=${declaredCount}.`,
+          );
+        }
+      }
+    }
+  }
+
+  return errors;
+}
+
 export function checkRepositoryRelease(repoDir: string): ReleaseCheckResult {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -268,6 +323,8 @@ export function checkRepositoryRelease(repoDir: string): ReleaseCheckResult {
       roadmapCounts = parseRoadmap(roadmapMd).counts;
     }
   }
+
+  errors.push(...checkMcpDocsConsistency(repoDir));
 
   return {
     ok: errors.length === 0,

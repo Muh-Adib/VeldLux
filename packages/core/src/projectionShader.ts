@@ -807,6 +807,7 @@ const HEATMAP_MODE_ID: Record<HeatmapMode, number> = {
   nit: 2,
   'mm-per-px': 3,
   'contrast-ratio': 4,
+  spl: 0,
 };
 
 const HEATMAP_SCALE_ID: Record<HeatmapScale, number> = {

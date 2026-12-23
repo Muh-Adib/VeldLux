@@ -2,7 +2,7 @@
 
 Adaptive product & engineering roadmap following [ADR-0004](./docs/adr/0004-release-versioning-and-adaptive-roadmap.md) and the [Release Versioning & Roadmap Spec](./docs/specs/RELEASE-VERSIONING-AND-ROADMAP-SPEC.md).
 
-- **Current Baseline**: `v2.0.1`
+- **Current Baseline**: `v2.1.0`
 - **Live Staging**: `https://staging-veldlux.udp.co.id` (auto-deployed from `main`)
 - **Execution Board**: ERP UDP (`VeldLux`)
 
@@ -34,6 +34,10 @@ Adaptive product & engineering roadmap following [ADR-0004](./docs/adr/0004-rele
 ## Shipped
 
 
+
+- **`v2.1.0` (2026-12-11) — Equipment Catalog Integrity, AV Signal Chain, Direct-Field Acoustics & 3D Sensors (`ADR-0005`)**
+  - Replaced unverified/mock hardware data with strict datasheet-backed catalogs (`22` projectors, `8` sensors, `17` pro-audio models, `24` AV infrastructure items, plus real lighting/LED/atmosphere specs), `34` opened Indonesian store IDR quotes (`catalog:audit --strict`), Brand Mode search, and keystone pixel retention telemetry.
+  - Added pure-core AV Signal Chain Engine (6 topologies, parallel PJLink/RS-232 control, 220V/16A MCB sizing), direct-field Acoustic SPL simulator (`'spl'` heatmap + 70V/100V audit), 3D Sensor BVH occlusion audit, extended BOM IDR pricing, and `37` live MCP tools.
 - **`v2.0.1` (2026-12-11) — Release Cut**
 - **`v2.0.0` (2026-12-11) — PrismLux Studio 2.0 Rebrand, Full UI System & Release Governance**
   - Rebranded UI to PrismLux Studio 2.0 with updated `DESIGN.md` tokens, full icon-based toolbar, settings, project controls, and Playwright responsive layout verification.

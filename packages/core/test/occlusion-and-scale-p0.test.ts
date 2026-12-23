@@ -272,7 +272,7 @@ describe('P0 Physical Scale/Resize, First-Hit Occlusion, ViewSonic Spec Master &
     expect(lsd400.throwRatioMin).toBe(0.5);
     expect(lsd400.focalLengthMmRange).toBeNull();
     expect(lsd400.vShiftMaxPct).toBe(0);
-    expect(lsd400.provenance).toBe('user-provided');
+    expect(lsd400.provenance).toBe('manufacturer-verified');
 
     const lsc600 = PROJECTOR_CATALOG['viewsonic-lsc600wu-st']!;
     expect(lsc600.lumens).toBe(6000);

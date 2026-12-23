@@ -16,28 +16,38 @@ import { extrudeVenueFromFloorPlan } from './modeling2d';
 import { measureHead, snapHeadToNearestTruss, solveFloorGrid, solveWallSpan } from './optics';
 import { planVenueProjectorsAndFeasibility, materializePartitionPlanToHeads } from './feasibility';
 import { evaluateSurfacePhotometrics } from './photometrics';
+import { synthesizeAvRigForProject } from './signalChain';
 import type {
   AmbientPreset,
   AtmosphereSettings,
+  AudienceTestPoint,
+  AudienceZone,
+  AvRigLink,
+  AvRigNode,
+  AvRigState,
   CameraMode,
   CornerPinWarp,
   DisplayUnit,
   FloorPlanSpec,
   HeatmapMode,
   HeatmapScale,
+  InfrastructureMethod,
   LedWallGroup,
   PlayDockStep,
   PolygonMask,
+  PowerControlMethod,
   ProjectionTargetPartition,
   ProjectorHead,
   QcAuditReport,
   ScaleFigure,
   ScreenGroup,
+  SensorHead,
   ShowCue,
   SoftEdgeCurve,
   StageDatum,
   StageFixture,
   SurfaceMaterialOverride,
+  Vec3,
   VeldLuxProject,
   Venue,
   VenueResizeMode,
@@ -163,6 +173,30 @@ export type ProjectCommand =
   | { type: 'RESIZE_VENUE_PHYSICAL'; factor: number; mode: VenueResizeMode }
   | { type: 'VERIFY_VENUE_SCALE'; verified: boolean; reference?: string }
   | { type: 'EXTRUDE_FLOOR_PLAN'; spec: FloorPlanSpec; venueName?: string }
+  | { type: 'SET_AV_RIG'; avRig: AvRigState | undefined }
+  | { type: 'SET_AV_RIG_LOCKED'; locked: boolean }
+  | {
+      type: 'UPDATE_AV_RIG_NODE';
+      nodeId: string;
+      patch: Partial<Pick<AvRigNode, 'label' | 'specId' | 'ipAddress' | 'pjlinkEnabled'>>;
+    }
+  | {
+      type: 'UPDATE_AV_RIG_LINK';
+      linkId: string;
+      patch: Partial<Pick<AvRigLink, 'cableSpecId' | 'lengthM' | 'connectorFrom' | 'connectorTo'>>;
+    }
+  | { type: 'SET_RACK_POSITION'; position: Vec3 | undefined }
+  | {
+      type: 'SET_INFRASTRUCTURE_METHOD';
+      method: InfrastructureMethod;
+      powerControl?: PowerControlMethod;
+      standbyCommunicationOn?: boolean;
+      force?: boolean;
+    }
+  | { type: 'UPSERT_SENSORS'; sensors: SensorHead[] }
+  | { type: 'DELETE_SENSOR'; id: string }
+  | { type: 'UPSERT_AUDIENCE_ZONES'; zones: AudienceZone[]; replace?: boolean }
+  | { type: 'UPSERT_TEST_POINTS'; testPoints: AudienceTestPoint[]; replace?: boolean }
   | { type: 'REPLACE_PROJECT'; project: VeldLuxProject };
 
 /**
@@ -520,6 +554,16 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'RESIZE_VENUE_PHYSICAL',
   'VERIFY_VENUE_SCALE',
   'EXTRUDE_FLOOR_PLAN',
+  'SET_AV_RIG',
+  'SET_AV_RIG_LOCKED',
+  'UPDATE_AV_RIG_NODE',
+  'UPDATE_AV_RIG_LINK',
+  'SET_RACK_POSITION',
+  'SET_INFRASTRUCTURE_METHOD',
+  'UPSERT_SENSORS',
+  'DELETE_SENSOR',
+  'UPSERT_AUDIENCE_ZONES',
+  'UPSERT_TEST_POINTS',
 ]);
 
 function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProject {
@@ -1310,6 +1354,106 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       const extruded = extrudeVenueFromFloorPlan(cmd.spec, { venueName: cmd.venueName });
       return recomputeSurfacesInState({ ...state, venue: extruded });
     }
+    case 'SET_AV_RIG':
+      return {
+        ...state,
+        avRig: cmd.avRig,
+      };
+    case 'SET_AV_RIG_LOCKED': {
+      const baseRig = state.avRig ?? synthesizeAvRigForProject(state, 'mediaserver-gpu');
+      return {
+        ...state,
+        avRig: { ...baseRig, locked: cmd.locked },
+      };
+    }
+    case 'UPDATE_AV_RIG_NODE': {
+      const baseRig = state.avRig ?? synthesizeAvRigForProject(state, 'mediaserver-gpu');
+      let found = false;
+      const nextNodes = baseRig.nodes.map((n) => {
+        if (n.id !== cmd.nodeId) return n;
+        found = true;
+        return { ...n, ...cmd.patch };
+      });
+      if (!found) return state;
+      return {
+        ...state,
+        avRig: { ...baseRig, manualEdits: true, nodes: nextNodes },
+      };
+    }
+    case 'UPDATE_AV_RIG_LINK': {
+      const baseRig = state.avRig ?? synthesizeAvRigForProject(state, 'mediaserver-gpu');
+      let found = false;
+      const nextLinks = baseRig.links.map((l) => {
+        if (l.id !== cmd.linkId) return l;
+        found = true;
+        return {
+          ...l,
+          ...cmd.patch,
+          lengthM:
+            typeof cmd.patch.lengthM === 'number' && Number.isFinite(cmd.patch.lengthM)
+              ? Math.max(0.1, cmd.patch.lengthM)
+              : l.lengthM,
+        };
+      });
+      if (!found) return state;
+      return {
+        ...state,
+        avRig: { ...baseRig, manualEdits: true, links: nextLinks },
+      };
+    }
+    case 'SET_RACK_POSITION':
+      return {
+        ...state,
+        rackPosition: cmd.position ? { ...cmd.position } : undefined,
+      };
+    case 'SET_INFRASTRUCTURE_METHOD': {
+      if (state.avRig?.locked && !cmd.force) {
+        return state;
+      }
+      const nextRig = synthesizeAvRigForProject(state, cmd.method, {
+        powerControl: cmd.powerControl ?? state.avRig?.powerControl,
+        standbyCommunicationOn: cmd.standbyCommunicationOn ?? state.avRig?.standbyCommunicationOn,
+      });
+      return {
+        ...state,
+        avRig: nextRig,
+      };
+    }
+    case 'UPSERT_SENSORS': {
+      const existing = [...(state.sensors ?? [])];
+      for (const s of cmd.sensors) {
+        const idx = existing.findIndex((cur) => cur.id === s.id);
+        if (idx >= 0) existing[idx] = { ...s };
+        else existing.push({ ...s });
+      }
+      return {
+        ...state,
+        sensors: existing,
+      };
+    }
+    case 'DELETE_SENSOR':
+      return {
+        ...state,
+        sensors: (state.sensors ?? []).filter((s) => s.id !== cmd.id),
+      };
+    case 'UPSERT_AUDIENCE_ZONES': {
+      const nextZones = cmd.replace ? [] : [...(state.audienceZones ?? [])];
+      for (const z of cmd.zones) {
+        const idx = nextZones.findIndex((existing) => existing.id === z.id);
+        if (idx >= 0) nextZones[idx] = z;
+        else nextZones.push(z);
+      }
+      return { ...state, audienceZones: nextZones };
+    }
+    case 'UPSERT_TEST_POINTS': {
+      const nextPts = cmd.replace ? [] : [...(state.audienceTestPoints ?? [])];
+      for (const pt of cmd.testPoints) {
+        const idx = nextPts.findIndex((existing) => existing.id === pt.id);
+        if (idx >= 0) nextPts[idx] = pt;
+        else nextPts.push(pt);
+      }
+      return { ...state, audienceTestPoints: nextPts };
+    }
     case 'REPLACE_PROJECT':
       return {
         ...cmd.project,
@@ -1324,7 +1468,61 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
  * Lossless import from legacy FieldLux (.flx.json v1.1) into VeldLux v2.0,
  * preserving cloud modelFileUrls, hashes, materials, warping, and settings!
  */
+export const CURRENT_SCHEMA_VERSION = '2.1' as const;
+
+const KNOWN_FLX_TOP_KEYS = new Set([
+  'version',
+  'app',
+  'savedAt',
+  'projectId',
+  'name',
+  'objects',
+  'blendGroups',
+  'bindings',
+  'modelFileUrls',
+  'objectMaterials',
+  'cameraSnapshot',
+  'settings',
+  'veldluxExtensions',
+]);
+
+const KNOWN_FLX_EXT_KEYS = new Set([
+  'schemaVersion',
+  'hasExplicitGroupList',
+  'blendEnabledByGroup',
+  'displayUnit',
+  'humanReferenceVisible',
+  'scaleFigures',
+  'fixtures',
+  'ledWalls',
+  'stageDatum',
+  'cues',
+  'activeCueId',
+  'avRig',
+  'rackPosition',
+  'audienceZones',
+  'audienceTestPoints',
+  'electricalConfig',
+  'sensors',
+  'venueMeta',
+  'groupMedia',
+]);
+
+/**
+ * Imports FieldLux `.flx` / `.flx.json` files (including v1.1 cloud saves and legacy 2.0.x extensions)
+ * into a 1:1 Y-up meter VeldLuxProject, preserving unknown top-level and extension fields losslessly.
+ */
 export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue): VeldLuxProject {
+  const unknownTopLevel: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!KNOWN_FLX_TOP_KEYS.has(k)) unknownTopLevel[k] = v;
+  }
+  const unknownExtensions: Record<string, unknown> = {};
+  if (raw.veldluxExtensions && typeof raw.veldluxExtensions === 'object') {
+    for (const [k, v] of Object.entries(raw.veldluxExtensions as Record<string, unknown>)) {
+      if (!KNOWN_FLX_EXT_KEYS.has(k)) unknownExtensions[k] = v;
+    }
+  }
   const objectsMap = (raw.objects ?? {}) as Record<string, Record<string, unknown>>;
   const rawObjs = Array.isArray(objectsMap) ? objectsMap : Object.values(objectsMap);
   const rawGroups = (raw.blendGroups ?? {}) as Record<string, Record<string, unknown>>;
@@ -1583,6 +1781,8 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
       cameraSnapshot: raw.cameraSnapshot,
       bindings: raw.bindings,
       settings,
+      unknownTopLevel,
+      unknownExtensions,
     },
   };
 
@@ -1597,6 +1797,7 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
 
   return {
     version: '2.0',
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     revision: 1,
     id: String(raw.projectId ?? 'imported-veldlux'),
     name: String(raw.name ?? 'Imported FieldLux Project'),
@@ -1621,6 +1822,20 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     stageDatum: ext?.stageDatum,
     cues: Array.isArray(ext?.cues) ? ext.cues : undefined,
     activeCueId: ext?.activeCueId ?? null,
+    avRig: (ext as { avRig?: AvRigState } | undefined)?.avRig,
+    rackPosition: (ext as { rackPosition?: Vec3 } | undefined)?.rackPosition,
+    audienceZones: Array.isArray((ext as { audienceZones?: VeldLuxProject['audienceZones'] } | undefined)?.audienceZones)
+      ? (ext as { audienceZones?: VeldLuxProject['audienceZones'] }).audienceZones
+      : undefined,
+    audienceTestPoints: Array.isArray(
+      (ext as { audienceTestPoints?: VeldLuxProject['audienceTestPoints'] } | undefined)?.audienceTestPoints,
+    )
+      ? (ext as { audienceTestPoints?: VeldLuxProject['audienceTestPoints'] }).audienceTestPoints
+      : undefined,
+    electricalConfig: (ext as { electricalConfig?: VeldLuxProject['electricalConfig'] } | undefined)?.electricalConfig,
+    sensors: Array.isArray((ext as { sensors?: VeldLuxProject['sensors'] } | undefined)?.sensors)
+      ? (ext as { sensors?: VeldLuxProject['sensors'] }).sensors
+      : undefined,
   };
 }
 
@@ -1737,7 +1952,17 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
     };
   }
 
+  const unknownTopLevel =
+    meta.unknownTopLevel && typeof meta.unknownTopLevel === 'object'
+      ? (meta.unknownTopLevel as Record<string, unknown>)
+      : {};
+  const unknownExtensions =
+    meta.unknownExtensions && typeof meta.unknownExtensions === 'object'
+      ? (meta.unknownExtensions as Record<string, unknown>)
+      : {};
+
   return {
+    ...unknownTopLevel,
     version: '1.1',
     app: 'FieldLux',
     savedAt: new Date().toISOString(),
@@ -1764,6 +1989,8 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
       physicalPreviewScreenGain: project.venue.screenGain ?? 1.0,
     },
     veldluxExtensions: {
+      ...unknownExtensions,
+      schemaVersion: project.schemaVersion ?? CURRENT_SCHEMA_VERSION,
       hasExplicitGroupList: true,
       displayUnit: project.displayUnit,
       humanReferenceVisible: Boolean(project.humanReferenceVisible),
@@ -1773,6 +2000,12 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
       stageDatum: project.stageDatum,
       cues: project.cues ?? [],
       activeCueId: project.activeCueId ?? null,
+      avRig: project.avRig,
+      rackPosition: project.rackPosition,
+      audienceZones: project.audienceZones,
+      audienceTestPoints: project.audienceTestPoints,
+      electricalConfig: project.electricalConfig,
+      sensors: project.sensors,
       venueMeta: {
         id: project.venue.id,
         name: project.venue.name,

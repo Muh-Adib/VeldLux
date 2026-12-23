@@ -10,7 +10,14 @@
  *   6. disclaimer + provenance labels present (never measured)
  */
 import { describe, expect, test } from 'bun:test';
-import { computeEquipmentInventory, hydrateStageFixture } from '../src';
+import {
+  buildProjectInventory,
+  computeEquipmentInventory,
+  createProjectFromPreset,
+  hydrateProjectorHead,
+  hydrateStageFixture,
+  validateProjectorLensAssignment,
+} from '../src';
 import { createMagicSplashPreset } from '../src';
 import type { ProjectorHead, StageFixture } from '../src';
 
@@ -137,5 +144,30 @@ describe('A04 equipment inventory data contract', () => {
     expect(inv.projectorCount).toBe(store.projectors.length);
     expect(inv.lines.length).toBeGreaterThan(0);
     expect(inv.totalPowerWatts).toBeGreaterThan(0);
+  });
+
+  test('C5: emits interchangeable lens BOM lines for body-only projectors and validates lens assignment', () => {
+    const base = createProjectFromPreset('blank-studio', { startWithoutGroups: true });
+    const puHead = hydrateProjectorHead({
+      id: 'c5-pu1',
+      name: 'PU1008B',
+      groupId: 'g1',
+      specId: 'epson-eb-pu1008b-elplx01s',
+      stackCount: 2,
+      position: { x: 2, y: 3, z: 2 },
+    });
+    const inv = buildProjectInventory({ ...base, projectors: [puHead], fixtures: [] });
+    const lensLine = inv.lines.find((l) => l.key === 'lens:epson-elplx01s');
+    expect(lensLine).toBeDefined();
+    expect(lensLine?.count).toBe(2);
+    expect(lensLine?.unitPowerWatts).toBe(0);
+
+    expect(validateProjectorLensAssignment({ ...base, projectors: [puHead] }).valid).toBe(true);
+
+    // Stripping lensId on a bodyOnly projector must fail validation
+    const strippedHead = { ...puHead, lensId: '' };
+    const invalid = validateProjectorLensAssignment({ ...base, projectors: [strippedHead] });
+    expect(invalid.valid).toBe(false);
+    expect(invalid.issues.length).toBeGreaterThan(0);
   });
 });

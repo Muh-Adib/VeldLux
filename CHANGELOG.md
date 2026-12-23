@@ -7,7 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- _No unreleased changes yet._
+### Fixed
+- Projector screen-size readouts were inconsistent: the viewport HUD showed the nominal frustum (`6.39×3.59 m · 289"`) while the Inspector paired the on-surface footprint width (`7.58×3.95 m`) with the nominal diagonal (`289"`). New pure `resolveProjectedImageSize()` in `@veldlux/core` (with `diagonalInches()`) is now the only source for Inspector and PlayDock; every diagonal equals `round(hypot(w, h))` in inches from the cm-rounded W×H shown. With 4-corner warp on, the on-surface size uses the warp quad. Regression + invariant tests in `packages/core/test/projected-image-size.test.ts`.
+
+### Changed
+- Viewport projector HUD is now compact (identity, `DIGITAL WARP`/clearance status, prev/next and Settings actions). Throw, TR/FOV, size, pitch/yaw, lumen, lux and mm/px live only in the Inspector, which now shows `On-Surface Size` plus a `Nominal` line (and top/bottom width when keystoned).
+- Default rig synthesis is unchanged (legacy estimated `cable-hdmi2-copper-10m` / `cable-hdmi2-aoc-50m` / `cable-dp14-copper-5m` / `cable-rs232-db9-15m` / `cable-bnc-genlock-50m` remain `provenance: 'estimated'` without reach tiers).
+
+### Added
+- `VERIFIED_CABLE_CATALOG` (`packages/core/src/catalogs/signalPath.ts`, merged into `CABLE_CATALOG`): 11 datasheet-verified cables/connectors (accessed 2026-12-23) — Kramer C-HM/HM/PRO passive HDMI (4K60 4:4:4 ≤ 6.1 m, 4K60 4:2:0 ≤ 12 m, 1080p60 ≤ 19.5 m), Kramer CLS-AOCH/60 HDMI AOC (4K60 4:4:4 ≤ 100 m), VESA DP80 passive (UHBR20 ≤ 1 m) & DP80LL active (≤ 3 m), Canare L-5.5CUHD (12G-SDI ≤ 100 m) & L-2.5CHD (12G-SDI ≤ 38 m), Neutrik powerCON TRUE1 NAC3F-TRUE1-S (16 A), powerCON NAC3FXXA-W-S (16 A EU / 20 A UL), SCHURTER 4782 IEC C13 (10 A), Neutrik speakON NL4FXX-W-S (37 A) and XLR NC3FXX (16 A, < 50 V).
+- `SIGNAL_PROCESSOR_CATALOG` with new `signal-processor` category (`SignalProcessorSpec`): Blackmagic ATEM 1 M/E Constellation 4K & HD (video switchers), Videohub 20x20 12G (matrix router), Mini Converter SDI Distribution 4K (1→8 DA), Teranex Mini HDMI to SDI 12G (up/down scaler), Atlona AT-HDR-EX-100CEA TX/RX (HDBaseT 4K60 4:4:4 ≤ 100 m CAT6/6a/7, HDMI input ≤ 5 m @4K / ≤ 10 m @1080p). Three IDR quotes from Tokocamzone (Videohub 20x20 12G Rp59.080.000, ATEM 1 M/E Constellation HD Rp25.497.000, SDI Distribution 4K Rp8.978.000; PPN basis unknown, single source).
+- `cableReach.ts`: `resolveCableReach` (datasheet format→length tiers, payload-based coverage, `datasheet`/`derived` provenance, SDI default 4:2:2, HDMI/DP default 4:4:4), `planVideoCableRun` (shortest-adequate verified cable, passive first, else HDBaseT/fiber extender), `checkPowerConnectorCapacity` (load A vs rated A), `estimateCableRunM`.
+- `auditSignalChain`: `cable-format-*` errors when a video link exceeds the reach tier for its format (explicit `AvRigLink.videoFormat` or derived from the downstream projector @ 60 Hz), `device-reach-*` errors for extender port limits, and signal-processor input/output capacity checks. `planProjectorCableRuns(project)` placement helper and opt-in `synthesizeAvRigForProject(..., { preferVerifiedCables: true })`.
+- `collectProjectQualityWarnings`: new `cable-over-spec` category in group `signal` (also a `signal` filter chip in `EquipmentInventoryPanel`). `validateCatalogProvenance` now runs `auditSignalPathCatalogs` (tiers must cite datasheets, `maxLengthM` = longest tier, processor port/count parity, verified power connectors need `ratedCurrentA`).
+
+
+## [2.1.0] - 2026-12-11
+
+### Added
+- Manufacturer-verified catalogs (`PROJECTOR_CATALOG`, `SENSOR_CATALOG`, `AUDIO_CATALOG`, `MEDIA_SERVER_CATALOG`, `DISPLAY_CONTROLLER_CATALOG`, `AVOIP_CATALOG`, `SWITCH_CATALOG`, `CABLE_CATALOG`, `POWER_CATALOG`) backed by official datasheets and 34 verified Indonesian store IDR quotes (`docs/data/CATALOG_REPORT.md`), enforced by `bun run catalog:audit --strict`.
+- Unified `buildProjectInventory(project)` across panel/CSV/XLSX/ZIP/Rider/PDF exports, added `ProjectorLensOption` companion BOM lines for body-only projectors, and added `SUPPORTING_EQUIPMENT_CATALOG` (Chief/Doughty rigging, Da-Lite screen, APC SRT3000XLI UPS, Furman CN-3600SE power sequencer, Klotz speakON).
+- Per-node port capacity graph enforcement (`signalChain.ts`), SDVoE source-feed encoder sizing, 10G switch provisioning, Lightware HDMI20-OPTC optical TX/RX extenders on `>50 m` runs, Moxa/Global Cache RS-232 serial gateways, FFD MCB bin-packing, per-link bandwidths, 3D AV Rack marker + `set_rack_position` MCP tool, manual AV rig editor + lock (`update_av_rig` MCP tool), and accessible SVG/PNG routing diagram + Rider section.
+- Acoustics & Sensor upgrades: 1 m far-field floor, `operatingLevelDb` & `crestFactorDb` peak headroom, polygon `AudienceZone` + named `AudienceTestPoint` summaries (`manage_audience_zones` MCP tool), ITU-R BT.1359 A/V lip-sync detectability, order-independent low-Z per-channel impedance + strict `amp-no-70v` check, 3D `InstancedMesh` SPL heatmap overlay, panoramic `planar-scan` LiDAR (`pointSpacingMm`), IR ToF crosstalk detection, hardware sync checks, and schema `2.1` lossless `.flx.json` migration (`MCP_TOOL_COUNT = 40` enforced by `release:check`).
+- Normalization of IDR price quotes to PMK 131/2024 11% effective PPN basis (`singleSource` flagging, `catalog:price-queue` CLI, UI audit badges, and filterable Quality & Sourcing Warnings in panel & Rider).
+
+### Changed
+- **Explicit Test Expectation Updates (PR #28 Review Transparency)**:
+  - `packages/core/test/realistic-physics-optics.test.ts`: restored strict `hasDigitalImageShift` coverage with an explicit 3-entry legacy allowlist (`viewsonic-ls711hd`, `benq-lh820st`, `optoma-zh450st`) so newly verified projectors cannot omit digital shift specs.
+  - `packages/core/test/signal-chain.test.ts`: updated `multi-pc-cluster` expected `videoLinkCount` from `30` to `38` because 4 cable runs `>50 m` now synthesize 3 links each (`workstation -> TX -> fiber -> RX -> projector`) via `lightware-hdmi20-optc-tx220/rx220`.
+  - `packages/core/test/acoustics.test.ts`: updated A/V sync test fixture `videoChainLatencyMs` from `70` to `85` ms because ~30.6 ms acoustic propagation delay kept `70 ms` within ITU-R BT.1359's `[-45 ms, +125 ms]` detectability window.
+- Added real manufacturer fixtures, LED panels, and hazers (`Chauvet Rogue R2X Wash`, `Robe Robin LEDBeam 150`, `Absen Polaris PL2.5 Pro`, `MDG ATMe`, `Look Solutions Unique 2.1`) to `equipmentP0.ts`.
+- Upgraded `EquipmentInventoryPanel` to Prism Carbon styling with AV Signal Chain selector, IDR budget banner, acoustic SPL summary, and sensor coverage card.
+
+### Fixed
+- Replaced silent catalog fallbacks with explicit `DEFAULT_PROJECTOR_SPEC_ID = 'unresolved-spec'` and `resolveProjectorSpec()`, enforced Sutherland–Hodgman raster clipping in `computeKeystonePixelRetention`, filtered non-finite SPL contributors in `sumIncoherentSplDb`, fixed `AUDIO_CATALOG` selection in `InspectorPanel`, completed `AddProjectorPopover` filters & ARIA combobox, and synced F7 `specId` editing state.
 
 ## [2.0.1] - 2026-12-11
 

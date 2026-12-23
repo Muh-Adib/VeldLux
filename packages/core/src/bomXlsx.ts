@@ -25,6 +25,9 @@ const HEADER = [
   'provenance',
   'source',
   'notes',
+  'unit_price_idr',
+  'total_price_idr',
+  'price_source',
 ] as const;
 
 const fmtLine = (l: EquipmentInventoryLine, universes: number[]): (string | number)[] => [
@@ -39,6 +42,9 @@ const fmtLine = (l: EquipmentInventoryLine, universes: number[]): (string | numb
   l.provenance,
   l.source,
   l.notes ?? 'N/A',
+  typeof l.unitPriceIdr === 'number' ? l.unitPriceIdr : 'N/A',
+  typeof l.totalPriceIdr === 'number' ? l.totalPriceIdr : 'N/A',
+  l.priceSourceUrl ?? 'N/A',
 ];
 
 /**
@@ -63,6 +69,9 @@ export function inventoryToXlsx(
   rows.push(['#', 'totals', 'projectors', inventory.projectorCount]);
   rows.push(['#', 'totals', 'fixtures', inventory.fixtureCount]);
   rows.push(['#', 'totals', 'total_power_watts', inventory.totalPowerWatts]);
+  if (inventory.lines.length > 0 && typeof inventory.estimatedBudgetIdr === 'number') {
+    rows.push(['#', 'totals', 'estimated_budget_idr', inventory.estimatedBudgetIdr]);
+  }
   rows.push(['#', 'disclaimer', inventory.disclaimer]);
 
   return buildXlsx({ name: 'BOM', rows });

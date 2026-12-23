@@ -352,6 +352,12 @@ describe('Overnight Realistic 3D Studio Physics, Optics, Frustum & ScaleFigures'
     const entries = Object.values(PROJECTOR_CATALOG);
     expect(entries.length).toBeGreaterThanOrEqual(16);
 
+    // Models verified from manufacturer datasheets that support digital keystone/zoom but do NOT expose independent Digital Image Shift.
+    const SPECS_WITHOUT_DIGITAL_IMAGE_SHIFT = new Set([
+      'viewsonic-ls711hd',
+      'benq-lh820st',
+      'optoma-zh450st',
+    ]);
     for (const spec of entries) {
       expect(spec.keystoneVMaxDeg).toBeGreaterThan(0);
       expect(spec.keystoneHMaxDeg).toBeGreaterThan(0);
@@ -359,8 +365,12 @@ describe('Overnight Realistic 3D Studio Physics, Optics, Frustum & ScaleFigures'
       expect(spec.digitalZoomRange).toBeDefined();
       expect(spec.digitalZoomRange![0]).toBeGreaterThan(0);
       expect(spec.digitalZoomRange![1]).toBeGreaterThanOrEqual(spec.digitalZoomRange![0]);
-      expect(spec.hasDigitalImageShift).toBe(true);
-      expect(spec.digitalShiftMaxPct).toBeGreaterThan(0);
+      if (SPECS_WITHOUT_DIGITAL_IMAGE_SHIFT.has(spec.id)) {
+        expect(spec.hasDigitalImageShift).toBe(false);
+      } else {
+        expect(spec.hasDigitalImageShift).toBe(true);
+        expect(spec.digitalShiftMaxPct).toBeGreaterThan(0);
+      }
     }
 
     // ViewSonic fixed short-throw offset + digital capabilities audit

@@ -6,6 +6,7 @@ import {
   decomposeProjectorQuaternion,
   effectiveHeadVShiftPct,
   measureHead,
+  resolveRackPosition,
   type ProjectorHead,
   type ScaleFigure,
   type StageFixture,
@@ -65,6 +66,7 @@ const ProjectionGizmo: React.FC<{
   onUpdateProjector: (head: Partial<ProjectorHead> & { id: string }) => void;
   onUpdateFixture: (fixture: Partial<StageFixture> & { id: string }) => void;
   onUpdateScaleFigure?: (figure: ScaleFigure) => void;
+  onUpdateRackPosition?: (position: Vec3) => void;
   onDraggingChange?: (dragging: boolean) => void;
 }> = ({
   project,
@@ -75,6 +77,7 @@ const ProjectionGizmo: React.FC<{
   onUpdateProjector,
   onUpdateFixture,
   onUpdateScaleFigure,
+  onUpdateRackPosition,
   onDraggingChange,
 }) => {
   const isDraggingRef = useRef(false);
@@ -93,6 +96,11 @@ const ProjectionGizmo: React.FC<{
   const scaleFigure = useMemo(
     () => (project.scaleFigures ?? []).find((s) => s.id === selectedId) ?? null,
     [project.scaleFigures, selectedId],
+  );
+  const isRackSelected = selectedId === '__av_rack__';
+  const rackPosition = useMemo(
+    () => (isRackSelected ? resolveRackPosition(project) : null),
+    [isRackSelected, project],
   );
 
   const aimHitPoint = useMemo(() => {
@@ -130,8 +138,15 @@ const ProjectionGizmo: React.FC<{
       o.position.set(scaleFigure.position.x, scaleFigure.position.y, scaleFigure.position.z);
       o.quaternion.setFromEuler(new THREE.Euler(0, scaleFigure.yawDeg * DEG2RAD, 0, 'YXZ'));
       o.updateMatrixWorld();
+      return;
     }
-  }, [projector, fixture, scaleFigure, gizmoMode, aimHitPoint]);
+
+    if (rackPosition) {
+      o.position.set(rackPosition.x, rackPosition.y, rackPosition.z);
+      o.quaternion.identity();
+      o.updateMatrixWorld();
+    }
+  }, [projector, fixture, scaleFigure, rackPosition, gizmoMode, aimHitPoint]);
 
   useEffect(() => {
     return () => {
@@ -398,6 +413,41 @@ const ProjectionGizmo: React.FC<{
                 ...scaleFigure,
                 position: { x: nx, y: ny, z: nz },
               });
+            }
+          }}
+        />
+      </>
+    );
+  }
+
+  /* ==========================================================================
+   * 4. AV Rack Coordinate Gizmo (`__av_rack__`)
+   * ======================================================================== */
+  if (rackPosition && onUpdateRackPosition) {
+    return (
+      <>
+        <object3D ref={objRef} position={[rackPosition.x, rackPosition.y, rackPosition.z]} />
+        <TransformControls
+          object={objRef}
+          mode="translate"
+          size={1.0}
+          translationSnap={gridSnapM > 0 ? gridSnapM : null}
+          onMouseDown={() => {
+            isDraggingRef.current = true;
+            startVecRef.current = [rackPosition.x, rackPosition.y, rackPosition.z];
+            onDraggingChange?.(true);
+          }}
+          onMouseUp={() => {
+            isDraggingRef.current = false;
+            onDraggingChange?.(false);
+            const o = objRef.current;
+            const start = startVecRef.current;
+            if (!o || !start) return;
+            const nx = Math.round(o.position.x * 1000) / 1000;
+            const ny = Math.round(o.position.y * 1000) / 1000;
+            const nz = Math.round(o.position.z * 1000) / 1000;
+            if (nx !== start[0] || ny !== start[1] || nz !== start[2]) {
+              onUpdateRackPosition({ x: nx, y: ny, z: nz });
             }
           }}
         />

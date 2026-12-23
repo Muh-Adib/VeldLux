@@ -1,8 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, X } from 'lucide-react';
+import { CheckCircle2, Plus, Search, ShieldAlert, X } from 'lucide-react';
 import {
+  DEFAULT_PROJECTOR_SPEC_ID,
   extractVenueTargetPartitions,
-  PROJECTOR_CATALOG,
+  resolveProjectorSpec,
+  searchCatalog,
+  summarizePriceQuotes,
+  type CatalogSortMode,
   type ProjectionTargetPartition,
   type ProjectorHead,
   type Venue,
@@ -209,12 +213,31 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
   disabled = false,
   onAddProjectors,
 }) => {
-  const catalogList = useMemo(() => Object.values(PROJECTOR_CATALOG), []);
+  const customBaselineResolved = resolveProjectorSpec('custom-free-lens');
+  const customBaselineSpec = customBaselineResolved.spec;
   const [search, setSearch] = useState('');
-  const [specId, setSpecId] = useState(recentSpecs[0] || 'epson-eb-l630su');
+  const [selectedBrands, setSelectedBrands] = useState<string[]>([]);
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [lanOnly, setLanOnly] = useState(false);
+  const [pjlinkOnly, setPjlinkOnly] = useState(false);
+  const [opticalShiftOnly, setOpticalShiftOnly] = useState(false);
+  const [selectedTech, setSelectedTech] = useState<string>('');
+  const [minLumensFilter, setMinLumensFilter] = useState<number>(0);
+  const [maxThrowFilter, setMaxThrowFilter] = useState<number>(0);
+  const [selectedResolution, setSelectedResolution] = useState<string>('');
+  const [maxPriceIdrM, setMaxPriceIdrM] = useState<number>(0);
+  const [includeUnpriced, setIncludeUnpriced] = useState<boolean>(true);
+  const [sortBy, setSortBy] = useState<CatalogSortMode>('brand');
+  const [specId, setSpecId] = useState(
+    recentSpecs[0] && resolveProjectorSpec(recentSpecs[0]).resolved
+      ? recentSpecs[0]
+      : DEFAULT_PROJECTOR_SPEC_ID,
+  );
   const [useCustomSpec, setUseCustomSpec] = useState(false);
   const [customThrowInput, setCustomThrowInput] = useState('0.80');
-  const [customLumensInput, setCustomLumensInput] = useState('6000');
+  const [customLumensInput, setCustomLumensInput] = useState(String(customBaselineSpec?.lumens ?? 7000));
+  const [customResXInput, setCustomResXInput] = useState(String(customBaselineSpec?.resX ?? 1920));
+  const [customResYInput, setCustomResYInput] = useState(String(customBaselineSpec?.resY ?? 1200));
   const [mountMode, setMountMode] = useState<'wall' | 'nadir'>('wall');
   const [quantity, setQuantity] = useState(1);
   const [nameInput, setNameInput] = useState('');
@@ -256,7 +279,91 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
     return detectedPartitions.find((p) => p.id === partId) ?? null;
   }, [targetKey, detectedPartitions]);
 
-  const selectedSpec = PROJECTOR_CATALOG[specId] ?? catalogList[0]!;
+  const searchResult = useMemo(
+    () =>
+      searchCatalog(
+        search,
+        {
+          categories: ['projector'],
+          brands: selectedBrands.length > 0 ? selectedBrands : undefined,
+          technologies: selectedTech ? [selectedTech] : undefined,
+          lumens: minLumensFilter > 0 ? [minLumensFilter, undefined] : undefined,
+          throwRatio: maxThrowFilter > 0 ? [undefined, maxThrowFilter] : undefined,
+          resolutions: selectedResolution ? [selectedResolution] : undefined,
+          priceIdr: maxPriceIdrM > 0 ? [undefined, maxPriceIdrM * 1_000_000] : undefined,
+          includeUnpriced: maxPriceIdrM > 0 ? includeUnpriced : true,
+          verifiedOnly: verifiedOnly || undefined,
+          hasLan: lanOnly || undefined,
+          pjlink: pjlinkOnly || undefined,
+          hasOpticalShift: opticalShiftOnly || undefined,
+        },
+        sortBy,
+        { recentIds: recentSpecs, excludeIds: ['custom-free-lens'] },
+      ),
+    [
+      search,
+      selectedBrands,
+      selectedTech,
+      minLumensFilter,
+      maxThrowFilter,
+      selectedResolution,
+      maxPriceIdrM,
+      includeUnpriced,
+      verifiedOnly,
+      lanOnly,
+      pjlinkOnly,
+      opticalShiftOnly,
+      sortBy,
+      recentSpecs,
+    ],
+  );
+
+  const filteredSpecs = useMemo(
+    () => searchResult.items.map((item) => item.projectorSpec!).filter(Boolean),
+    [searchResult],
+  );
+
+  const safeSpecId = useMemo(() => {
+    if (filteredSpecs.length === 0) return '';
+    return filteredSpecs.some((s) => s.id === specId) ? specId : filteredSpecs[0]!.id;
+  }, [filteredSpecs, specId]);
+
+  // F7 Fix: keep specId state synchronized with filtered results
+  useEffect(() => {
+    if (safeSpecId && safeSpecId !== specId) {
+      setSpecId(safeSpecId);
+    }
+  }, [safeSpecId, specId]);
+
+  const safeTargetKey = useMemo(() => {
+    if (detectedPartitions.length > 0) {
+      if (targetKey.startsWith('part:')) {
+        const pid = targetKey.slice('part:'.length);
+        if (detectedPartitions.some((p) => p.id === pid)) return targetKey;
+      } else if (targetKey === 'preset:floor' || targetKey === 'preset:custom') {
+        return targetKey;
+      }
+      return defaultTargetKey;
+    }
+    return targetKey.startsWith('preset:') ? targetKey : 'preset:north-wall';
+  }, [detectedPartitions, targetKey, defaultTargetKey]);
+
+  const brandGroupedSpecs = useMemo(() => {
+    const groups = new Map<string, typeof filteredSpecs>();
+    for (const s of filteredSpecs) {
+      const arr = groups.get(s.brand) ?? [];
+      arr.push(s);
+      groups.set(s.brand, arr);
+    }
+    return [...groups.entries()];
+  }, [filteredSpecs]);
+
+  const currentResolved = resolveProjectorSpec(specId);
+  const selectedSpec =
+    (currentResolved.resolved ? currentResolved.spec : undefined) ??
+    filteredSpecs[0] ??
+    resolveProjectorSpec(DEFAULT_PROJECTOR_SPEC_ID).spec;
+  const selectedPriceSummary = summarizePriceQuotes(selectedSpec.prices);
   const resolvedThrow = useCustomSpec
     ? (() => {
         const n = Number(customThrowInput);
@@ -296,32 +403,33 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  const filteredSpecs = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return catalogList;
-    return catalogList.filter(
-      (s) =>
-        s.brand.toLowerCase().includes(q) ||
-        s.model.toLowerCase().includes(q) ||
-        s.lens.toLowerCase().includes(q) ||
-        s.id.toLowerCase().includes(q),
-    );
-  }, [catalogList, search]);
-
   if (!open) return null;
 
   const resolvedLumens = useCustomSpec
     ? (() => {
         const n = Number(customLumensInput);
-        return Number.isFinite(n) && n >= 100 ? n : selectedSpec.lumens;
+        return Number.isFinite(n) && n >= 100 ? n : customBaselineSpec.lumens;
       })()
     : selectedSpec.lumens;
+  const resolvedResX = useCustomSpec
+    ? (() => {
+        const n = Number(customResXInput);
+        return Number.isFinite(n) && n >= 640 ? Math.round(n) : customBaselineSpec.resX;
+      })()
+    : selectedSpec.resX;
+  const resolvedResY = useCustomSpec
+    ? (() => {
+        const n = Number(customResYInput);
+        return Number.isFinite(n) && n >= 480 ? Math.round(n) : customBaselineSpec.resY;
+      })()
+    : selectedSpec.resY;
   const unknownSpecFlag =
     useCustomSpec && (!customThrowInput.trim() || !customLumensInput.trim());
+  const emptyCatalogSelection = !useCustomSpec && filteredSpecs.length === 0;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (disabled) return;
+    if (disabled || emptyCatalogSelection) return;
     const count = Math.max(1, Math.min(8, Math.round(quantity)));
     const heads: Array<Partial<ProjectorHead> & { id?: string; name?: string }> = [];
     const baseTag = nameInput.trim() || selectedSpec.model.split(' ')[0] || 'PJ';
@@ -359,8 +467,8 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
         lumens: resolvedLumens,
         vShiftPct: defaultVShift,
         hShiftPct: 0,
-        resX: selectedSpec.resX,
-        resY: selectedSpec.resY,
+        resX: resolvedResX,
+        resY: resolvedResY,
         targetSurface: defaultPos.targetLabel,
         mediaMode: 'calibration-1to1',
         fitMode: 'stretch',
@@ -411,13 +519,14 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
         {/* Recent Quick Add */}
         {recentSpecs.length > 0 && (
           <div className="space-y-1">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#A6ABB8]">
               Recent Quick Add
             </div>
             <div className="flex flex-wrap gap-1.5">
               {recentSpecs.map((id) => {
-                const s = PROJECTOR_CATALOG[id];
-                if (!s) return null;
+                const resolvedRecent = resolveProjectorSpec(id);
+                if (!resolvedRecent.resolved) return null;
+                const s = resolvedRecent.spec;
                 return (
                   <button
                     key={id}
@@ -428,8 +537,8 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
                     }}
                     className={`rounded-md border px-2 py-1 text-[11px] transition ${
                       !useCustomSpec && specId === id
-                        ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                        : 'border-white/[0.1] bg-[#0C0D10] text-slate-300 hover:border-slate-500'
+                        ? 'border-[#FF7849] bg-[#FF7849]/15 text-[#F5F6FA]'
+                        : 'border-white/[0.1] bg-[#0C0D10] text-[#A6ABB8] hover:border-white/30'
                     }`}
                   >
                     {s.brand} {s.model}
@@ -440,15 +549,16 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
           </div>
         )}
 
-        {/* Searchable Catalog + Compatible Spec Readout */}
-        <div className="space-y-2 rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5">
+        {/* Searchable Brand-Mode Catalog + Compatible Spec Readout */}
+        <div className="space-y-2 rounded-xl border border-white/[0.08] bg-[#0C0D10] p-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              Catalog Model & Lens
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#A6ABB8]">
+              Brand Mode &amp; Equipment Catalog ({filteredSpecs.length})
             </span>
-            <label className="flex cursor-pointer items-center gap-1 text-[11px] text-slate-300">
+            <label className="flex cursor-pointer items-center gap-1 text-[11px] text-[#F5F6FA]">
               <input
                 type="checkbox"
+                data-testid="add-projector-custom-toggle"
                 checked={useCustomSpec}
                 onChange={(e) => setUseCustomSpec(e.target.checked)}
                 className="accent-[#2EE6A6]"
@@ -459,80 +569,354 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
 
           {!useCustomSpec ? (
             <>
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search Epson, Barco, Christie, UST lens…"
-                  aria-label="Search projector catalog"
-                  className="w-full rounded border border-white/[0.1] bg-[#15171C] py-1 pl-7 pr-2 text-xs text-white placeholder:text-slate-500"
-                />
+              <div className="flex gap-1.5">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#A6ABB8]" />
+                  <input
+                    type="text"
+                    role="combobox"
+                    aria-expanded={filteredSpecs.length > 0}
+                    aria-controls="add-projector-model-listbox"
+                    aria-autocomplete="list"
+                    data-testid="add-projector-search-input"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (filteredSpecs.length === 0) return;
+                      const idx = filteredSpecs.findIndex((s) => s.id === safeSpecId);
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        const next = filteredSpecs[(idx + 1) % filteredSpecs.length];
+                        if (next) setSpecId(next.id);
+                      } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        const prev =
+                          filteredSpecs[(idx - 1 + filteredSpecs.length) % filteredSpecs.length];
+                        if (prev) setSpecId(prev.id);
+                      }
+                    }}
+                    placeholder="Search model, SKU (EBL210SF, V11HA75080), brand..."
+                    aria-label="Search projector catalog"
+                    className="w-full rounded-lg border border-white/[0.1] bg-[#15171C] py-1 pl-7 pr-2 text-xs text-[#F5F6FA] placeholder:text-[#A6ABB8]/60"
+                  />
+                </div>
+                <select
+                  aria-label="Sort catalog"
+                  data-testid="add-projector-sort-select"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as CatalogSortMode)}
+                  className="rounded-lg border border-white/[0.1] bg-[#15171C] px-2 py-1 text-[11px] text-[#F5F6FA]"
+                >
+                  <option value="brand">Sort: Brand</option>
+                  <option value="lumens">Sort: Lumens</option>
+                  <option value="throw">Sort: Short Throw</option>
+                  <option value="price">Sort: Price IDR</option>
+                  <option value="recent">Sort: Recent</option>
+                </select>
               </div>
-              <select
-                aria-label="Projector Model"
-                data-testid="add-projector-model-select"
-                value={specId}
-                onChange={(e) => setSpecId(e.target.value)}
-                className="w-full rounded border border-white/[0.1] bg-[#15171C] px-2 py-1.5 text-slate-100"
-              >
-                {filteredSpecs.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.brand} {s.model} · {s.lens} ({s.lumens.toLocaleString()} lm)
-                  </option>
-                ))}
-              </select>
-              <div className="flex flex-wrap gap-x-2 gap-y-1 text-[10px] text-cyan-300">
-                <span>
-                  Throw{' '}
-                  {selectedSpec.throwRatioMin === selectedSpec.throwRatioMax
-                    ? `${selectedSpec.throwRatioMin.toFixed(2)}:1 (Fixed)`
-                    : `${selectedSpec.throwRatioMin.toFixed(2)}–${selectedSpec.throwRatioMax.toFixed(2)}:1`}
-                </span>
-                <span>·</span>
-                <span>{selectedSpec.resX}×{selectedSpec.resY}</span>
-                <span>·</span>
-                <span>
-                  {selectedSpec.vShiftMaxPct > 0
-                    ? `Optical Shift V ${selectedSpec.vShiftMinPct ?? -selectedSpec.vShiftMaxPct}..+${selectedSpec.vShiftMaxPct}% / H ±${selectedSpec.hShiftMaxPct}%`
-                    : `Fixed Offset ${selectedSpec.projectionOffsetPct ?? (selectedSpec.nativeVOffsetPct ? selectedSpec.nativeVOffsetPct * 2 : 0)}% (No Optical Shift)`}
-                </span>
-                <span>·</span>
-                <span className="text-emerald-300">
-                  Keystone ±{selectedSpec.keystoneVMaxDeg ?? 15}°V/±{selectedSpec.keystoneHMaxDeg ?? 15}°H
-                  {selectedSpec.has4CornerAdjustment ? ' · 4-Corner' : ''}
-                  {selectedSpec.digitalZoomRange
-                    ? ` · D-Zoom ${selectedSpec.digitalZoomRange[0]}–${selectedSpec.digitalZoomRange[1]}×`
-                    : ''}
-                </span>
+
+              {/* Brand Mode Multi-Select Facet Pills */}
+              <div className="flex flex-wrap items-center gap-1" data-testid="add-projector-brand-facets">
+                <button
+                  type="button"
+                  data-testid="brand-pill-all"
+                  onClick={() => setSelectedBrands([])}
+                  className={`rounded-full border px-2 py-0.5 text-[10px] transition ${
+                    selectedBrands.length === 0
+                      ? 'border-[#FF7849] bg-[#FF7849]/18 text-[#F5F6FA]'
+                      : 'border-white/[0.1] bg-[#15171C] text-[#A6ABB8] hover:border-white/25'
+                  }`}
+                >
+                  All Brands
+                </button>
+                {searchResult.facets.brands.map((b) => {
+                  const active = selectedBrands.includes(b.name);
+                  return (
+                    <button
+                      key={b.name}
+                      type="button"
+                      data-testid={`brand-pill-${b.name.toLowerCase()}`}
+                      onClick={() =>
+                        setSelectedBrands((prev) =>
+                          prev.includes(b.name)
+                            ? prev.filter((x) => x !== b.name)
+                            : [...prev, b.name],
+                        )
+                      }
+                      className={`rounded-full border px-2 py-0.5 text-[10px] transition ${
+                        active
+                          ? 'border-[#2EE6A6] bg-[#2EE6A6]/15 text-[#2EE6A6]'
+                          : 'border-white/[0.1] bg-[#15171C] text-[#A6ABB8] hover:border-white/25'
+                      }`}
+                    >
+                      {b.name} ({b.count})
+                    </button>
+                  );
+                })}
               </div>
+
+              {/* Capability & Spec Filter Controls */}
+              <div className="flex flex-wrap gap-1.5 text-[10px]">
+                <button
+                  type="button"
+                  data-testid="filter-verified-btn"
+                  onClick={() => setVerifiedOnly((v) => !v)}
+                  className={`rounded-md border px-1.5 py-0.5 transition ${
+                    verifiedOnly
+                      ? 'border-[#2EE6A6] bg-[#2EE6A6]/15 text-[#2EE6A6]'
+                      : 'border-white/[0.08] bg-[#15171C] text-[#A6ABB8]'
+                  }`}
+                >
+                  Verified Specs
+                </button>
+                <button
+                  type="button"
+                  data-testid="filter-lan-btn"
+                  onClick={() => setLanOnly((v) => !v)}
+                  className={`rounded-md border px-1.5 py-0.5 transition ${
+                    lanOnly
+                      ? 'border-[#C084FC] bg-[#C084FC]/15 text-[#E9D5FF]'
+                      : 'border-white/[0.08] bg-[#15171C] text-[#A6ABB8]'
+                  }`}
+                >
+                  LAN
+                </button>
+                <button
+                  type="button"
+                  data-testid="filter-pjlink-btn"
+                  onClick={() => setPjlinkOnly((v) => !v)}
+                  className={`rounded-md border px-1.5 py-0.5 transition ${
+                    pjlinkOnly
+                      ? 'border-[#67E8F9] bg-[#67E8F9]/15 text-[#67E8F9]'
+                      : 'border-white/[0.08] bg-[#15171C] text-[#A6ABB8]'
+                  }`}
+                >
+                  PJLink
+                </button>
+                <button
+                  type="button"
+                  data-testid="filter-shift-btn"
+                  onClick={() => setOpticalShiftOnly((v) => !v)}
+                  className={`rounded-md border px-1.5 py-0.5 transition ${
+                    opticalShiftOnly
+                      ? 'border-[#FF7849] bg-[#FF7849]/15 text-[#FF7849]'
+                      : 'border-white/[0.08] bg-[#15171C] text-[#A6ABB8]'
+                  }`}
+                >
+                  Optical Shift
+                </button>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1 text-[10px]">
+                <select
+                  aria-label="Filter by display technology"
+                  data-testid="filter-tech-select"
+                  value={selectedTech}
+                  onChange={(e) => setSelectedTech(e.target.value)}
+                  className="rounded border border-white/[0.1] bg-[#15171C] px-1.5 py-1 text-[#F5F6FA]"
+                >
+                  <option value="">All Tech</option>
+                  {searchResult.facets.technologies.map((t) => (
+                    <option key={t.name} value={t.name}>
+                      {t.name} ({t.count})
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Filter by minimum lumens"
+                  data-testid="filter-lumens-select"
+                  value={String(minLumensFilter)}
+                  onChange={(e) => setMinLumensFilter(Number(e.target.value) || 0)}
+                  className="rounded border border-white/[0.1] bg-[#15171C] px-1.5 py-1 text-[#F5F6FA]"
+                >
+                  <option value="0">Any Lumens</option>
+                  <option value="4000">≥ 4,000 lm</option>
+                  <option value="6000">≥ 6,000 lm</option>
+                  <option value="10000">≥ 10,000 lm</option>
+                  <option value="20000">≥ 20,000 lm</option>
+                </select>
+                <select
+                  aria-label="Filter by maximum throw ratio"
+                  data-testid="filter-throw-select"
+                  value={String(maxThrowFilter)}
+                  onChange={(e) => setMaxThrowFilter(Number(e.target.value) || 0)}
+                  className="rounded border border-white/[0.1] bg-[#15171C] px-1.5 py-1 text-[#F5F6FA]"
+                >
+                  <option value="0">Any Throw</option>
+                  <option value="0.45">UST ≤ 0.45:1</option>
+                  <option value="0.85">Short ≤ 0.85:1</option>
+                  <option value="2">Std ≤ 2.00:1</option>
+                </select>
+                <select
+                  aria-label="Filter by resolution"
+                  data-testid="filter-res-select"
+                  value={selectedResolution}
+                  onChange={(e) => setSelectedResolution(e.target.value)}
+                  className="rounded border border-white/[0.1] bg-[#15171C] px-1.5 py-1 text-[#F5F6FA]"
+                >
+                  <option value="">Any Res</option>
+                  <option value="1920x1080">1920×1080</option>
+                  <option value="1920x1200">1920×1200</option>
+                  <option value="3840x2160">3840×2160</option>
+                </select>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <select
+                  aria-label="Filter by max IDR budget"
+                  data-testid="filter-price-select"
+                  value={String(maxPriceIdrM)}
+                  onChange={(e) => setMaxPriceIdrM(Number(e.target.value) || 0)}
+                  className="rounded border border-white/[0.1] bg-[#15171C] px-1.5 py-0.5 text-[#F5F6FA]"
+                >
+                  <option value="0">Any Price IDR</option>
+                  <option value="50">≤ Rp 50 jt</option>
+                  <option value="150">≤ Rp 150 jt</option>
+                </select>
+                <label className="flex cursor-pointer items-center gap-1 text-[#A6ABB8]">
+                  <input
+                    type="checkbox"
+                    data-testid="filter-include-unpriced"
+                    checked={includeUnpriced}
+                    onChange={(e) => setIncludeUnpriced(e.target.checked)}
+                    className="accent-[#2EE6A6]"
+                  />
+                  Include Unpriced
+                </label>
+              </div>
+
+              {filteredSpecs.length > 0 ? (
+                <>
+                  <select
+                    id="add-projector-model-listbox"
+                    aria-label="Projector Model"
+                    data-testid="add-projector-model-select"
+                    value={safeSpecId}
+                    onChange={(e) => setSpecId(e.target.value)}
+                    className="w-full rounded-lg border border-white/[0.1] bg-[#15171C] px-2 py-1.5 text-[#F5F6FA]"
+                  >
+                    {brandGroupedSpecs.map(([brandName, specs]) => (
+                      <optgroup key={brandName} label={brandName}>
+                        {specs.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.brand} {s.model} · {s.lens} ({s.lumens.toLocaleString()} lm)
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                    {!currentResolved.resolved && (
+                      <span
+                        data-testid="add-projector-unresolved-badge"
+                        className="inline-flex items-center gap-1 rounded-full bg-[#FB7185]/20 px-1.5 py-0.5 font-semibold text-[#FDA4AF]"
+                      >
+                        Unresolved Spec ({specId})
+                      </span>
+                    )}
+                    {selectedSpec.provenance === 'manufacturer-verified' ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#2EE6A6]/15 px-1.5 py-0.5 font-medium text-[#2EE6A6]">
+                        <CheckCircle2 className="h-3 w-3" /> Verified
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#FACC15]/15 px-1.5 py-0.5 font-medium text-[#FDE047]">
+                        <ShieldAlert className="h-3 w-3" /> {selectedSpec.provenance ?? 'estimated'}
+                      </span>
+                    )}
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 ${
+                        selectedPriceSummary.hasIdrQuotes
+                          ? 'bg-[#C084FC]/15 text-[#E9D5FF]'
+                          : 'bg-[#1F222A] text-[#A6ABB8]'
+                      }`}
+                    >
+                      {selectedPriceSummary.label}
+                    </span>
+                    {selectedSpec.status === 'discontinued' && (
+                      <span className="rounded-full bg-[#FB7185]/15 px-1.5 py-0.5 text-[#FB7185]">
+                        Discontinued
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-x-2 gap-y-1 text-[10px] text-[#A6ABB8]">
+                    <span className="text-[#F5F6FA]">
+                      Throw{' '}
+                      {selectedSpec.throwRatioMin === selectedSpec.throwRatioMax
+                        ? `${selectedSpec.throwRatioMin.toFixed(2)}:1 (Fixed)`
+                        : `${selectedSpec.throwRatioMin.toFixed(2)}–${selectedSpec.throwRatioMax.toFixed(2)}:1`}
+                    </span>
+                    <span>·</span>
+                    <span>{selectedSpec.resX}×{selectedSpec.resY}</span>
+                    <span>·</span>
+                    <span>{selectedSpec.powerWatts} W</span>
+                    <span>·</span>
+                    <span>
+                      {selectedSpec.vShiftMaxPct > 0
+                        ? `Optical Shift V ${selectedSpec.vShiftMinPct ?? -selectedSpec.vShiftMaxPct}..+${selectedSpec.vShiftMaxPct}% / H ±${selectedSpec.hShiftMaxPct}%`
+                        : `Fixed Offset ${selectedSpec.projectionOffsetPct ?? (selectedSpec.nativeVOffsetPct ? selectedSpec.nativeVOffsetPct * 2 : 0)}%`}
+                    </span>
+                    <span>·</span>
+                    <span className="text-[#2EE6A6]">
+                      {selectedSpec.control?.pjlink ? 'PJLink' : selectedSpec.control?.rs232 ? 'RS232 Only' : 'Manual'}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <div
+                  data-testid="add-projector-empty-state"
+                  className="rounded-lg border border-dashed border-white/[0.15] bg-[#15171C] px-3 py-2 text-center text-[11px] text-[#A6ABB8]"
+                >
+                  Tidak ada proyektor yang cocok dengan filter pencarian.
+                </div>
+              )}
             </>
           ) : (
             <div className="grid grid-cols-2 gap-2">
               <label className="block">
-                <span className="text-[10px] text-slate-400">Throw Ratio (blank = Unknown)</span>
+                <span className="text-[10px] text-[#A6ABB8]">Throw Ratio (blank = Default)</span>
                 <input
                   type="text"
                   value={customThrowInput}
                   onChange={(e) => setCustomThrowInput(e.target.value)}
-                  placeholder="Unknown (defaults 0.80:1)"
-                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#15171C] px-2 py-1 font-mono text-white"
+                  placeholder="0.80"
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#15171C] px-2 py-1 font-mono text-[#F5F6FA]"
                 />
               </label>
               <label className="block">
-                <span className="text-[10px] text-slate-400">ANSI Lumens (blank = Unknown)</span>
+                <span className="text-[10px] text-[#A6ABB8]">ANSI Lumens (blank = Default)</span>
                 <input
                   type="text"
                   value={customLumensInput}
                   onChange={(e) => setCustomLumensInput(e.target.value)}
-                  placeholder="Unknown (defaults 6000 lm)"
-                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#15171C] px-2 py-1 font-mono text-white"
+                  placeholder={String(customBaselineSpec?.lumens ?? 7000)}
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#15171C] px-2 py-1 font-mono text-[#F5F6FA]"
+                />
+              </label>
+              <label className="block">
+                <span className="text-[10px] text-[#A6ABB8]">Custom Res Width (px)</span>
+                <input
+                  type="number"
+                  data-testid="custom-resx-input"
+                  value={customResXInput}
+                  onChange={(e) => setCustomResXInput(e.target.value)}
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#15171C] px-2 py-1 font-mono text-[#F5F6FA]"
+                />
+              </label>
+              <label className="block">
+                <span className="text-[10px] text-[#A6ABB8]">Custom Res Height (px)</span>
+                <input
+                  type="number"
+                  data-testid="custom-resy-input"
+                  value={customResYInput}
+                  onChange={(e) => setCustomResYInput(e.target.value)}
+                  className="mt-0.5 w-full rounded border border-white/[0.1] bg-[#15171C] px-2 py-1 font-mono text-[#F5F6FA]"
                 />
               </label>
               {unknownSpecFlag && (
-                <p className="col-span-2 text-[10px] text-amber-300">
-                  Spec marked Unknown — using neutral optical estimates until measured specs are entered.
+                <p className="col-span-2 text-[10px] text-[#FDE047]">
+                  Spec marked Custom — uses explicit resolution &amp; custom-free-lens baseline until measured values are entered.
                 </p>
               )}
             </div>
@@ -580,7 +964,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
             </span>
             <select
               data-testid="add-projector-surface-select"
-              value={targetKey}
+              value={safeTargetKey}
               onChange={(e) => {
                 const next = e.target.value;
                 setTargetKey(next);
@@ -707,7 +1091,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
 
         <button
           type="submit"
-          disabled={disabled}
+          disabled={disabled || emptyCatalogSelection}
           data-testid="confirm-add-projector-btn"
           className="flex w-full items-center justify-center gap-1.5 rounded-md bg-[#FF7849] py-2 font-semibold text-[#0C0D10] hover:bg-[#ff8a61] disabled:opacity-40"
         >
