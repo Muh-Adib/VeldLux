@@ -37,6 +37,7 @@ import {
 import {
   computeProjectorBasis,
   computeProjectorFrustumGeometry,
+  resolveProjectedImageSize,
   effectiveHeadLumens,
   effectiveHeadVShiftPct,
   exportResolumeArenaXml,
@@ -307,7 +308,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
       const frustum = computeProjectorFrustumGeometry(pj, project.venue, project.ambientLux);
       const rSpec = resolveProjectorSpec(pj.specId);
       const spec = rSpec.resolved ? rSpec.spec : undefined;
-      return { pj, tel, frustum, spec };
+      return { pj, tel, frustum, imgSize: resolveProjectedImageSize(frustum), spec };
     });
   }, [project.projectors, project.venue, project.ambientLux]);
 
@@ -1007,7 +1008,7 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {headSummaries.map(({ pj, tel, frustum, spec }) => {
+                      {headSummaries.map(({ pj, tel, frustum, imgSize, spec }) => {
                         const grp = project.groups.find((g) => g.id === pj.groupId);
                         const effLm = effectiveHeadLumens(pj);
                         const effVs = effectiveHeadVShiftPct(pj);
@@ -1066,10 +1067,10 @@ export const PlayDock: React.FC<PlayDockProps> = ({
                             <td className="px-2 py-1 font-mono">{tel.axialThrowM.toFixed(2)} m</td>
                             <td className="px-2 py-1 font-mono text-[10px] text-emerald-300">
                               <div>
-                                {frustum.actualBottomWidthM.toFixed(2)}×
-                                {frustum.actualHeightM.toFixed(2)} m
+                                {imgSize.onSurface.widthM.toFixed(2)}×
+                                {imgSize.onSurface.heightM.toFixed(2)} m
                               </div>
-                              <div className="text-slate-400">{frustum.diagInches}&quot;</div>
+                              <div className="text-slate-400">{imgSize.onSurface.diagInches}&quot;</div>
                             </td>
                             <td className="px-2 py-1 font-mono text-[10px]">
                               <div className="text-amber-200">{effLm} lm</div>

@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- _No unreleased changes yet._
+### Fixed
+- Projector screen-size readouts were inconsistent: the viewport HUD showed the nominal frustum (`6.39×3.59 m · 289"`) while the Inspector paired the on-surface footprint width (`7.58×3.95 m`) with the nominal diagonal (`289"`). New pure `resolveProjectedImageSize()` in `@veldlux/core` (with `diagonalInches()`) is now the only source for Inspector and PlayDock; every diagonal equals `round(hypot(w, h))` in inches from the cm-rounded W×H shown. With 4-corner warp on, the on-surface size uses the warp quad. Regression + invariant tests in `packages/core/test/projected-image-size.test.ts`.
+
+### Changed
+- Viewport projector HUD is now compact (identity, `DIGITAL WARP`/clearance status, prev/next and Settings actions). Throw, TR/FOV, size, pitch/yaw, lumen, lux and mm/px live only in the Inspector, which now shows `On-Surface Size` plus a `Nominal` line (and top/bottom width when keystoned).
 
 ## [2.1.0] - 2026-12-11
 

@@ -9,7 +9,6 @@ import {
   computeProjectorFrustumGeometry,
   computeProjectorQuaternion,
   createVenueReceiverMaterial,
-  effectiveHeadLumens,
   ensureDefaultMagicSplashMesh,
   evaluateSurfacePhotometrics,
   extractPartitionSurfaceTriangles,
@@ -2039,8 +2038,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       effectiveProject.venue,
       effectiveProject.ambientLux,
     );
-    const effLm = Math.round(effectiveHeadLumens(pj));
-    return { pj, spec, frustum, effLm };
+    return { pj, spec, frustum };
   }, [effectiveProject, selectedId]);
 
   const hasTransformableSelection = useMemo(() => {
@@ -2504,21 +2502,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               <span className="text-[#A6ABB8]">
                 {selectedProjectorHud.spec.brand} {selectedProjectorHud.spec.model}
               </span>
-              <span className="text-[#2EE6A6]">
-                TR {selectedProjectorHud.pj.throwRatio.toFixed(2)}:1 ({selectedProjectorHud.frustum.fovHorizDeg}°×{selectedProjectorHud.frustum.fovVertDeg}°)
-              </span>
-              <span className="text-[#F5F6FA]">
-                Throw <strong>{selectedProjectorHud.frustum.axialThrowM.toFixed(2)}m</strong>
-              </span>
-              <span className="text-[#2EE6A6]">
-                Size <strong>{selectedProjectorHud.frustum.nominalWidthM.toFixed(2)}×{selectedProjectorHud.frustum.nominalHeightM.toFixed(2)}m</strong> ({selectedProjectorHud.frustum.diagInches}&quot;)
-              </span>
-              <span className="text-[#A6ABB8]">
-                Pitch {selectedProjectorHud.frustum.pitchDeg}° · Yaw {selectedProjectorHud.frustum.yawDeg}° · VShift {selectedProjectorHud.frustum.effectiveVShiftPct}%
-              </span>
-              <span className="text-[#FACC15]">
-                {selectedProjectorHud.effLm} lm → <strong>{selectedProjectorHud.frustum.centerLux} lx</strong> · {selectedProjectorHud.frustum.pixelDensityMmPerPx} mm/px
-              </span>
+              {/* Numeric telemetry (throw, size, lux, mm/px, lumen) lives only in the Inspector. */}
               {(selectedProjectorHud.frustum.activeQuad3D ||
                 (selectedProjectorHud.pj.digitalZoom ?? 1) !== 1) && (
                 <span className="rounded-full bg-[#C084FC]/20 px-2 py-0.5 text-[9px] font-bold text-[#E9D5FF] ring-1 ring-[#C084FC]/45">

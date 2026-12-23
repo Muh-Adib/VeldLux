@@ -16,6 +16,7 @@ import {
   AUDIO_CATALOG,
   auditAudioChain,
   computeProjectorFrustumGeometry,
+  resolveProjectedImageSize,
   effectiveHeadLumens,
   effectiveHeadVShiftPct,
   evaluateLedWallGroup,
@@ -863,6 +864,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   if (pj) {
     const tel = measureHead(pj, project.venue, project.ambientLux);
     const frustum = computeProjectorFrustumGeometry(pj, project.venue, project.ambientLux);
+    const imgSize = resolveProjectedImageSize(frustum);
     const rSpec = resolveProjectorSpec(pj.specId);
     const spec = rSpec.resolved ? rSpec.spec : undefined;
     const activeGroup = pj.groupId ? project.groups.find((g) => g.id === pj.groupId) : undefined;
@@ -1129,10 +1131,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               {tel.centerLux} lx <span className="text-[10px] text-slate-400">({tel.centerNit} nit)</span>
             </div>
           </div>
-          <div>
-            <div className="text-[10px] uppercase text-slate-400">Actual Size / Diag</div>
+          <div data-testid="inspector-image-size">
+            <div className="text-[10px] uppercase text-slate-400">
+              {imgSize.onSurface.basis === 'warp' ? 'On-Surface Size (Warp)' : 'On-Surface Size'}
+            </div>
             <div className="font-mono text-xs font-semibold text-emerald-300">
-              {frustum.actualBottomWidthM.toFixed(2)}×{frustum.actualHeightM.toFixed(2)} m · {frustum.diagInches}&quot;
+              {imgSize.onSurface.widthM.toFixed(2)}×{imgSize.onSurface.heightM.toFixed(2)} m · {imgSize.onSurface.diagInches}&quot;
+            </div>
+            <div
+              data-testid="inspector-nominal-size"
+              title="Nominal frustum at axial throw (throw ÷ throw ratio), datasheet basis"
+              className="font-mono text-[10px] text-slate-400"
+            >
+              Nominal {imgSize.nominal.widthM.toFixed(2)}×{imgSize.nominal.heightM.toFixed(2)} m · {imgSize.nominal.diagInches}&quot;
+              {imgSize.keystoned &&
+                ` · top ${imgSize.onSurface.topWidthM.toFixed(2)} / bottom ${imgSize.onSurface.bottomWidthM.toFixed(2)} m`}
             </div>
           </div>
           <div>

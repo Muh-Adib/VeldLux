@@ -489,6 +489,79 @@ export function sampleLensView13Pt(
   };
 }
 
+const INCHES_PER_METER = 39.3700787;
+
+/** Screen diagonal in whole inches from width × height in metres: `round(hypot(w, h) · 39.37)`. */
+export function diagonalInches(widthM: number, heightM: number): number {
+  return Math.round(Math.hypot(widthM, heightM) * INCHES_PER_METER);
+}
+
+/**
+ * - `nominal`: perpendicular frustum slice at axial throw (width = throw / TR). Datasheet basis.
+ * - `surface`: real footprint of the full raster on the hit surface (keystone/tilt/lens shift).
+ * - `warp`: footprint of the active 4-corner warp quad on the surface.
+ */
+export type ImageSizeBasis = 'nominal' | 'surface' | 'warp';
+
+export interface ImageSizeReadout {
+  basis: ImageSizeBasis;
+  /** Mean of top & bottom edge, rounded to cm. */
+  widthM: number;
+  /** Mean of left & right edge, rounded to cm. */
+  heightM: number;
+  topWidthM: number;
+  bottomWidthM: number;
+  /** Always `diagonalInches(widthM, heightM)` of the rounded values shown. */
+  diagInches: number;
+}
+
+export interface ProjectedImageSize {
+  nominal: ImageSizeReadout;
+  /** What lands on the surface: warp quad when 4-corner warp is on, else the raw footprint. */
+  onSurface: ImageSizeReadout;
+  /** True when top and bottom edges differ by more than 2% (trapezoid). */
+  keystoned: boolean;
+}
+
+const roundCm = (m: number) => Math.round(m * 100) / 100;
+
+function readoutFromQuad(
+  basis: ImageSizeBasis,
+  [sw, se, ne, nw]: readonly [Vec3, Vec3, Vec3, Vec3],
+): ImageSizeReadout {
+  const d = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  const bottomWidthM = roundCm(d(sw, se));
+  const topWidthM = roundCm(d(nw, ne));
+  const widthM = roundCm((d(sw, se) + d(nw, ne)) / 2);
+  const heightM = roundCm((d(sw, nw) + d(se, ne)) / 2);
+  return { basis, widthM, heightM, topWidthM, bottomWidthM, diagInches: diagonalInches(widthM, heightM) };
+}
+
+/**
+ * Single source of truth for every screen-size readout (viewport HUD, Inspector, PlayDock).
+ * Pure: depends only on the frustum geometry passed in.
+ */
+export function resolveProjectedImageSize(
+  frustum: Pick<ProjectorFrustumGeometry, 'nominalWidthM' | 'nominalHeightM' | 'rawCorners3D' | 'activeQuad3D'>,
+): ProjectedImageSize {
+  const nw = roundCm(frustum.nominalWidthM);
+  const nh = roundCm(frustum.nominalHeightM);
+  const nominal: ImageSizeReadout = {
+    basis: 'nominal',
+    widthM: nw,
+    heightM: nh,
+    topWidthM: nw,
+    bottomWidthM: nw,
+    diagInches: diagonalInches(nw, nh),
+  };
+  const onSurface = frustum.activeQuad3D
+    ? readoutFromQuad('warp', frustum.activeQuad3D)
+    : readoutFromQuad('surface', frustum.rawCorners3D);
+  const maxEdge = Math.max(onSurface.topWidthM, onSurface.bottomWidthM, 1e-6);
+  const keystoned = Math.abs(onSurface.topWidthM - onSurface.bottomWidthM) / maxEdge > 0.02;
+  return { nominal, onSurface, keystoned };
+}
+
 export interface ProjectorFrustumGeometry {
   origin: Vec3;
   opticalAxisEnd: Vec3;
@@ -625,7 +698,8 @@ export function computeProjectorFrustumGeometry(
     actualBottomWidthM,
     actualTopWidthM,
     actualHeightM,
-    diagInches: Math.round(Math.hypot(tel.beamWidthM, tel.beamHeightM) * 39.3700787),
+    // Same cm-rounded basis as resolveProjectedImageSize().nominal so every readout agrees
+    diagInches: diagonalInches(roundCm(tel.beamWidthM), roundCm(tel.beamHeightM)),
     fovHorizDeg: Math.round(2 * Math.atan(1 / (2 * tr)) * RAD2DEG * 10) / 10,
     fovVertDeg: Math.round(2 * Math.atan(1 / (2 * tr * aspect)) * RAD2DEG * 10) / 10,
     pitchDeg: head.mountMode === 'nadir' ? -90 : head.pitchDeg,
