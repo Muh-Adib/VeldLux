@@ -12,7 +12,9 @@ import {
 } from './catalogs/infrastructure';
 import { SENSOR_CATALOG } from './catalogs/sensors';
 import { SIGNAL_PROCESSOR_CATALOG, VERIFIED_CABLE_CATALOG } from './catalogs/signalPath';
+import { LED_PROCESSOR_CATALOG, LED_SYSTEM_CABLE_CATALOG, LED_WALL_CATALOG } from './catalogs/ledWall';
 import { FIXTURE_DEFAULTS } from './lighting';
+import { ledWallPlanContext, planLedWallSystem, type LedWallPlanContext } from './ledWall';
 import type {
   AvRigState,
   EquipmentBase,
@@ -187,7 +189,7 @@ function groupProjectors(heads: ProjectorHead[]): Map<string, ProjectorHead[]> {
 export function computeEquipmentInventory(
   fixtures: StageFixture[],
   projectorHeads: ProjectorHead[],
-  options?: { sensors?: SensorHead[]; avRig?: AvRigState; ledWalls?: LedWallGroup[] },
+  options?: { sensors?: SensorHead[]; avRig?: AvRigState; ledWalls?: LedWallGroup[]; ledPlanContext?: LedWallPlanContext },
 ): EquipmentInventory {
   const lines: EquipmentInventoryLine[] = [];
 
@@ -384,6 +386,8 @@ export function computeEquipmentInventory(
     }
   }
 
+  infraCount += appendLedWallLines(lines, options?.ledWalls ?? [], options?.ledPlanContext);
+
   const universes = [
     ...new Set(
       fixtures
@@ -423,13 +427,137 @@ export function computeEquipmentInventory(
  * Every UI panel and handoff exporter (CSV, XLSX, ZIP, Rider, PDF) uses this contract.
  */
 export function buildProjectInventory(
-  project: Pick<VeldLuxProject, 'fixtures' | 'projectors' | 'sensors' | 'avRig' | 'ledWalls'>,
+  project: Pick<VeldLuxProject, 'fixtures' | 'projectors' | 'sensors' | 'avRig' | 'ledWalls'> &
+    Partial<Pick<VeldLuxProject, 'venue' | 'rackPosition' | 'electricalConfig'>>,
 ): EquipmentInventory {
   return computeEquipmentInventory(project.fixtures, project.projectors, {
     sensors: project.sensors,
     avRig: project.avRig,
     ledWalls: project.ledWalls,
+    ledPlanContext: project.venue
+      ? ledWallPlanContext({ venue: project.venue, rackPosition: project.rackPosition, electricalConfig: project.electricalConfig })
+      : undefined,
   });
+}
+
+const DEFAULT_LED_CTX: LedWallPlanContext = {
+  rackPosition: { x: 0, y: 0, z: 0 },
+  voltageV: 220,
+  breakerA: 16,
+  continuousFactor: 0.8,
+};
+
+/**
+ * LED wall BOM: cabinets, processors, distribution units, video/data/power cables, powerCON
+ * connectors and MCB circuits from {@link planLedWallSystem}. Returns the infrastructure count.
+ */
+function appendLedWallLines(
+  lines: EquipmentInventoryLine[],
+  walls: LedWallGroup[],
+  ctx: LedWallPlanContext = DEFAULT_LED_CTX,
+): number {
+  if (walls.length === 0) return 0;
+  const add = new Map<string, EquipmentInventoryLine>();
+  const bump = (key: string, make: () => EquipmentInventoryLine, qty: number, watts = 0, note?: string) => {
+    if (qty <= 0) return;
+    const line = add.get(key) ?? make();
+    line.count += qty;
+    line.totalPowerWatts = Math.round(line.totalPowerWatts + watts);
+    if (note) line.notes = line.notes ? `${line.notes}; ${note}` : note;
+    add.set(key, line);
+  };
+  const blank = (key: string, label: string, category: EquipmentInventoryLine['category'], kind: string, source: string, verified: boolean, unitW = 0): EquipmentInventoryLine => ({
+    key,
+    label,
+    category,
+    kind,
+    count: 0,
+    unitPowerWatts: unitW,
+    totalPowerWatts: 0,
+    totalLumens: null,
+    provenance: verified ? 'estimated:catalog' : 'estimated:defaults',
+    source,
+    unitPriceIdr: null,
+    totalPriceIdr: null,
+    priceLabel: 'Harga belum terverifikasi',
+  });
+  let infra = 0;
+  for (const wall of walls) {
+    const plan = planLedWallSystem(wall, ctx);
+    if (!plan.layout) continue;
+    const cab = LED_WALL_CATALOG[wall.specId]!;
+    const unitW = cab.powerWPerCabinetMax.value ?? 0;
+    bump(
+      `led-wall:${cab.id}`,
+      () => blank(`led-wall:${cab.id}`, `${cab.brand} ${cab.model}`, 'led-wall', cab.id, `packages/core/src/catalogs/ledWall.ts#${cab.id}`, true, unitW),
+      plan.layout.cabinetCount,
+      wall.power !== false ? plan.layout.cabinetCount * unitW : 0,
+      `${wall.name}: ${wall.cols}×${wall.rows} = ${plan.layout.sizeM.w}×${plan.layout.sizeM.h} m, ${plan.layout.totalRes.w}×${plan.layout.totalRes.h} px, ${plan.weight.totalKg ?? '?'} kg`,
+    );
+    const proc = LED_PROCESSOR_CATALOG[plan.processorSpecId];
+    if (proc) {
+      infra += wall.processorCount;
+      bump(
+        `led-processor:${proc.id}`,
+        () => blank(`led-processor:${proc.id}`, `${proc.brand} ${proc.model}`, 'led-processor', proc.id, `packages/core/src/catalogs/ledWall.ts#${proc.id}`, true, proc.powerW?.value ?? 0),
+        wall.processorCount,
+        wall.processorCount * (proc.powerW?.value ?? 0),
+        `${wall.name}: ${plan.summary.portsUsed} data port(s), ${plan.summary.processorsRequired} required`,
+      );
+      const du = proc.distributionUnitId ? LED_PROCESSOR_CATALOG[proc.distributionUnitId] : undefined;
+      if (du && plan.summary.distributionUnits > 0) {
+        infra += plan.summary.distributionUnits;
+        bump(
+          `led-processor:${du.id}`,
+          () => blank(`led-processor:${du.id}`, `${du.brand} ${du.model}`, 'led-processor', du.id, `packages/core/src/catalogs/ledWall.ts#${du.id}`, true),
+          plan.summary.distributionUnits,
+        );
+      }
+    }
+    for (const run of plan.cables) {
+      if (!run.cableSpecId || run.count <= 0) continue;
+      const spec = LED_SYSTEM_CABLE_CATALOG[run.cableSpecId] ?? CABLE_CATALOG[run.cableSpecId];
+      infra += run.count;
+      bump(
+        `cable:${run.cableSpecId}`,
+        () => ({
+          ...blank(
+            `cable:${run.cableSpecId}`,
+            spec ? `${spec.brand} ${spec.model}` : `Cable (${run.cableSpecId})`,
+            'cable',
+            run.cableSpecId!,
+            LED_SYSTEM_CABLE_CATALOG[run.cableSpecId!] ? `packages/core/src/catalogs/ledWall.ts#${run.cableSpecId}` : catalogSourcePath(run.cableSpecId!),
+            spec?.provenance === 'manufacturer-verified',
+          ),
+          ...buildPriceFields(spec?.prices, 0),
+        }),
+        run.count,
+        0,
+        `${wall.name}: ${run.kind} ${run.count}× ≈${run.lengthM} m`,
+      );
+    }
+    const pp = plan.powerPlan;
+    if (pp) {
+      const conn = CABLE_CATALOG[pp.connectorSpecId];
+      const ends = pp.chains.length + Math.max(0, plan.layout.cabinetCount - pp.chains.length);
+      bump(
+        `cable:${pp.connectorSpecId}`,
+        () => blank(`cable:${pp.connectorSpecId}`, conn ? `${conn.brand} ${conn.model}` : pp.connectorSpecId, 'cable', pp.connectorSpecId, catalogSourcePath(pp.connectorSpecId), conn?.provenance === 'manufacturer-verified'),
+        ends,
+        0,
+        `${wall.name}: power-in end of every feeder/link cable`,
+      );
+      bump(
+        `power:led-mcb-${pp.breakerA}a`,
+        () => blank(`power:led-mcb-${pp.breakerA}a`, `MCB circuit ${pp.voltageV} V / ${pp.breakerA} A (LED power chain)`, 'power', `led-mcb-${pp.breakerA}a`, 'packages/core/src/ledWall.ts#planLedPowerChains', false),
+        pp.circuitsRequired,
+        0,
+        `${wall.name}: ${pp.cabinetsPerChain} cab/chain, ≤ ${Math.round(pp.limitA * 10) / 10} A`,
+      );
+    }
+  }
+  lines.push(...add.values());
+  return infra;
 }
 
 /**

@@ -40,7 +40,7 @@ function seededProject(): VeldLuxProject {
   const wall: LedWallGroup = {
     id: 'led-1',
     name: 'LED Wall 1',
-    specId: 'indoor-p26-500x500',
+    specId: 'absen-pl25-pro-v10',
     cols: 4,
     rows: 3,
     origin: { x: -2, y: 0, z: -3 },

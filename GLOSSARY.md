@@ -112,6 +112,18 @@ A batch-placement operation reflecting existing `Projector Head` positions acros
 ### LED Board
 A large-format `Stage Fixture` representing a configurable LED video wall/papan LED, non-shadow-casting, with custom panel dimensions.
 
+### LED Wall
+The only LED-screen scene object (`LedWallGroup`): a cols × rows stack of `LED Cabinet`s with an `LED Processor`, a video source (computer / media server), serpentine data ports and power chains. Origin = bottom-centre of the wall face. _Avoid "LED Board" for new work._
+
+### LED Cabinet (LED Panel)
+One physical LED module (`LedWallSpec`) stacked into an `LED Wall`: brand, model, pixel pitch, cabinet size (mm), pixels per cabinet, weight, max/average power, brightness, max rigging qty — each value `datasheet`, `derived` or `estimated`. "LED Panel" in user language means this cabinet.
+
+### LED Processor
+The sending box / processor (`LedProcessorSpec`, e.g. NovaStar MCTRL4K, Brompton Tessera SX40 + XD) that takes HDMI/DP/SDI from the source and drives cabinets over 1G data ports, each with a datasheet pixel capacity (e.g. 650,000 px at 8-bit). A port's cabinets form one serpentine data chain.
+
+### Power Chain
+Cabinets daisy-chained on one power link from one MCB circuit; length limited by min(connector rating, MCB × continuous factor).
+
 ### Audio Speaker
 A show-audio `Stage Fixture` with nominal SPL at 1 m and horizontal coverage angle, planned alongside lighting so sound and light coverage share one venue layout.
 

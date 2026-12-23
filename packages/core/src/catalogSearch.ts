@@ -23,6 +23,7 @@ import {
 } from './equipmentP0';
 import { SENSOR_CATALOG } from './catalogs/sensors';
 import { SIGNAL_PROCESSOR_CATALOG } from './catalogs/signalPath';
+import { LED_PROCESSOR_CATALOG } from './catalogs/ledWall';
 import type {
   AtmosphereDeviceSpec,
   EquipmentBase,
@@ -231,30 +232,14 @@ function lightingToSearchItem(spec: LightingSpec): CatalogSearchItem {
 }
 
 function ledWallToSearchItem(spec: LedWallSpec): CatalogSearchItem {
-  const isOfficial = /^https?:\/\//i.test(spec.datasheetUrl);
-  const priceSummary = summarizePriceQuotes([]);
+  const base = equipmentToSearchItem(spec);
   const resLabel = `${spec.nativeRes.w}x${spec.nativeRes.h}`;
   return {
-    id: spec.id,
-    category: 'led-wall',
-    brand: spec.brand,
-    model: spec.model,
+    ...base,
     subtitle: `${spec.cabinetSizeMm.w}x${spec.cabinetSizeMm.h}mm pitch ${spec.pixelPitchMm.value ?? '?'}mm`,
-    skus: [],
-    aliases: [],
-    status: 'active',
-    provenance: isOfficial ? 'manufacturer-verified' : 'estimated',
-    verified: isOfficial,
     resolutionLabel: resLabel,
-    hasOpticalShift: false,
-    hasLan: true,
-    hasRs232: false,
-    hasPjlink: false,
-    ports: [{ connector: 'RJ45', direction: 'in', count: 1, signal: 'data', max: spec.processorModel }],
     powerWatts: spec.powerWPerCabinetMax.value ?? null,
-    priceSummary,
-    specSources: spec.datasheetUrl ? [{ url: spec.datasheetUrl, kind: isOfficial ? 'official' : 'in-repo', checkedAt: '2026-12-11' }] : [],
-    searchTokens: [spec.id, spec.brand, spec.model, `${spec.brand}${spec.model}`, 'ledwall', spec.processorModel, resLabel].map(normalizeModelToken),
+    searchTokens: [...base.searchTokens, 'ledwall', 'ledpanel', 'cabinet', resLabel].map(normalizeModelToken),
   };
 }
 
@@ -297,6 +282,7 @@ function getDefaultExtraSearchItems(): CatalogSearchItem[] {
     ...Object.values(POWER_CATALOG),
     ...Object.values(SIGNAL_PROCESSOR_CATALOG),
     ...Object.values(SUPPORTING_EQUIPMENT_CATALOG),
+    ...Object.values(LED_PROCESSOR_CATALOG),
   ];
   return [
     ...equip.map(equipmentToSearchItem),

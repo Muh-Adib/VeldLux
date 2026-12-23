@@ -1,6 +1,7 @@
 import { computeKeystonePixelRetention, resolveProjectorSpec } from './catalog';
 import { buildProjectInventory, type EquipmentInventory } from './equipment';
 import { auditSignalChain, type SignalChainAuditReport } from './signalChain';
+import { planProjectLedWalls } from './ledWall';
 import type { VeldLuxProject } from './types';
 
 export type ProjectQualityWarningCategory =
@@ -9,7 +10,8 @@ export type ProjectQualityWarningCategory =
   | 'blend-tech-mix'
   | 'single-source'
   | 'stale-quote'
-  | 'cable-over-spec';
+  | 'cable-over-spec'
+  | 'led-wall';
 
 export interface ProjectQualityWarning {
   id: string;
@@ -87,6 +89,23 @@ export function collectProjectQualityWarnings(
     }
   }
 
+  // LED wall system: port overload, power chain rating, cable length, input raster, rigging.
+  // The source → processor cable over-length is already reported via the signal audit above.
+  for (const plan of planProjectLedWalls(project)) {
+    plan.issues.forEach((issue, i) => {
+      if (issue.code === 'input-cable-over-length' || issue.severity === 'info') return;
+      warnings.push({
+        id: `qw-led-${plan.wallId}-${issue.code}-${i}`,
+        category: 'led-wall',
+        group: 'signal',
+        severity: issue.severity,
+        badge: LED_ISSUE_BADGES[issue.code] ?? 'LED wall',
+        message: `LED wall "${plan.wallName}": ${issue.message}`,
+        entityId: plan.wallId,
+      });
+    });
+  }
+
   for (const line of inventory.lines) {
     if (line.singleSource) {
       warnings.push({
@@ -114,3 +133,14 @@ export function collectProjectQualityWarnings(
 
   return warnings;
 }
+
+const LED_ISSUE_BADGES: Partial<Record<string, string>> = {
+  'data-port-overload': 'Port LED overload',
+  'input-resolution-exceeded': 'Resolusi > input processor',
+  'data-cable-over-length': 'Kabel data > batas',
+  'trunk-cable-over-length': 'Trunk 10G > batas',
+  'power-chain-over-rating': 'Rantai power > rating',
+  'rigging-over-hang-limit': 'Gantung > max rigging',
+  'unknown-cabinet': 'Spek kabinet tidak dikenal',
+  'unknown-processor': 'Processor tidak dikenal',
+};

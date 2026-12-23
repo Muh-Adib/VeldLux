@@ -17,6 +17,8 @@ import {
 } from './catalogs/infrastructure';
 import { SENSOR_CATALOG } from './catalogs/sensors';
 import { SIGNAL_PROCESSOR_CATALOG } from './catalogs/signalPath';
+import { LED_PROCESSOR_CATALOG, LED_SYSTEM_CABLE_CATALOG, LED_WALL_CATALOG } from './catalogs/ledWall';
+import { resolveLedProcessorId } from './ledWall';
 import type {
   AtmosphereDeviceSpec,
   CableReachRule,
@@ -165,50 +167,7 @@ export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
   },
 };
 
-export const LED_WALL_CATALOG: Record<string, LedWallSpec> = {
-  'indoor-p26-500x500': {
-    id: 'indoor-p26-500x500',
-    brand: 'Absen-Class',
-    model: 'PL2.5 Pro Class (500x500mm P2.6)',
-    datasheetUrl: 'in-repo://catalog/led/indoor-p26-500x500',
-    cabinetSizeMm: { w: 500, h: 500 },
-    nativeRes: { w: 192, h: 192 },
-    pixelPitchMm: { value: 2.6, provenance: 'derived', sourceRef: '500/192' },
-    weightKgPerCabinet: { value: 7.5, provenance: 'datasheet', sourceRef: 'cabinet-spec' },
-    powerWPerCabinetMax: { value: 165, provenance: 'datasheet', sourceRef: 'max-draw-spec' },
-    brightnessNitMax: { value: 1000, provenance: 'datasheet', sourceRef: 'nits-spec' },
-    processorModel: 'Novastar MX40 / MCTRL4K Class',
-    processorBandwidthMbps: { value: 650, provenance: 'datasheet', sourceRef: 'port-bandwidth' },
-  },
-  'outdoor-p39-500x1000': {
-    id: 'outdoor-p39-500x1000',
-    brand: 'ROE-Class',
-    model: 'Touring P3.9 500x1000mm',
-    datasheetUrl: 'in-repo://catalog/led/outdoor-p39-500x1000',
-    cabinetSizeMm: { w: 500, h: 1000 },
-    nativeRes: { w: 128, h: 256 },
-    pixelPitchMm: { value: 3.91, provenance: 'derived', sourceRef: '500/128' },
-    weightKgPerCabinet: { value: 14.5, provenance: 'datasheet', sourceRef: 'cabinet-spec' },
-    powerWPerCabinetMax: { value: 320, provenance: 'datasheet', sourceRef: 'max-draw-spec' },
-    brightnessNitMax: { value: 4500, provenance: 'datasheet', sourceRef: 'nits-spec' },
-    processorModel: 'Brompton SX40 / Tessera Class',
-    processorBandwidthMbps: { value: 1000, provenance: 'datasheet', sourceRef: '10g-uplink' },
-  },
-  'absen-pl25-pro': {
-    id: 'absen-pl25-pro',
-    brand: 'Absen',
-    model: 'Polaris PL2.5 Pro V10 (500x500mm P2.5)',
-    datasheetUrl: 'https://www.usabsen.com/product/pl-series/',
-    cabinetSizeMm: { w: 500, h: 500 },
-    nativeRes: { w: 200, h: 200 },
-    pixelPitchMm: { value: 2.5, provenance: 'datasheet', sourceRef: 'Absen PL2.5 Pro 2.5mm pitch' },
-    weightKgPerCabinet: { value: null, provenance: 'user-provided', sourceRef: 'varies by V2/V10 magnesium frame' },
-    powerWPerCabinetMax: { value: 180, provenance: 'datasheet', sourceRef: 'Absen PL2.5 Pro 540-720 W/m2 max (~135-180 W/panel)' },
-    brightnessNitMax: { value: 1200, provenance: 'datasheet', sourceRef: 'Absen PL2.5 Pro 1200 nits' },
-    processorModel: 'NovaStar / Brompton (cabinet-dependent)',
-    processorBandwidthMbps: { value: 650, provenance: 'derived', sourceRef: '1GbE cabinet link budget' },
-  },
-};
+export { LED_WALL_CATALOG, LED_PROCESSOR_CATALOG, LED_SYSTEM_CABLE_CATALOG } from './catalogs/ledWall';
 
 export const ATMOSPHERE_CATALOG: Record<string, AtmosphereDeviceSpec> = {
   'generic-touring-hazer': {
@@ -261,7 +220,7 @@ export const ATMOSPHERE_CATALOG: Record<string, AtmosphereDeviceSpec> = {
   },
 };
 
-const VALID_PROVENANCE = new Set<FieldProvenance>(['datasheet', 'user-provided', 'derived']);
+const VALID_PROVENANCE = new Set<FieldProvenance>(['datasheet', 'user-provided', 'derived', 'estimated']);
 
 function checkProvenancedField(
   name: string,
@@ -524,14 +483,39 @@ export function validateCatalogProvenance(
   }
   for (const [id, spec] of Object.entries(LED_WALL_CATALOG)) {
     if (!spec.datasheetUrl) errors.push(`LED_WALL_CATALOG.${id}: missing datasheetUrl`);
-    if (requireStrict && !spec.brand.endsWith('-Class') && !isHttpsUrl(spec.datasheetUrl)) {
-      errors.push(`LED_WALL_CATALOG.${id}: real brand entry must have https datasheetUrl`);
+    if (requireStrict && !isHttpsUrl(spec.datasheetUrl)) {
+      errors.push(`LED_WALL_CATALOG.${id}: LED cabinet must have https datasheetUrl`);
     }
     checkProvenancedField(`LED.${id}.pixelPitchMm`, spec.pixelPitchMm, errors);
     checkProvenancedField(`LED.${id}.weightKgPerCabinet`, spec.weightKgPerCabinet, errors);
     checkProvenancedField(`LED.${id}.powerWPerCabinetMax`, spec.powerWPerCabinetMax, errors);
+    checkProvenancedField(`LED.${id}.powerWPerCabinetAvg`, spec.powerWPerCabinetAvg, errors);
     checkProvenancedField(`LED.${id}.brightnessNitMax`, spec.brightnessNitMax, errors);
-    checkProvenancedField(`LED.${id}.processorBandwidthMbps`, spec.processorBandwidthMbps, errors);
+    checkProvenancedField(`LED.${id}.maxHangCount`, spec.maxHangCount, errors);
+    const pitch = spec.pixelPitchMm.value;
+    if (pitch !== null && Math.abs(spec.cabinetSizeMm.w / spec.nativeRes.w - pitch) > 0.05) {
+      errors.push(`LED.${id}: cabinet width / resolution (${(spec.cabinetSizeMm.w / spec.nativeRes.w).toFixed(3)}) disagrees with pixel pitch ${pitch}`);
+    }
+    for (const pid of spec.compatibleProcessorIds) {
+      if (!LED_PROCESSOR_CATALOG[pid]) errors.push(`LED.${id}: unknown compatible processor ${pid}`);
+    }
+  }
+  for (const [id, p] of Object.entries(LED_PROCESSOR_CATALOG)) {
+    const label = `LED_PROCESSOR_CATALOG.${id}`;
+    checkProvenancedField(`${label}.pixelsPerPort`, p.pixelsPerPort, errors);
+    checkProvenancedField(`${label}.pixelsPerPortHighBit`, p.pixelsPerPortHighBit, errors);
+    checkProvenancedField(`${label}.totalPixelCapacity`, p.totalPixelCapacity, errors);
+    checkProvenancedField(`${label}.dataPortLinkMaxM`, p.dataPortLinkMaxM, errors);
+    if (p.provenance !== 'manufacturer-verified' || p.specSources.length === 0) {
+      errors.push(`${label}: LED processors must be manufacturer-verified with specSources`);
+    }
+    if (p.distributionUnitId && !LED_PROCESSOR_CATALOG[p.distributionUnitId]) {
+      errors.push(`${label}: unknown distribution unit ${p.distributionUnitId}`);
+    }
+    const dataOut = p.ports.filter((x) => x.signal === 'data' && x.direction === 'out').reduce((s, x) => s + x.count, 0);
+    if (!p.distributionUnitId && p.role !== 'distribution-unit' && dataOut < p.dataPortCount) {
+      errors.push(`${label}: dataPortCount ${p.dataPortCount} exceeds declared data outputs ${dataOut}`);
+    }
   }
   for (const [id, spec] of Object.entries(ATMOSPHERE_CATALOG)) {
     if (!spec.datasheetUrl) errors.push(`ATMOSPHERE_CATALOG.${id}: missing datasheetUrl`);
@@ -568,6 +552,9 @@ export function validateCatalogProvenance(
         ['SUPPORTING_EQUIPMENT_CATALOG', SUPPORTING_EQUIPMENT_CATALOG],
         ['AUDIO_CATALOG', AUDIO_CATALOG],
         ['SIGNAL_PROCESSOR_CATALOG', SIGNAL_PROCESSOR_CATALOG],
+        ['LED_WALL_CATALOG', LED_WALL_CATALOG],
+        ['LED_PROCESSOR_CATALOG', LED_PROCESSOR_CATALOG],
+        ['LED_SYSTEM_CABLE_CATALOG', LED_SYSTEM_CABLE_CATALOG],
       ],
     },
     options,
@@ -766,6 +753,9 @@ export interface LedWallEvaluation {
   physicalSizeM: { w: number; h: number } | null;
   pixelPitchMm: number | null;
   powerWattsMax: ProvenancedValue<number>;
+  powerWattsAvg: ProvenancedValue<number>;
+  weightKg: number | null;
+  processorSpecId: string;
   processorCount: number;
   mappingValid: boolean;
   valid: boolean;
@@ -822,6 +812,9 @@ export function evaluateLedWallGroup(
       physicalSizeM: null,
       pixelPitchMm: null,
       powerWattsMax: { value: null, provenance: 'user-provided', sourceRef: 'unresolved-spec' },
+      powerWattsAvg: { value: null, provenance: 'user-provided', sourceRef: 'unresolved-spec' },
+      weightKg: null,
+      processorSpecId: resolveLedProcessorId(group),
       processorCount: group.processorCount,
       mappingValid,
       valid: false,
@@ -830,6 +823,8 @@ export function evaluateLedWallGroup(
   }
 
   const maxW = spec.powerWPerCabinetMax.value;
+  const avgW = spec.powerWPerCabinetAvg.value;
+  const kg = spec.weightKgPerCabinet.value;
   return {
     groupId: group.id,
     name: group.name,
@@ -845,6 +840,13 @@ export function evaluateLedWallGroup(
       provenance: spec.powerWPerCabinetMax.provenance,
       sourceRef: `${spec.id} (${cabinetCount} cabinets × max draw)`,
     },
+    powerWattsAvg: {
+      value: avgW !== null ? Math.round(cabinetCount * avgW) : null,
+      provenance: spec.powerWPerCabinetAvg.provenance,
+      sourceRef: `${spec.id} (${cabinetCount} cabinets × average draw)`,
+    },
+    weightKg: kg !== null ? Math.round(cabinetCount * kg * 10) / 10 : null,
+    processorSpecId: resolveLedProcessorId(group),
     processorCount: group.processorCount,
     mappingValid,
     valid: issues.length === 0,
@@ -988,13 +990,13 @@ export function computePowerAndNetworkSummary(
       installedLoadW += evalWall.powerWattsMax.value;
       if (wall.power !== false) operatingLoadW += evalWall.powerWattsMax.value;
     }
-    const spec = LED_WALL_CATALOG[wall.specId];
+    const proc = LED_PROCESSOR_CATALOG[resolveLedProcessorId(wall)];
     for (let p = 0; p < Math.max(0, wall.processorCount); p++) {
       networkDevices.push({
         label: `${wall.name} Processor #${p + 1}`,
-        role: spec?.processorModel ?? 'LED Processor (Unknown spec)',
-        bandwidthHintMbps: spec?.processorBandwidthMbps.value ?? null,
-        provenance: spec ? spec.datasheetUrl : 'unresolved-spec',
+        role: proc ? `${proc.brand} ${proc.model}` : 'LED Processor (Unknown spec)',
+        bandwidthHintMbps: null, // LED data ports carry a proprietary 1G pixel stream, not LAN traffic
+        provenance: proc?.specSources[0]?.url ?? 'unresolved-spec',
       });
     }
   }

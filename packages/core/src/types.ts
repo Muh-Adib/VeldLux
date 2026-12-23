@@ -356,7 +356,8 @@ export type EquipmentCategory =
   | 'atmosphere'
   | 'rigging'
   | 'projection-screen'
-  | 'signal-processor';
+  | 'signal-processor'
+  | 'led-processor';
 
 export interface MainsDrawSpec {
   idle?: number;
@@ -1268,7 +1269,8 @@ export interface ShowCue {
   projectorStates?: Record<string, { power: boolean; pattern?: ProjectorPatternOverlay }>;
 }
 
-export type FieldProvenance = 'datasheet' | 'user-provided' | 'derived';
+/** `estimated` = planning assumption without an opened primary source ("belum diverifikasi"). */
+export type FieldProvenance = 'datasheet' | 'user-provided' | 'derived' | 'estimated';
 
 export interface ProvenancedValue<T> {
   value: T | null;
@@ -1299,30 +1301,121 @@ export interface LightingSpec {
   ipRequired: boolean;
 }
 
-export interface LedWallSpec {
-  id: string;
-  brand: string;
-  model: string;
+/**
+ * LED cabinet ("LED Panel") — one physical module of an LED wall. Every number is read from the
+ * cited manufacturer datasheet (`datasheet`), computed from datasheet values (`derived`, e.g.
+ * W/m² × cabinet area) or marked `estimated` ("belum diverifikasi").
+ */
+export interface LedWallSpec extends EquipmentBase {
+  category: 'led-wall';
   datasheetUrl: string;
-  cabinetSizeMm: { w: number; h: number };
+  /** Cabinet outer size in mm (W × H × D). */
+  cabinetSizeMm: { w: number; h: number; d: number };
+  /** Native pixels per cabinet. */
   nativeRes: { w: number; h: number };
   pixelPitchMm: ProvenancedValue<number>;
   weightKgPerCabinet: ProvenancedValue<number>;
   powerWPerCabinetMax: ProvenancedValue<number>;
+  powerWPerCabinetAvg: ProvenancedValue<number>;
   brightnessNitMax: ProvenancedValue<number>;
-  processorModel: string;
-  processorBandwidthMbps: ProvenancedValue<number>;
+  refreshHz?: ProvenancedValue<number>;
+  ipRating?: string;
+  /** AC operating voltage range (V). */
+  acInputV: { min: number; max: number };
+  /** Datasheet "max rigging qty" (cabinets hung in one vertical column). */
+  maxHangCount: ProvenancedValue<number>;
+  /** Cabinet power in/thru connector as a cable-catalog id; null = not stated on the datasheet. */
+  powerConnectorSpecId: string | null;
+  /** Cabinet data in/out connector; null = not stated on the datasheet. */
+  dataConnector: string | null;
+  /** LED processors whose receiving card is confirmed for this cabinet; [] = not stated (verify with vendor). */
+  compatibleProcessorIds: string[];
+}
+
+/** One video input of an LED processor / sending box. */
+export interface LedProcessorVideoInput {
+  connector: 'HDMI' | 'DisplayPort' | 'SDI' | 'DVI';
+  cableClass: CableClass;
+  count: number;
+  maxFormat: VideoFormatSpec;
+  note?: string;
+}
+
+/**
+ * LED processor / sending box (NovaStar, Brompton, …) or a data distribution unit.
+ * Pixel capacities are per 1G data port at 60 Hz.
+ */
+export interface LedProcessorSpec extends EquipmentBase {
+  category: 'led-processor';
+  role: 'sending-box' | 'processor' | 'distribution-unit';
+  /** 1G data outputs that feed cabinet chains per processor (for SX40 these live on Tessera XD units). */
+  dataPortCount: number;
+  /** Max pixels per data port for 8-bit sources @ 60 Hz. */
+  pixelsPerPort: ProvenancedValue<number>;
+  /** Max pixels per data port for 10/12-bit sources @ 60 Hz. */
+  pixelsPerPortHighBit: ProvenancedValue<number>;
+  /** Max pixels one processor drives. */
+  totalPixelCapacity: ProvenancedValue<number>;
+  /** Largest canvas width/height in pixels. */
+  maxCanvasPx: { w: number; h: number };
+  videoInputs: LedProcessorVideoInput[];
+  /** Max copper run from a data port to the first cabinet. */
+  dataPortLinkMaxM: ProvenancedValue<number>;
+  /** Distribution unit fed by this processor's trunks (SX40 → Tessera XD). */
+  distributionUnitId?: string;
+  /** Data ports per distribution unit. */
+  distributionPortsPerUnit?: number;
+  /** Max copper trunk length processor → distribution unit (Cat6A). */
+  trunkCopperMaxM?: ProvenancedValue<number>;
+  /** Max single-mode fibre trunk length. */
+  trunkFiberMaxM?: ProvenancedValue<number>;
+}
+
+/** Video source feeding an LED wall's processor. */
+export interface LedWallSource {
+  kind: 'media-server' | 'computer';
+  label?: string;
+  /** Optional catalog id (MEDIA_SERVER_CATALOG). */
+  specId?: string;
+  /** World position (m); defaults to the AV rack. */
+  position?: Vec3;
 }
 
 export interface LedWallGroup {
   id: string;
   name: string;
+  /** LED cabinet spec id (LED_WALL_CATALOG). */
   specId: string;
   cols: number;
   rows: number;
+  /** World position (m, Y-up) of the bottom-centre of the wall face. */
   origin: Vec3;
+  /** Yaw about +Y in degrees (0 = wall faces +Z). */
   rotationDeg: number;
+  /** Processors installed (validated against the port/canvas/input plan). */
   processorCount: number;
+  /** LED processor spec id (LED_PROCESSOR_CATALOG); defaults to the first compatible/known processor. */
+  processorSpecId?: string;
+  /** World position of the processor; defaults to the AV rack position. */
+  processorPosition?: Vec3;
+  /** Computer / media server feeding the processor. */
+  source?: LedWallSource;
+  /** Processor input used by the source. Default HDMI. */
+  inputConnector?: 'HDMI' | 'DisplayPort' | 'SDI';
+  /** Source bit depth (8 default; 10/12 halves NovaStar port capacity). */
+  bitDepth?: 8 | 10 | 12;
+  /** Refresh in Hz (default 60). */
+  refreshHz?: number;
+  /** Serpentine direction for data and power chains (default 'columns'). */
+  chainOrder?: 'columns' | 'rows';
+  /** Manual override: cabinets per data port (validated against port capacity). */
+  cabinetsPerDataPort?: number;
+  /** Manual override: cabinets per power chain (validated against connector / MCB rating). */
+  cabinetsPerPowerChain?: number;
+  /** Power link connector (cable-catalog id). Default powerCON TRUE1 NAC3F-TRUE1-S (16 A). */
+  powerConnectorSpecId?: string;
+  /** Mounting: hung from truss (checks max hang count) or ground-stacked. Default 'hung'. */
+  mounting?: 'hung' | 'ground-stacked';
   power?: boolean;
   /** Unified scene item: optional organisational ScreenGroup id ('' / undefined = independent). */
   groupId?: string;
