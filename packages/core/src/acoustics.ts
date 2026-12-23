@@ -283,7 +283,7 @@ export function sampleAcousticSplGrid(
     ampWattsAvailable?: number;
   } = {},
 ): AcousticSimulationReport {
-  const speakers = project.fixtures.filter((f) => f.kind === 'audio-speaker');
+  const speakers = project.fixtures.filter((f) => f.kind === 'speaker');
   const activeSpeakers = speakers.filter((f) => f.power);
   const defaultOffset =
     options.earHeightOffsetM ??
@@ -406,7 +406,7 @@ export function auditAudioChain(
   project: VeldLuxProject,
   options: AudioChainAuditOptions = {},
 ): AudioChainAuditReport {
-  const speakers = project.fixtures.filter((f) => f.kind === 'audio-speaker');
+  const speakers = project.fixtures.filter((f) => f.kind === 'speaker');
   const findings: AudioAuditFinding[] = [];
   const ampSpec = options.amplifierSpecId ? AUDIO_CATALOG[options.amplifierSpecId] : undefined;
 
@@ -869,7 +869,7 @@ export function summarizeAudienceZoneAcoustics(
   const operatingLevelDb = typeof options.operatingLevelDb === 'number' ? Math.min(0, options.operatingLevelDb) : 0;
   const zoneDefs = project.audienceZones ?? [];
   const testPointDefs = project.audienceTestPoints ?? [];
-  const activeSpeakers = project.fixtures.filter((f) => f.kind === 'audio-speaker' && f.power);
+  const activeSpeakers = project.fixtures.filter((f) => f.kind === 'speaker' && f.power);
 
   const zones: AudienceZoneAcousticSummary[] = zoneDefs.map((z) => {
     if (activeSpeakers.length === 0) {

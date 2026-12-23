@@ -18,7 +18,7 @@ export type SceneItemKind = 'projector' | 'fixture' | 'led-wall';
 export interface SceneItem {
   id: string;
   kind: SceneItemKind;
-  /** Fixture kind (e.g. 'led-par', 'fog-machine'), or 'projector' / 'led-wall'. */
+  /** Fixture kind (e.g. 'led-par', 'fog'), or 'projector' / 'led-wall'. */
   subKind: string;
   name: string;
   /** World-space anchor in meters (projector/fixture position, LED wall origin). */

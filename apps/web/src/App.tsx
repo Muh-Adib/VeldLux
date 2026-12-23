@@ -1261,7 +1261,7 @@ export const App: React.FC = () => {
           id,
           name: `${kind.toUpperCase()}-${project.fixtures.length + 1}`,
           kind,
-          position: { x: cx, y: kind === 'fog-machine' ? 0.35 : 3.8, z: cz },
+          position: { x: cx, y: kind === 'fog' || kind === 'hazer' ? 0.35 : 3.8, z: cz },
           target: { x: cx, y: 0.1, z: cz - 1.5 },
         },
       ],

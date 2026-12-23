@@ -22,7 +22,7 @@ test('Lighting & FX items share projector item actions in Scene Layers', async (
   await expect(rows).toHaveCount(before + 3);
 
   const parRow = fx.locator('[data-testid^="scene-item-row-fx-led-par-"]').last();
-  const fogRow = fx.locator('[data-testid^="scene-item-row-fx-fog-machine-"]').last();
+  const fogRow = fx.locator('[data-testid^="scene-item-row-fx-fog-"]').last();
   const ledRow = fx.locator('[data-testid^="scene-item-row-led-"]').last();
   await expect(ledRow).toContainText('LED Wall');
 

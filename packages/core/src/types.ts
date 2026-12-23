@@ -159,15 +159,99 @@ export type ProjectorPatternOverlay =
   | 'checkerboard'
   | 'crosshair';
 
-export type FixtureKind =
-  | 'led-par'
-  | 'led-panel'
-  | 'fountain-wash'
-  | 'moving-head'
-  | 'fog-machine'
-  | 'led-board'
-  | 'audio-speaker'
-  | 'dmx-dimmer';
+/**
+ * ADR-0006 production taxonomy. Five categories; every placeable kind maps to one.
+ * Display kinds (`projector`, `led-wall`) live in their own collections.
+ */
+export type ProductionCategory = 'display' | 'lighting' | 'atmosphere' | 'audio' | 'control-power';
+
+/** Aimable devices stored in `project.fixtures` (Lighting, Atmosphere, Audio). */
+export const FIXTURE_KINDS = ['led-par', 'wash', 'moving-head', 'fog', 'hazer', 'speaker'] as const;
+export type FixtureKind = (typeof FIXTURE_KINDS)[number];
+
+/** Control & Power devices stored in `project.controlDevices`. */
+export const CONTROL_POWER_KINDS = [
+  'lighting-console',
+  'dmx-node',
+  'dmx-splitter',
+  'dimmer-pack',
+  'power-distro',
+] as const;
+export type ControlPowerKind = (typeof CONTROL_POWER_KINDS)[number];
+
+export type ProductionKind = 'projector' | 'led-wall' | FixtureKind | ControlPowerKind;
+
+export const PRODUCTION_KIND_CATEGORY: Readonly<Record<ProductionKind, ProductionCategory>> = {
+  projector: 'display',
+  'led-wall': 'display',
+  'led-par': 'lighting',
+  wash: 'lighting',
+  'moving-head': 'lighting',
+  fog: 'atmosphere',
+  hazer: 'atmosphere',
+  speaker: 'audio',
+  'lighting-console': 'control-power',
+  'dmx-node': 'control-power',
+  'dmx-splitter': 'control-power',
+  'dimmer-pack': 'control-power',
+  'power-distro': 'control-power',
+};
+
+export function productionCategoryOf(kind: ProductionKind): ProductionCategory {
+  return PRODUCTION_KIND_CATEGORY[kind];
+}
+
+/** Datasheet power link-through data (powerCON TRUE1 / IEC in → out). */
+export interface PowerLinkSpec {
+  inputConnector: string;
+  /** Power output connector; null = datasheet lists no power output (cannot be chained onward). */
+  outputConnector: string | null;
+  /** Max units in one power chain at a nominal voltage. */
+  linkMaxUnits?: Array<{ voltageV: number; units: ProvenancedValue<number> }>;
+  /** Datasheet current draw at a nominal voltage. */
+  currentA?: Array<{ voltageV: number; amps: ProvenancedValue<number> }>;
+}
+
+/** Placed Control & Power device (console, node, splitter, dimmer pack, distro). */
+export interface ControlPowerDevice {
+  id: string;
+  name: string;
+  kind: ControlPowerKind;
+  specId?: string;
+  position: Vec3;
+  power?: boolean;
+  /** Universe carried by each DMX output port, e.g. `{ 'dmx-out-1': 1 }`. */
+  portUniverses?: Record<string, number>;
+  /** Dimmer pack patch (DMX receiver). */
+  dmxUniverse?: number;
+  dmxAddress?: number;
+  dmxModeName?: string;
+  dmxPatchManual?: boolean;
+  /** 120 Ω terminator plugged into this device's `dmx-thru`. */
+  dmxTerminated?: boolean;
+  groupId?: string;
+  locked?: boolean;
+  hidden?: boolean;
+}
+
+export type ProductionCableKind = 'dmx' | 'power';
+
+export interface CableEndpoint {
+  itemId: string;
+  port: string;
+}
+
+/** A real DMX or mains cable between two device ports (ADR-0006). */
+export interface ProductionCable {
+  id: string;
+  kind: ProductionCableKind;
+  from: CableEndpoint;
+  to: CableEndpoint;
+  /** Measured/planned length (m); estimated from positions when absent. */
+  lengthM?: number;
+  /** Optional CABLE_CATALOG id (connector rating / reach). */
+  specId?: string;
+}
 
 export interface Box3Bounds {
   min: Vec3;
@@ -829,11 +913,13 @@ export interface StageFixture {
   powerWatts: number;
   /** Fog machines never cast spotlight shadows (prevents FIXTURE SHADOWS warnings) */
   castsShadow: boolean;
-  /** Custom dimensions for LED Panel (meters) */
-  panelSize?: { widthM: number; heightM: number };
-  /** DMX start address + universe for real show-control planning (1..512 per universe). */
+  /** Patch: DMX start address + universe (1..512 per universe). */
   dmxAddress?: number;
   dmxUniverse?: number;
+  /** Patch set by the operator; auto-patch keeps it. */
+  dmxPatchManual?: boolean;
+  /** 120 Ω terminator plugged into this fixture's `dmx-thru` (end of a DMX segment). */
+  dmxTerminated?: boolean;
   /** Optional A04 DeviceSpec catalog ID, DMX mode, optical field angle, datasheet lumens (null = Unknown), and IP flag. */
   specId?: string;
   dmxModeName?: string;
@@ -1010,6 +1096,10 @@ export interface VeldLuxProject {
   electricalConfig?: ElectricalConfig;
   /** Persistent AV rack / signal origin position (meters, world 1:1 Y-up) used for cable run estimation. */
   rackPosition?: Vec3;
+  /** ADR-0006: Control & Power devices (consoles, nodes, splitters, dimmer packs, distros). */
+  controlDevices?: ControlPowerDevice[];
+  /** ADR-0006: real DMX and power cables between device ports. */
+  cables?: ProductionCable[];
 }
 
 export interface SensorSpec extends EquipmentBase {
@@ -1187,6 +1277,31 @@ export interface PowerDistroSpec extends EquipmentBase {
   outlets: number;
 }
 
+/** ADR-0006 Control & Power catalog entry (console, node, splitter, dimmer pack, distro). */
+export interface ControlPowerSpec extends EquipmentBase {
+  category: 'control-device' | 'power';
+  kind: ControlPowerKind;
+  /** Physical DMX output ports (`dmx-out-1..N`). For splitters: isolated outputs. */
+  dmxOutputPorts: number;
+  /** Physical DMX input ports (`dmx-in`). */
+  dmxInputPorts: number;
+  /** Datasheet lists a DMX THRU / link (`dmx-thru`). */
+  dmxThru: boolean;
+  /** Max universes the device can output (null = not stated on datasheet). */
+  universesMax: ProvenancedValue<number>;
+  rdm: boolean | null;
+  optoIsolated: boolean | null;
+  /** DMX receiver footprint options (dimmer packs). */
+  dmxModes?: DmxModeSpec[];
+  /** Distro circuits (`circuit-1..N`): MCB rating and phase. */
+  circuits?: Array<{ breakerA: number; phase: 'L1' | 'L2' | 'L3' }>;
+  /** Distro supply rating per phase (A). */
+  supplyCurrentA?: ProvenancedValue<number>;
+  /** Dimmer pack total output load (A). */
+  maxLoadA?: ProvenancedValue<number>;
+  powerLink?: PowerLinkSpec;
+}
+
 export interface ControlDeviceSpec extends EquipmentBase {
   category: 'control-device';
   serialPortCount: number;
@@ -1297,6 +1412,9 @@ export interface LightingSpec {
   tiltRangeDeg: [number, number] | null;
   dmxModes: DmxModeSpec[] | null;
   ipRequired: boolean;
+  /** Datasheet power link-through (absent = unverified). */
+  powerLink?: PowerLinkSpec;
+  specSources?: SpecSource[];
 }
 
 export interface LedWallSpec {
@@ -1350,6 +1468,7 @@ export interface AtmosphereDeviceSpec {
   powerWattsMax: ProvenancedValue<number>;
   coverageRadiusM: number;
   fogDensityModelHint: number | null;
+  powerLink?: PowerLinkSpec;
 }
 
 export interface StageDatum {

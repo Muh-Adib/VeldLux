@@ -12,9 +12,12 @@ import {
 } from './catalogs/infrastructure';
 import { SENSOR_CATALOG } from './catalogs/sensors';
 import { SIGNAL_PROCESSOR_CATALOG, VERIFIED_CABLE_CATALOG } from './catalogs/signalPath';
+import { CONTROL_POWER_CATALOG } from './catalogs/controlPower';
 import { FIXTURE_DEFAULTS } from './lighting';
 import type {
   AvRigState,
+  ControlPowerDevice,
+  ProductionCable,
   EquipmentBase,
   EquipmentCategory,
   FixtureKind,
@@ -98,17 +101,14 @@ export interface EquipmentInventory {
 
 const FIXTURE_LABELS: Record<FixtureKind, string> = {
   'led-par': 'LED PAR',
-  'led-panel': 'LED Panel / Wall',
-  'fountain-wash': 'Fountain Wash',
+  wash: 'Wash',
   'moving-head': 'Moving Head',
-  'fog-machine': 'Fog Machine',
-  'led-board': 'LED Board',
-  'audio-speaker': 'Audio Speaker',
-  'dmx-dimmer': 'DMX Dimmer',
+  fog: 'Fog Machine',
+  hazer: 'Hazer',
+  speaker: 'Speaker',
 };
 
-const fixtureProvenance = (kind: FixtureKind): EquipmentProvenance =>
-  kind === 'led-panel' ? 'estimated:defaults' : 'estimated:defaults';
+const fixtureProvenance = (_kind: FixtureKind): EquipmentProvenance => 'estimated:defaults';
 
 function buildPriceFields(prices: PriceQuote[] | undefined, count: number): Pick<
   EquipmentInventoryLine,
@@ -187,7 +187,13 @@ function groupProjectors(heads: ProjectorHead[]): Map<string, ProjectorHead[]> {
 export function computeEquipmentInventory(
   fixtures: StageFixture[],
   projectorHeads: ProjectorHead[],
-  options?: { sensors?: SensorHead[]; avRig?: AvRigState; ledWalls?: LedWallGroup[] },
+  options?: {
+    sensors?: SensorHead[];
+    avRig?: AvRigState;
+    ledWalls?: LedWallGroup[];
+    controlDevices?: ControlPowerDevice[];
+    cables?: ProductionCable[];
+  },
 ): EquipmentInventory {
   const lines: EquipmentInventoryLine[] = [];
 
@@ -241,11 +247,11 @@ export function computeEquipmentInventory(
 
   for (const [kind, fxs] of groupFixtures(fixtures)) {
     const audioCataloged =
-      kind === 'audio-speaker'
+      kind === 'speaker'
         ? fxs.filter((f) => Boolean(f.specId && AUDIO_CATALOG[f.specId]))
         : [];
     const genericFxs =
-      kind === 'audio-speaker'
+      kind === 'speaker'
         ? fxs.filter((f) => !(f.specId && AUDIO_CATALOG[f.specId]))
         : fxs;
 
@@ -384,6 +390,63 @@ export function computeEquipmentInventory(
     }
   }
 
+  // ADR-0006: Control & Power devices and real DMX / power cables.
+  const deviceGroups = new Map<string, ControlPowerDevice[]>();
+  for (const d of options?.controlDevices ?? []) {
+    const key = d.specId ?? `unresolved:${d.kind}`;
+    deviceGroups.set(key, [...(deviceGroups.get(key) ?? []), d]);
+  }
+  for (const [key, group] of deviceGroups) {
+    const spec = CONTROL_POWER_CATALOG[key];
+    const unitWatts = spec?.mainsDrawW?.max ?? spec?.powerW?.value ?? 0;
+    const powered = group.filter((d) => d.power !== false).length;
+    infraCount += group.length;
+    lines.push({
+      key: `control-power:${key}`,
+      label: spec ? `${spec.brand} ${spec.model}` : `${group[0].kind} (spec belum dipilih)`,
+      category: spec?.category ?? 'control-device',
+      kind: spec?.kind ?? group[0].kind,
+      count: group.length,
+      unitPowerWatts: unitWatts,
+      totalPowerWatts: Math.round(powered * unitWatts),
+      totalLumens: null,
+      provenance: spec?.provenance === 'manufacturer-verified' ? 'estimated:catalog' : 'estimated:defaults',
+      source: spec ? `packages/core/src/catalogs/controlPower.ts#${key}` : 'unresolved-spec',
+      notes: spec?.notes,
+      ...buildPriceFields(spec?.prices, group.length),
+    });
+  }
+  const prodCableGroups = new Map<string, ProductionCable[]>();
+  for (const c of options?.cables ?? []) {
+    const key = c.specId && CABLE_CATALOG[c.specId] ? `cable:${c.specId}` : `production-cable:${c.kind}`;
+    prodCableGroups.set(key, [...(prodCableGroups.get(key) ?? []), c]);
+  }
+  for (const [key, group] of prodCableGroups) {
+    const specId = key.startsWith('cable:') ? key.slice('cable:'.length) : undefined;
+    const spec = specId ? CABLE_CATALOG[specId] : undefined;
+    const existing = lines.find((l) => l.key === key);
+    infraCount += group.length;
+    if (existing) {
+      existing.count += group.length;
+      continue;
+    }
+    const kind = group[0].kind;
+    lines.push({
+      key,
+      label: spec ? `${spec.brand} ${spec.model}` : kind === 'dmx' ? 'DMX cable (120 Ω, XLR)' : 'Power link cable',
+      category: 'cable',
+      kind: specId ?? kind,
+      count: group.length,
+      unitPowerWatts: 0,
+      totalPowerWatts: 0,
+      totalLumens: null,
+      provenance: spec?.provenance === 'manufacturer-verified' ? 'estimated:catalog' : 'estimated:defaults',
+      source: spec ? catalogSourcePath(specId!) : 'packages/core/src/productionRig.ts',
+      notes: `${Math.round(group.reduce((s, c) => s + (c.lengthM ?? 0), 0))} m planned (explicit lengths only)`,
+      ...buildPriceFields(spec?.prices, group.length),
+    });
+  }
+
   const universes = [
     ...new Set(
       fixtures
@@ -423,12 +486,14 @@ export function computeEquipmentInventory(
  * Every UI panel and handoff exporter (CSV, XLSX, ZIP, Rider, PDF) uses this contract.
  */
 export function buildProjectInventory(
-  project: Pick<VeldLuxProject, 'fixtures' | 'projectors' | 'sensors' | 'avRig' | 'ledWalls'>,
+  project: Pick<VeldLuxProject, 'fixtures' | 'projectors' | 'sensors' | 'avRig' | 'ledWalls' | 'controlDevices' | 'cables'>,
 ): EquipmentInventory {
   return computeEquipmentInventory(project.fixtures, project.projectors, {
     sensors: project.sensors,
     avRig: project.avRig,
     ledWalls: project.ledWalls,
+    controlDevices: project.controlDevices,
+    cables: project.cables,
   });
 }
 

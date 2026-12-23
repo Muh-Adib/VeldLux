@@ -17,7 +17,10 @@ import {
 } from './catalogs/infrastructure';
 import { SENSOR_CATALOG } from './catalogs/sensors';
 import { SIGNAL_PROCESSOR_CATALOG } from './catalogs/signalPath';
+import { CONTROL_POWER_CATALOG } from './catalogs/controlPower';
 import type {
+  ControlPowerSpec,
+  PowerLinkSpec,
   AtmosphereDeviceSpec,
   CableReachRule,
   CableSpec,
@@ -36,6 +39,11 @@ import type {
 } from './types';
 
 const POWER_HEADROOM_PCT = 20;
+
+/** ADR-0006 research §7 (accessed 2026-12-24). */
+const CHAUVET_R2X_LINK_REF =
+  'Chauvet Rogue R2X Wash product page: "4 units @ 120 V; 7 units @ 208 V; 8 units @ 230 V" (QRG Rev3 snippet says 9 @ 230 V, unverified)';
+const SLIMPAR_Q12_LINK_REF = 'Chauvet DJ SlimPAR Q12 BT: "Power Linking: 11 units @ 120 V; 20 units @ 230 V"';
 
 export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
   'generic-led-par-rgbw': {
@@ -80,7 +88,7 @@ export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
     id: 'generic-fountain-wash',
     brand: 'IP65-Wash-Class',
     model: 'Architectural Flood IP65',
-    category: 'fountain-wash',
+    category: 'wash',
     datasheetUrl: 'in-repo://catalog/lighting/generic-fountain-wash',
     lumens: { value: 6200, provenance: 'datasheet', sourceRef: 'manufacturer-photometry' },
     powerWattsMax: { value: 180, provenance: 'datasheet', sourceRef: 'manufacturer-electrical' },
@@ -96,7 +104,7 @@ export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
     id: 'unknown-lumens-fixture',
     brand: 'Unverified',
     model: 'Custom Unmeasured Fixture (Unknown Lumens)',
-    category: 'fountain-wash',
+    category: 'wash',
     datasheetUrl: 'in-repo://catalog/lighting/unknown-lumens-fixture',
     lumens: { value: null, provenance: 'user-provided', sourceRef: 'missing-datasheet' },
     powerWattsMax: { value: 220, provenance: 'user-provided', sourceRef: 'operator-input' },
@@ -107,22 +115,6 @@ export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
     tiltRangeDeg: null,
     dmxModes: [{ name: '4ch-Basic', channelCount: 4 }],
     ipRequired: false,
-  },
-  'generic-dmx-dimmer-node': {
-    id: 'generic-dmx-dimmer-node',
-    brand: 'Touring-Node-Class',
-    model: '6ch Dimmer / Art-Net Node',
-    category: 'dmx-dimmer',
-    datasheetUrl: 'in-repo://catalog/lighting/generic-dmx-dimmer-node',
-    lumens: { value: null, provenance: 'datasheet', sourceRef: 'not-applicable-controller' },
-    powerWattsMax: { value: 1200, provenance: 'datasheet', sourceRef: 'manufacturer-electrical' },
-    beamAngleDeg: { value: null, provenance: 'datasheet', sourceRef: 'not-applicable-controller' },
-    fieldAngleDeg: { value: null, provenance: 'datasheet', sourceRef: 'not-applicable-controller' },
-    colorSystem: 'fixed',
-    panRangeDeg: null,
-    tiltRangeDeg: null,
-    dmxModes: [{ name: '6ch-Dimmer', channelCount: 6 }],
-    ipRequired: true,
   },
   'chauvet-rogue-r2x-wash': {
     id: 'chauvet-rogue-r2x-wash',
@@ -139,10 +131,62 @@ export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
     tiltRangeDeg: [0, 270],
     dmxModes: [
       { name: '15ch-Basic', channelCount: 15 },
+      { name: '17ch', channelCount: 17 },
       { name: '22ch-Standard', channelCount: 22 },
+      { name: '33ch', channelCount: 33 },
+      { name: '33ch-MS', channelCount: 33 },
+      { name: '54ch', channelCount: 54 },
+      { name: '54ch-MS', channelCount: 54 },
       { name: '56ch-5ZonePixel', channelCount: 56 },
     ],
     ipRequired: true,
+    powerLink: {
+      inputConnector: 'powerCON',
+      outputConnector: 'powerCON',
+      linkMaxUnits: [
+        { voltageV: 120, units: { value: 4, provenance: 'datasheet', sourceRef: CHAUVET_R2X_LINK_REF } },
+        { voltageV: 208, units: { value: 7, provenance: 'datasheet', sourceRef: CHAUVET_R2X_LINK_REF } },
+        { voltageV: 230, units: { value: 8, provenance: 'datasheet', sourceRef: CHAUVET_R2X_LINK_REF } },
+      ],
+      currentA: [
+        { voltageV: 120, amps: { value: 2.85, provenance: 'datasheet', sourceRef: 'Chauvet R2X Wash 342 W, 2.85 A @ 120 V' } },
+        { voltageV: 208, amps: { value: 1.631, provenance: 'datasheet', sourceRef: 'Chauvet R2X Wash 338 W, 1.631 A @ 208 V' } },
+        { voltageV: 230, amps: { value: 1.488, provenance: 'datasheet', sourceRef: 'Chauvet R2X Wash 344 W, 1.488 A @ 230 V' } },
+      ],
+    },
+    specSources: [{ url: 'https://chauvetprofessional.com/product/rogue-r2x-wash/', kind: 'official', checkedAt: '2026-12-24' }],
+  },
+  'chauvet-slimpar-q12-bt': {
+    id: 'chauvet-slimpar-q12-bt',
+    brand: 'Chauvet DJ',
+    model: 'SlimPAR Q12 BT (12x RGBA LED PAR)',
+    category: 'led-par',
+    datasheetUrl: 'https://www.chauvetdj.com/products/slimpar-q12-bt/',
+    lumens: { value: null, provenance: 'datasheet', sourceRef: 'not published on product page' },
+    powerWattsMax: { value: 48, provenance: 'datasheet', sourceRef: 'Chauvet DJ SlimPAR Q12 BT 48 W, .3 A @ 230 V' },
+    beamAngleDeg: { value: null, provenance: 'datasheet', sourceRef: 'not published on product page' },
+    fieldAngleDeg: { value: null, provenance: 'datasheet', sourceRef: 'not published on product page' },
+    colorSystem: 'rgb',
+    panRangeDeg: null,
+    tiltRangeDeg: null,
+    dmxModes: [
+      { name: '12ch', channelCount: 12 },
+      { name: '4ch', channelCount: 4 },
+    ],
+    ipRequired: false,
+    powerLink: {
+      inputConnector: 'unverified',
+      outputConnector: 'unverified',
+      linkMaxUnits: [
+        { voltageV: 120, units: { value: 11, provenance: 'datasheet', sourceRef: SLIMPAR_Q12_LINK_REF } },
+        { voltageV: 230, units: { value: 20, provenance: 'datasheet', sourceRef: SLIMPAR_Q12_LINK_REF } },
+      ],
+      currentA: [
+        { voltageV: 120, amps: { value: 0.7, provenance: 'datasheet', sourceRef: 'Chauvet DJ SlimPAR Q12 BT 49 W, .7 A @ 120 V' } },
+        { voltageV: 230, amps: { value: 0.3, provenance: 'datasheet', sourceRef: 'Chauvet DJ SlimPAR Q12 BT 48 W, .3 A @ 230 V' } },
+      ],
+    },
+    specSources: [{ url: 'https://www.chauvetdj.com/products/slimpar-q12-bt/', kind: 'official', checkedAt: '2026-12-24' }],
   },
   'robe-robin-ledbeam-150': {
     id: 'robe-robin-ledbeam-150',
@@ -365,6 +409,52 @@ function auditReachRules(label: string, rules: CableReachRule[] | undefined, err
   }
 }
 
+function auditPowerLink(label: string, link: PowerLinkSpec | undefined, errors: string[]): void {
+  if (!link) return;
+  if (!link.inputConnector?.trim()) errors.push(`${label}: inputConnector required`);
+  for (const [i, e] of (link.linkMaxUnits ?? []).entries()) {
+    checkProvenancedField(`${label}.linkMaxUnits[${i}]`, e.units, errors);
+    if (!(e.voltageV > 0)) errors.push(`${label}.linkMaxUnits[${i}]: voltageV must be > 0`);
+    if (e.units.value !== null && (!Number.isInteger(e.units.value) || e.units.value < 1)) {
+      errors.push(`${label}.linkMaxUnits[${i}]: units must be an integer >= 1`);
+    }
+  }
+  for (const [i, e] of (link.currentA ?? []).entries()) {
+    checkProvenancedField(`${label}.currentA[${i}]`, e.amps, errors);
+    if (!(e.voltageV > 0)) errors.push(`${label}.currentA[${i}]: voltageV must be > 0`);
+  }
+}
+
+/** ADR-0006: Control & Power entries — port counts, kind/category parity, circuit sanity. */
+export function auditControlPowerCatalog(catalog: Record<string, ControlPowerSpec>): string[] {
+  const errors: string[] = [];
+  for (const [id, s] of Object.entries(catalog)) {
+    const label = `CONTROL_POWER_CATALOG.${id}`;
+    if (s.id !== id) errors.push(`${label}: id mismatch`);
+    for (const n of [s.dmxOutputPorts, s.dmxInputPorts]) {
+      if (!Number.isInteger(n) || n < 0) errors.push(`${label}: DMX port counts must be integers >= 0`);
+    }
+    checkProvenancedField(`${label}.universesMax`, s.universesMax, errors);
+    if (s.maxLoadA) checkProvenancedField(`${label}.maxLoadA`, s.maxLoadA, errors);
+    if (s.supplyCurrentA) checkProvenancedField(`${label}.supplyCurrentA`, s.supplyCurrentA, errors);
+    auditPowerLink(`${label}.powerLink`, s.powerLink, errors);
+    if ((s.kind === 'lighting-console' || s.kind === 'dmx-node' || s.kind === 'dmx-splitter') && s.dmxOutputPorts < 1) {
+      errors.push(`${label}: ${s.kind} needs at least one DMX output`);
+    }
+    if (s.kind === 'power-distro') {
+      if (s.category !== 'power') errors.push(`${label}: power-distro must use category 'power'`);
+      if (!s.circuits?.length) errors.push(`${label}: power-distro needs circuits[]`);
+      for (const c of s.circuits ?? []) if (!(c.breakerA > 0)) errors.push(`${label}: circuit breakerA must be > 0`);
+    } else if (s.category !== 'control-device') {
+      errors.push(`${label}: ${s.kind} must use category 'control-device'`);
+    }
+    if (s.provenance === 'manufacturer-verified' && s.specSources.length === 0) {
+      errors.push(`${label}: manufacturer-verified entry missing specSources`);
+    }
+  }
+  return errors;
+}
+
 /**
  * Cable / signal-processor specific consistency: reach tiers cite datasheets, the cable's
  * `maxLengthM` equals its longest tier, connector ampacity is finite, and a processor's
@@ -522,6 +612,11 @@ export function validateCatalogProvenance(
     checkProvenancedField(`LIGHTING.${id}.beamAngleDeg`, spec.beamAngleDeg, errors);
     checkProvenancedField(`LIGHTING.${id}.fieldAngleDeg`, spec.fieldAngleDeg, errors);
   }
+  for (const [id, spec] of Object.entries(LIGHTING_CATALOG)) {
+    auditPowerLink(`LIGHTING.${id}.powerLink`, spec.powerLink, errors);
+    auditQuotesAndSources(`LIGHTING.${id}`, [], spec.specSources, isHttpsUrl, errors, options);
+  }
+  errors.push(...auditControlPowerCatalog(CONTROL_POWER_CATALOG));
   for (const [id, spec] of Object.entries(LED_WALL_CATALOG)) {
     if (!spec.datasheetUrl) errors.push(`LED_WALL_CATALOG.${id}: missing datasheetUrl`);
     if (requireStrict && !spec.brand.endsWith('-Class') && !isHttpsUrl(spec.datasheetUrl)) {
@@ -568,6 +663,7 @@ export function validateCatalogProvenance(
         ['SUPPORTING_EQUIPMENT_CATALOG', SUPPORTING_EQUIPMENT_CATALOG],
         ['AUDIO_CATALOG', AUDIO_CATALOG],
         ['SIGNAL_PROCESSOR_CATALOG', SIGNAL_PROCESSOR_CATALOG],
+        ['CONTROL_POWER_CATALOG', CONTROL_POWER_CATALOG],
       ],
     },
     options,
@@ -653,7 +749,7 @@ export function validateDmxPatch(
   const warnings: DmxPatchIssue[] = [];
 
   for (const fx of fixtures) {
-    if (fx.kind === 'audio-speaker') continue;
+    if (fx.kind === 'speaker') continue;
     const spec = fx.specId ? lightingCatalog[fx.specId] : undefined;
     let modeSpec = fx.dmxModeName
       ? spec?.dmxModes?.find((m) => m.name === fx.dmxModeName)
@@ -871,7 +967,7 @@ export function summarizeAtmosphereDevices(
   fixtures: StageFixture[],
   catalog: Record<string, AtmosphereDeviceSpec> = ATMOSPHERE_CATALOG,
 ): AtmosphereSummary {
-  const foggers = fixtures.filter((f) => f.kind === 'fog-machine');
+  const foggers = fixtures.filter((f) => f.kind === 'fog' || f.kind === 'hazer');
   return {
     count: foggers.length,
     devices: foggers.map((f) => {

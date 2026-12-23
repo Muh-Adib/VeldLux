@@ -212,7 +212,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
   const itemIcon = (it: SceneItem) => {
     const dim = it.power ? '' : ' opacity-50';
     if (it.kind === 'led-wall') return <Tv aria-hidden className={`h-3 w-3 shrink-0 text-[#C084FC]${dim}`} />;
-    if (it.subKind === 'fog-machine') return <CloudFog aria-hidden className={`h-3 w-3 shrink-0 text-[#2EE6A6]${dim}`} />;
+    if (it.subKind === 'fog' || it.subKind === 'hazer') return <CloudFog aria-hidden className={`h-3 w-3 shrink-0 text-[#2EE6A6]${dim}`} />;
     return <Lightbulb aria-hidden className={`h-3 w-3 shrink-0 text-[#FACC15]${dim}`} />;
   };
 
@@ -925,7 +925,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onAddQuickFixture('fog-machine')}
+              onClick={() => onAddQuickFixture('fog')}
               title="Add Fog Machine"
               aria-label="Add Fog Machine"
               className="inline-flex items-center rounded-full border border-white/[0.08] bg-[#1F222A] px-2 py-0.5 text-[10px] font-medium text-[#2EE6A6] transition hover:border-[#2EE6A6]/50"
@@ -934,30 +934,12 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onAddQuickFixture('led-board')}
-              title="Add LED Board"
-              aria-label="Add LED Board"
-              className="inline-flex items-center rounded-full border border-white/[0.08] bg-[#1F222A] px-2 py-0.5 text-[10px] font-medium text-[#C084FC] transition hover:border-[#C084FC]/50"
-            >
-              + Board
-            </button>
-            <button
-              type="button"
-              onClick={() => onAddQuickFixture('audio-speaker')}
-              title="Add Audio Speaker"
-              aria-label="Add Audio Speaker"
+              onClick={() => onAddQuickFixture('speaker')}
+              title="Add Speaker"
+              aria-label="Add Speaker"
               className="inline-flex items-center rounded-full border border-white/[0.08] bg-[#1F222A] px-2 py-0.5 text-[10px] font-medium text-[#E9D5FF] transition hover:border-[#C084FC]/50"
             >
               + Audio
-            </button>
-            <button
-              type="button"
-              onClick={() => onAddQuickFixture('dmx-dimmer')}
-              title="Add DMX Dimmer Pack"
-              aria-label="Add DMX Dimmer Pack"
-              className="inline-flex items-center rounded-full border border-white/[0.08] bg-[#1F222A] px-2 py-0.5 text-[10px] font-medium text-[#FB7185] transition hover:border-[#FB7185]/50"
-            >
-              + DMX
             </button>
             {onAddLedWall && (
               <button

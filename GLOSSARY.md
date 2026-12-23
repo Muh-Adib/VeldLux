@@ -68,7 +68,7 @@ A procedurally generated, high-contrast, `1:1` physical-aspect test pattern (`m 
 A false-color radiometric surface overlay displaying point-by-point `Illuminance` (`lux`), `Luminance` (`nit`), `Pixel Density` (`mm/px`), or ambient `Contrast Ratio` (`CR`) across a `Venue`.
 
 ### Stage Fixture
-A non-projection show lighting or atmospheric device mounted in the Venue—specifically `LED PAR`, `LED Panel`, `Fountain Wash`, `Moving Head`, or `Fog Machine`—with photometric beam angle, color, intensity, and occlusion-verified aim target.
+A placed, aimable non-projection device in the Venue of category `Lighting` (`led-par`, `wash`, `moving-head`), `Atmosphere` (`fog`, `hazer`) or `Audio` (`speaker`), stored in `project.fixtures`. It carries beam/coverage, color, intensity, aim target, and (for DMX devices) its `Patch`. _Avoid: using Stage Fixture for LED walls or control hardware._
 
 ### Play Dock
 The six-stage engineering workflow governing every VeldLux project: `1 Venue` (3D/CAD import, 2-point `1:1` scale verification, roof cutaway), `2 Projectors` (independent-first rigging & datasheet optical schedule), `3 Mapping` (per-head & shared-group signal routing and calibration grids), `4 Refine` (interactive `Corner Pin` homography, auto-keystone rectification, and custom `Polygon Mask` drawing), `5 Groups (Opt)` (optional `Shared Canvas` UV slicing & `Soft Edge` blending), and `6 Show & Walk` (dynamic venue walkthrough, `Drone Camera`, and production `Show Cue` stack).
@@ -109,14 +109,49 @@ A batch-placement pattern placing N `Projector Head` units evenly on a circle of
 ### Mirror Array
 A batch-placement operation reflecting existing `Projector Head` positions across the X or Z axis to build symmetric second arrays without manual re-positioning.
 
-### LED Board
-A large-format `Stage Fixture` representing a configurable LED video wall/papan LED, non-shadow-casting, with custom panel dimensions.
+## Production Model (ADR-0006)
 
-### Audio Speaker
-A show-audio `Stage Fixture` with nominal SPL at 1 m and horizontal coverage angle, planned alongside lighting so sound and light coverage share one venue layout.
+### Production Category
+One of five equipment categories: `Display`, `Lighting`, `Atmosphere`, `Audio`, `Control & Power`. Every placeable kind maps to exactly one category (`productionCategoryOf`).
 
-### DMX Dimmer Pack
-A show-control `Stage Fixture` carrying a DMX start address and universe number (1–512 per universe) so every lighting unit can be addressed consistently in a real installation.
+### Display
+Category for image-producing surfaces: `Projector Head` (`projector`) and `LED Wall` (`led-wall`).
+
+### Lighting
+Category for luminaires: `led-par`, `wash`, `moving-head`. New kinds are added only with a real datasheet.
+
+### Atmosphere
+Category for fog and haze generators: `fog`, `hazer`.
+
+### Audio
+Category for show loudspeakers: `speaker` (SPL at 1 m and coverage angle). _Avoid: "audio-speaker"._
+
+### Control & Power
+Category for show-control and power hardware stored in `project.controlDevices`: `lighting-console`, `dmx-node` (Art-Net/sACN ⇄ DMX), `dmx-splitter` (opto-isolated), `dimmer-pack`, `power-distro`. These are never Stage Fixtures.
+
+### LED Wall
+A Display item built from a grid of `LED Panel` cabinets, driven by an LED processor. _Avoid: "LED Board" (removed term)._
+
+### LED Panel
+One LED Wall cabinet/module (e.g. 500×500 mm). It is not a lamp. _Avoid: using LED Panel for a lighting fixture._
+
+### DMX Universe
+One DMX512 frame of 512 slots (channels). A console or node output port carries exactly one universe (`portUniverses`).
+
+### DMX Chain
+The physical daisy chain on one universe: source port → `dmx-in`/`dmx-thru` of each receiver → `Terminator`. A splitter output starts a new segment of the same universe. Max 32 unit loads (30 devices in practice) and about 300 m per segment. No Y-split.
+
+### Terminator
+A 120 Ω resistor across Data+ and Data− plugged into the last `dmx-thru` of a segment (`dmxTerminated: true` on that device).
+
+### Patch
+The DMX universe + start address of one receiver (`dmxUniverse`, `dmxAddress`). Its footprint is the channel count of the selected DMX mode. Auto-patch fills addresses without overlap; `dmxPatchManual` marks an operator override.
+
+### Power Chain
+The mains feed from one distro `Circuit` through `power-in`/`power-out` (powerCON TRUE1, IEC, …) of each device. Limited by the datasheet link-through count at the project voltage and by connector current rating.
+
+### Circuit
+One protected outlet group of a `power-distro`, with MCB rating (A) and phase (`L1`/`L2`/`L3`). Its load is the sum of currents of every device in its Power Chain.
 
 ### Scale Verification
 The mandatory confirmation that an imported Venue's geometry is truly 1:1 meters (source unit detected, scale factor applied, and the operator confirmed a real-world reference dimension before the venue is used for production calculations).

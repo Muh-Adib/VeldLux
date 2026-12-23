@@ -160,8 +160,8 @@ describe('E4: Property-Based Invariants & Spec-Sensitivity Verification', () => 
     expect(highPowerRig.summary.totalPowerWatts).toBeGreaterThan(lowPowerRig.summary.totalPowerWatts);
 
     // 5. Speaker SPL sensitivity
-    const eon = hydrateStageFixture({ id: 'sp1', name: 'EON', kind: 'audio-speaker', specId: 'jbl-eon712', position: { x: 3, y: 3, z: 1 }, target: { x: 3, y: 1.5, z: 6 } });
-    const dzr = hydrateStageFixture({ id: 'sp2', name: 'DZR', kind: 'audio-speaker', specId: 'yamaha-dzr12', position: { x: 3, y: 3, z: 1 }, target: { x: 3, y: 1.5, z: 6 } });
+    const eon = hydrateStageFixture({ id: 'sp1', name: 'EON', kind: 'speaker', specId: 'jbl-eon712', position: { x: 3, y: 3, z: 1 }, target: { x: 3, y: 1.5, z: 6 } });
+    const dzr = hydrateStageFixture({ id: 'sp2', name: 'DZR', kind: 'speaker', specId: 'yamaha-dzr12', position: { x: 3, y: 3, z: 1 }, target: { x: 3, y: 1.5, z: 6 } });
     expect(computeSpeakerPointSplDb(dzr, { x: 3, y: 1.5, z: 6 })).toBeGreaterThan(
       computeSpeakerPointSplDb(eon, { x: 3, y: 1.5, z: 6 }),
     );

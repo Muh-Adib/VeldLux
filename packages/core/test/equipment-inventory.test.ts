@@ -78,7 +78,7 @@ describe('A04 equipment inventory data contract', () => {
     const fixtures = [
       syntheticFixture({ id: 'f1', kind: 'led-par' }),
       syntheticFixture({ id: 'f2', kind: 'led-par' }),
-      syntheticFixture({ id: 'f3', kind: 'fog-machine' }),
+      syntheticFixture({ id: 'f3', kind: 'fog' }),
     ];
     const inv = computeEquipmentInventory(fixtures, []);
     const par = inv.lines.find((l) => l.key === 'fixture:led-par')!;
@@ -87,7 +87,7 @@ describe('A04 equipment inventory data contract', () => {
     expect(par.totalPowerWatts).toBe(360);
     expect(par.totalLumens).toBeNull();
     expect(par.provenance).toBe('estimated:defaults');
-    const fog = inv.lines.find((l) => l.key === 'fixture:fog-machine')!;
+    const fog = inv.lines.find((l) => l.key === 'fixture:fog')!;
     expect(fog.unitPowerWatts).toBe(1500);
   });
 
@@ -126,12 +126,12 @@ describe('A04 equipment inventory data contract', () => {
 
   test('totals, disclaimer and provenance always present', () => {
     const inv = computeEquipmentInventory(
-      [syntheticFixture({ id: 'f1', kind: 'led-panel' })],
+      [syntheticFixture({ id: 'f1', kind: 'moving-head' })],
       [syntheticHead({ id: 'p1', specId: 'epson-eb-l630su' })],
     );
     expect(inv.fixtureCount).toBe(1);
     expect(inv.projectorCount).toBe(1);
-    expect(inv.totalPowerWatts).toBe(600 + 345);
+    expect(inv.totalPowerWatts).toBe(380 + 345);
     expect(inv.disclaimer).toContain('planning estimates');
     expect(inv.disclaimer).toContain('No value here is a measured field result');
     expect(typeof inv.provenance).toBe('string');

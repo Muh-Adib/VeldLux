@@ -7,6 +7,8 @@
  * records from crashing the studio on load.
  */
 
+import { FIXTURE_KINDS } from '@veldlux/core';
+
 export interface SnapshotValidationResult {
   ok: boolean;
   reason?: string;
@@ -65,6 +67,22 @@ export function validateProjectSnapshot(snapshot: unknown): SnapshotValidationRe
     (s.venue === null || typeof s.venue !== 'object' || Array.isArray(s.venue))
   ) {
     return { ok: false, reason: 'snapshot.venue must be an object', fixable: undefined };
+  }
+  // ADR-0006: removed fixture kinds are rejected (no migration by owner decision).
+  if (Array.isArray(s.fixtures)) {
+    const allowed = new Set<string>(FIXTURE_KINDS);
+    const legacy = [
+      ...new Set(
+        (s.fixtures as unknown[]).map((f) => String((f as { kind?: unknown } | null)?.kind)).filter((k) => !allowed.has(k)),
+      ),
+    ];
+    if (legacy.length) {
+      return {
+        ok: false,
+        reason: `Proyek memakai jenis fixture lama yang sudah dihapus (${legacy.join(', ')}); skema baru tidak memigrasi data lama.`,
+        fixable: undefined,
+      };
+    }
   }
   // Name checks LAST so type corruption is never masked as a fixable name issue
   if (typeof s.name !== 'string') {

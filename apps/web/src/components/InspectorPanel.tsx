@@ -2546,8 +2546,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {/* A04 / D4 Equipment Spec, Audio Chain & DMX Patch Telemetry */}
         {(() => {
-          const isFog = fx!.kind === 'fog-machine';
-          const isAudio = fx!.kind === 'audio-speaker';
+          const isFog = fx!.kind === 'fog' || fx!.kind === 'hazer';
+          const isAudio = fx!.kind === 'speaker';
           const catalogEntries = isFog
             ? Object.values(ATMOSPHERE_CATALOG)
             : isAudio
@@ -2703,7 +2703,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
               )}
 
-              {fx!.kind !== 'audio-speaker' && (
+              {fx!.kind !== 'speaker' && (
                 <div className="grid grid-cols-2 gap-2">
                   <label className="block">
                     <span className="text-[10px] text-slate-400">DMX Universe</span>
@@ -2771,7 +2771,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </label>
               )}
 
-              {!isFog && fx!.kind !== 'audio-speaker' && (
+              {!isFog && fx!.kind !== 'speaker' && (
                 <div className="grid grid-cols-2 gap-2">
                   <label className="block">
                     <span className="text-[10px] text-slate-400">Beam (°)</span>
@@ -2839,7 +2839,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           );
         })()}
 
-        {fx!.kind !== 'fog-machine' && (
+        {fx!.kind !== 'fog' && fx!.kind !== 'hazer' && (
           <label className="flex cursor-pointer items-center justify-between pt-1 text-slate-200">
             <span>Cast GPU Spotlight Shadow</span>
             <input

@@ -36,7 +36,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
     const eon = hydrateStageFixture({
       id: 'spk-1',
       name: 'EON712',
-      kind: 'audio-speaker',
+      kind: 'speaker',
       specId: 'jbl-eon712',
       position: basePos,
       target: aim,
@@ -44,7 +44,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
     const dzr = hydrateStageFixture({
       id: 'spk-2',
       name: 'DZR12',
-      kind: 'audio-speaker',
+      kind: 'speaker',
       specId: 'yamaha-dzr12',
       position: basePos,
       target: aim,
@@ -75,7 +75,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
       hydrateStageFixture({
         id: 'pa-l',
         name: 'FOH Left',
-        kind: 'audio-speaker',
+        kind: 'speaker',
         specId: 'jbl-eon712',
         position: { x: 3, y: 3, z: 1 },
         target: { x: 4, y: 1.5, z: 9 },
@@ -83,7 +83,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
       hydrateStageFixture({
         id: 'pa-r',
         name: 'FOH Right',
-        kind: 'audio-speaker',
+        kind: 'speaker',
         specId: 'jbl-eon712',
         position: { x: 13, y: 3, z: 1 },
         target: { x: 12, y: 1.5, z: 9 },
@@ -110,7 +110,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
       hydrateStageFixture({
         id: `toa-${i + 1}`,
         name: `Zone Spk ${i + 1}`,
-        kind: 'audio-speaker',
+        kind: 'speaker',
         specId: 'toa-zs-1030b',
         position: { x: 1 + i * 2, y: 3, z: 2 },
         target: { x: 1 + i * 2, y: 1.5, z: 4 },
@@ -143,7 +143,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
       hydrateStageFixture({
         id,
         name: id,
-        kind: 'audio-speaker',
+        kind: 'speaker',
         specId,
         position: { x, y: 3, z: 2 },
         target: { x, y: 1.5, z: 6 },
@@ -196,7 +196,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
       hydrateStageFixture({
         id,
         name: id,
-        kind: 'audio-speaker',
+        kind: 'speaker',
         specId: 'toa-zs-1030b',
         position: { x, y: 3, z: 2 },
         target: { x, y: 1.5, z: 5 },
@@ -224,7 +224,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
     const jbl = hydrateStageFixture({
       id: 'b1-jbl',
       name: 'JBL Passive',
-      kind: 'audio-speaker',
+      kind: 'speaker',
       specId: 'jbl-am5212-95', // 96 dB 1W/1m, 300 W RMS
       position: { x: 5, y: 2.0, z: 2 },
       target: { x: 5, y: 2.0, z: 8 },
@@ -273,7 +273,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
       hydrateStageFixture({
         id: 'b2-spk',
         name: 'B2 Main',
-        kind: 'audio-speaker',
+        kind: 'speaker',
         specId: 'jbl-eon712',
         position: { x: 15, y: 4, z: 2 },
         target: { x: 15, y: 1.5, z: 15 },
@@ -322,7 +322,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
       hydrateStageFixture({
         id: 'b3-spk',
         name: 'B3 Main',
-        kind: 'audio-speaker',
+        kind: 'speaker',
         specId: 'jbl-eon712',
         position: { x: 0, y: 1.5, z: 0 },
         target: { x: 0, y: 1.5, z: 10 },
@@ -392,7 +392,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
       hydrateStageFixture({
         id: 'main-far',
         name: 'Main Far',
-        kind: 'audio-speaker',
+        kind: 'speaker',
         specId: 'jbl-eon712',
         servesZoneId: 'zone-main',
         position: { x: 5, y: 3, z: 0 }, // 10 m to centroid (5,10)
@@ -401,7 +401,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
       hydrateStageFixture({
         id: 'main-near',
         name: 'Main Near',
-        kind: 'audio-speaker',
+        kind: 'speaker',
         specId: 'jbl-eon712',
         servesZoneId: 'zone-main',
         position: { x: 5, y: 3, z: 6.57 }, // 3.43 m closer to zone-main centroid
@@ -410,7 +410,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
       hydrateStageFixture({
         id: 'balc-far',
         name: 'Balcony Far',
-        kind: 'audio-speaker',
+        kind: 'speaker',
         specId: 'jbl-eon712',
         servesZoneId: 'zone-balcony',
         position: { x: 5, y: 4, z: 10 }, // ~12 m to centroid (5,22)
@@ -419,7 +419,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
       hydrateStageFixture({
         id: 'balc-near',
         name: 'Balcony Near',
-        kind: 'audio-speaker',
+        kind: 'speaker',
         specId: 'jbl-eon712',
         servesZoneId: 'zone-balcony',
         position: { x: 5, y: 4, z: 18 }, // closer to zone-balcony centroid
@@ -451,7 +451,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
       hydrateStageFixture({
         id: 'p1',
         name: 'Passive JBL 1',
-        kind: 'audio-speaker',
+        kind: 'speaker',
         specId: 'jbl-am5212-95', // 300 W passive AES, 0 W mains
         position: { x: 2, y: 3, z: 2 },
         target: { x: 2, y: 1.5, z: 8 },
@@ -459,7 +459,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
       hydrateStageFixture({
         id: 'p2',
         name: 'Passive JBL 2',
-        kind: 'audio-speaker',
+        kind: 'speaker',
         specId: 'jbl-am5212-95',
         position: { x: 6, y: 3, z: 2 },
         target: { x: 6, y: 1.5, z: 8 },
@@ -501,7 +501,7 @@ describe('Phase 6 — Audio catalog, direct-field SPL grid, 70V/100V & C9 sensit
         hydrateStageFixture({
           id: 'd5-spk',
           name: 'D5 Main PA',
-          kind: 'audio-speaker',
+          kind: 'speaker',
           specId: 'jbl-eon712',
           position: { x: 12, y: 4, z: 2 },
           target: { x: 12, y: 1.5, z: 12 },

@@ -105,7 +105,7 @@ export const EquipmentInventoryPanel: React.FC<{
   );
   const lightSim = simulateStageLightingScenario(project.fixtures, project.venue);
   const signalAudit = auditSignalChain(project);
-  const hasAudioSpeakers = project.fixtures.some((f) => f.kind === 'audio-speaker');
+  const hasAudioSpeakers = project.fixtures.some((f) => f.kind === 'speaker');
   const acousticReport =
     hasAudioSpeakers || project.heatmapMode === 'spl' ? sampleAcousticSplGrid(project) : null;
   const audioAudit =

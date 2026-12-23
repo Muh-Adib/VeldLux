@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (BREAKING — ADR-0006)
+- Production taxonomy: five categories (`Display`, `Lighting`, `Atmosphere`, `Audio`, `Control & Power`) via `PRODUCTION_KIND_CATEGORY` / `productionCategoryOf()`. `FixtureKind` is now `led-par | wash | moving-head | fog | hazer | speaker`. Removed `led-panel`, `led-board` (LED Panel = LED Wall cabinet), `fountain-wash` (→ `wash`), `fog-machine` (→ `fog`), `audio-speaker` (→ `speaker`), `dmx-dimmer` (→ `dimmer-pack` control device). `StageFixture.panelSize` removed; the Magic Splash preset loses its LED sign "panel" fixture.
+- Schema `2.2`: `importFlxJson` throws `ProjectSchemaError` (`legacy-fixture-kind`) for files with removed kinds; the web snapshot validator rejects them with a clear reason. No data migration (owner decision).
+- Lighting & FX quick-add drops `+ Board` and `+ DMX` (control/power devices get their own list later); `+ Audio` adds a `speaker`.
+- MCP `lighting_upsert_batch` accepts the new kinds plus optional `specId` / `dmxModeName`; `flx_import_export` returns a JSON error instead of throwing on legacy files.
+
+### Added
+- Real DMX and power cables (`project.controlDevices`, `project.cables`, `packages/core/src/productionRig.ts`): port model per datasheet, `auditProductionRig()` (512-slot overflow, address overlap, 32 unit loads / 30 practical per segment, missing or mid-chain 120 Ω terminator, Y-split, 300 m segment, universe mismatch, loops; MCB circuit load and 80% continuous warning, phase supply, connector rating, datasheet power link-through limits), `autoPatchDmx()` (mode footprint, manual overrides kept), `autoChainDmx()` and `autoChainPower()` (nearest neighbour).
+- `CONTROL_POWER_CATALOG` (`catalogs/controlPower.ts`): grandMA3 full-size & compact, ChamSys MagicQ MQ80, ENTTEC ODE MK3, ENTTEC D-SPLIT, Chauvet DJ DMX-4 (manufacturer-verified, accessed 2026-12-24) and two `estimated` distro templates. Lighting: Chauvet DJ SlimPAR Q12 BT; Rogue R2X Wash gains all 8 DMX personalities and power-link data (8 @ 230 V). Strict audit covers power-link and control/power entries.
+- Store commands `UPSERT_CONTROL_DEVICES`, `DELETE_CONTROL_DEVICES`, `CONNECT_CABLES`, `DISCONNECT_CABLES`, `AUTO_PATCH_DMX`, `AUTO_CHAIN_DMX`, `AUTO_CHAIN_POWER` (undoable, blocked in Simulate); cables to deleted items are pruned.
+- Quality warnings categories `dmx` / `power`; BOM lines for control/power devices and production cables.
+- MCP tools `manage_production_cabling` and `audit_production_rig` (`MCP_TOOL_COUNT` 40 → 42).
+- Docs: `docs/research/dmx-power-production.md`, `docs/adr/0006-real-world-production-model.md`, GLOSSARY production terms. Tests: `packages/core/test/production-rig.test.ts`, `packages/mcp-server/test/mcp-production-rig.test.ts`, `apps/web/test/legacyFixtureKinds.test.ts`.
+
 ### Fixed
 - Axis locks (`Pos X/Y/Z`, `Pitch`, `Yaw`, `Roll`) blocked projector targeting: `UPSERT_PROJECTORS` applied every lock to every edit, and the Aim (`T`) gizmo held locked Pitch/Yaw (and hid itself when both were locked or the projector was locked). Locks now hold manual transforms only. The command takes `source: 'manual' | 'aim' | 'agent'` (default `'manual'`): aim overwrites Pitch/Yaw/Roll but keeps locked position axes, and MCP projector tools (`source: 'agent'`) are not blocked. The Inspector explains this ("Kunci hanya untuk gerakan manual; aim tetap bisa"). Regression tests in `packages/core/test/axis-lock-targeting.test.ts`.
 - Projector screen-size readouts were inconsistent: the viewport HUD showed the nominal frustum (`6.39×3.59 m · 289"`) while the Inspector paired the on-surface footprint width (`7.58×3.95 m`) with the nominal diagonal (`289"`). New pure `resolveProjectedImageSize()` in `@veldlux/core` (with `diagonalInches()`) is now the only source for Inspector and PlayDock; every diagonal equals `round(hypot(w, h))` in inches from the cm-rounded W×H shown. With 4-corner warp on, the on-surface size uses the warp quad. Regression + invariant tests in `packages/core/test/projected-image-size.test.ts`.

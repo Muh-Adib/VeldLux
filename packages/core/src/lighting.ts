@@ -19,14 +19,17 @@ export const FIXTURE_DEFAULTS: Record<
   { powerWatts: number; castsShadow: boolean; beamAngleDeg: number }
 > = {
   'led-par': { powerWatts: 180, castsShadow: true, beamAngleDeg: 35 },
-  'fountain-wash': { powerWatts: 180, castsShadow: true, beamAngleDeg: 30 },
+  wash: { powerWatts: 180, castsShadow: true, beamAngleDeg: 30 },
   'moving-head': { powerWatts: 380, castsShadow: true, beamAngleDeg: 18 },
-  'led-panel': { powerWatts: 600, castsShadow: false, beamAngleDeg: 120 },
-  'fog-machine': { powerWatts: 1500, castsShadow: false, beamAngleDeg: 60 },
-  'led-board': { powerWatts: 900, castsShadow: false, beamAngleDeg: 160 },
-  'audio-speaker': { powerWatts: 500, castsShadow: false, beamAngleDeg: 90 },
-  'dmx-dimmer': { powerWatts: 1200, castsShadow: false, beamAngleDeg: 0 },
+  fog: { powerWatts: 1500, castsShadow: false, beamAngleDeg: 60 },
+  hazer: { powerWatts: 1500, castsShadow: false, beamAngleDeg: 60 },
+  speaker: { powerWatts: 500, castsShadow: false, beamAngleDeg: 90 },
 };
+
+/** Atmosphere kinds (fog / hazer) never cast spotlight shadows. */
+export function isAtmosphereKind(kind: FixtureKind): boolean {
+  return kind === 'fog' || kind === 'hazer';
+}
 
 /**
  * Hydrates StageFixture hardware power and shadow-budget defaults in ONE place
@@ -38,7 +41,7 @@ export function hydrateStageFixture(
   const defs = FIXTURE_DEFAULTS[partial.kind] ?? FIXTURE_DEFAULTS['led-par'];
   const spec = partial.specId ? LIGHTING_CATALOG[partial.specId] : undefined;
   const audioSpec =
-    partial.kind === 'audio-speaker' && partial.specId ? AUDIO_CATALOG[partial.specId] : undefined;
+    partial.kind === 'speaker' && partial.specId ? AUDIO_CATALOG[partial.specId] : undefined;
   const derivedAudioSpl =
     audioSpec?.maxSplContinuousDb?.value ??
     (audioSpec?.sensitivityDb1W1M?.value != null && audioSpec?.powerRatingRmsW?.value != null
@@ -58,16 +61,13 @@ export function hydrateStageFixture(
     powerWatts:
       partial.powerWatts ??
       (audioSpec ? (audioSpec.powerW?.value ?? 0) : spec ? (spec.powerWattsMax.value ?? 0) : defs.powerWatts),
-    castsShadow:
-      partial.kind === 'fog-machine'
-        ? (partial.castsShadow ?? false)
-        : (partial.castsShadow ?? defs.castsShadow),
-    panelSize:
-      partial.kind === 'led-panel'
-        ? (partial.panelSize ?? { widthM: 5.6, heightM: 1.6 })
-        : partial.panelSize,
+    castsShadow: isAtmosphereKind(partial.kind)
+      ? (partial.castsShadow ?? false)
+      : (partial.castsShadow ?? defs.castsShadow),
     dmxAddress: partial.dmxAddress,
     dmxUniverse: partial.dmxUniverse,
+    ...(partial.dmxPatchManual ? { dmxPatchManual: true } : {}),
+    ...(partial.dmxTerminated ? { dmxTerminated: true } : {}),
     specId: partial.specId,
     dmxModeName: partial.dmxModeName,
     fieldAngleDeg: partial.fieldAngleDeg ?? spec?.fieldAngleDeg.value ?? audioSpec?.coverageVDeg?.value ?? undefined,
@@ -86,7 +86,7 @@ export function hydrateStageFixture(
 
 /**
  * StageLightingEngine:
- * Validates LED PAR, LED Panel, Fountain Wash, Moving Head, and Fog Machine
+ * Validates LED PAR, Wash, Moving Head, Fog and Hazer
  * placement so no fixture is buried inside an occluder (preventing 0 lx heat-baker
  * warnings) and shadow-casting counts never exceed GPU budgets.
  */
@@ -98,12 +98,12 @@ export function auditStageFixtures(fixtures: StageFixture[], venue: Venue): Fixt
     const dz = fx.target.z - fx.position.z;
     const dist = Math.round(Math.hypot(dx, dy, dz) * 100) / 100;
 
-    if (fx.kind === 'fog-machine' && fx.castsShadow) {
+    if (isAtmosphereKind(fx.kind) && fx.castsShadow) {
       return {
         fixtureId: fx.id,
         status: 'shadow-budget-exceeded',
         distanceToTargetM: dist,
-        note: 'Fog Machine should have castsShadow=false to avoid FIXTURE SHADOWS warnings.',
+        note: 'Fog/hazer should have castsShadow=false to avoid FIXTURE SHADOWS warnings.',
       };
     }
 
@@ -167,7 +167,7 @@ export function simulateStageLightingScenario(
     const aimElevationDeg = Math.round((Math.atan2(dy, Math.max(1e-4, horiz)) * 180) / Math.PI * 10) / 10;
     const occludedBySoffit = audits.get(fx.id)?.status === 'occluded';
 
-    if (fx.kind === 'fog-machine' || fx.kind === 'dmx-dimmer' || fx.kind === 'audio-speaker') {
+    if (isAtmosphereKind(fx.kind) || fx.kind === 'speaker') {
       return {
         fixtureId: fx.id,
         fixtureName: fx.name,

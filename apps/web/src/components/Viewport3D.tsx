@@ -1241,7 +1241,7 @@ function StageFixtureVisual({
   onSelect: () => void;
 }) {
   if (!fixture.power) return null;
-  if (fixture.kind === 'fog-machine') {
+  if (fixture.kind === 'fog' || fixture.kind === 'hazer') {
     return (
       <group
         position={[fixture.position.x, fixture.position.y, fixture.position.z]}
@@ -1265,27 +1265,7 @@ function StageFixtureVisual({
       </group>
     );
   }
-  if (fixture.kind === 'led-panel') {
-    const w = fixture.panelSize?.widthM ?? 5.6;
-    const h = fixture.panelSize?.heightM ?? 1.6;
-    return (
-      <mesh
-        position={[fixture.position.x, fixture.position.y, fixture.position.z]}
-        onClick={(e) => {
-          e.stopPropagation();
-          onSelect();
-        }}
-      >
-        <boxGeometry args={[w, h, 0.14]} />
-        <meshStandardMaterial
-          color={fixture.colorHex}
-          emissive={fixture.colorHex}
-          emissiveIntensity={0.85}
-        />
-      </mesh>
-    );
-  }
-  if (fixture.kind === 'audio-speaker') {
+  if (fixture.kind === 'speaker') {
     const dir = new THREE.Vector3(
       fixture.target.x - fixture.position.x,
       fixture.target.y - fixture.position.y,

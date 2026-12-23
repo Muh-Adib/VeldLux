@@ -43,7 +43,7 @@ describe('A04 BOM CSV export', () => {
       [
         syntheticFixture({ id: 'f1', kind: 'led-par', dmxUniverse: 1 }),
         syntheticFixture({ id: 'f2', kind: 'led-par', dmxUniverse: 1 }),
-        syntheticFixture({ id: 'f3', kind: 'fog-machine' }),
+        syntheticFixture({ id: 'f3', kind: 'fog' }),
       ],
       [syntheticHead({ id: 'p1', specId: 'epson-eb-l630u' })],
     );

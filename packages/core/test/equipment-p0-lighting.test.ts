@@ -155,8 +155,8 @@ describe('Tahap 4 — Equipment P0 Data Contract (A04 / A06)', () => {
     });
     const fxOff = hydrateStageFixture({
       id: 'fx-off',
-      name: 'Standby Dimmer',
-      kind: 'dmx-dimmer',
+      name: 'Standby Mover',
+      kind: 'moving-head',
       power: false,
       powerWatts: 1200,
       ipRequired: true,
@@ -192,7 +192,7 @@ describe('Tahap 4 — Equipment P0 Data Contract (A04 / A06)', () => {
     expect(summary.unknownLoadCount).toBeGreaterThanOrEqual(1);
     expect(summary.headroomPct).toBe(20);
     expect(summary.recommendedWithHeadroomW).toBe(Math.round(summary.installedLoadW * 1.2));
-    expect(summary.network.ipDeviceCount).toBeGreaterThanOrEqual(2); // dimmer node + LED processor
+    expect(summary.network.ipDeviceCount).toBeGreaterThanOrEqual(2); // IP mover + LED processor
     expect(summary.disclaimer).toContain('not an electrical circuit audit');
   });
 
@@ -200,7 +200,7 @@ describe('Tahap 4 — Equipment P0 Data Contract (A04 / A06)', () => {
     const hazer = hydrateStageFixture({
       id: 'fog-1',
       name: 'Stage Hazer',
-      kind: 'fog-machine',
+      kind: 'fog',
       specId: 'generic-touring-hazer',
       position: { x: -4, y: 0.5, z: -3 },
       target: { x: 0, y: 1.5, z: 0 },
@@ -245,7 +245,7 @@ describe('Tahap 5 — Analytical Stage Lighting Simulation Across Scenarios', ()
       hydrateStageFixture({
         id: 'sc-unk',
         name: 'No-Datasheet Wash',
-        kind: 'fountain-wash',
+        kind: 'wash',
         specId: 'unknown-lumens-fixture',
         position: { x: -3, y: 5, z: 0 },
         target: { x: -3, y: 0, z: 0 },
@@ -257,7 +257,7 @@ describe('Tahap 5 — Analytical Stage Lighting Simulation Across Scenarios', ()
       hydrateStageFixture({
         id: 'sc-fog',
         name: 'Floor Fogger',
-        kind: 'fog-machine',
+        kind: 'fog',
         specId: 'generic-touring-hazer',
         position: { x: -5, y: 0.4, z: -2 },
         target: { x: 0, y: 1, z: 0 },
