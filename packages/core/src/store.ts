@@ -13,6 +13,8 @@ import {
 import { classifyVenueLayers, detectScaleFactor, rescaleVenuePhysical, resolveVenueFloorZones } from './geometry';
 import { auditStageFixtures, hydrateStageFixture } from './lighting';
 import { extrudeVenueFromFloorPlan } from './modeling2d';
+import { applyDrawnFloorsToProject } from './drawFloor';
+import { applyVenueCalibrationToProject, type VenueCalibrationTarget } from './modelCalibration';
 import { measureHead, snapHeadToNearestTruss, solveFloorGrid, solveWallSpan } from './optics';
 import { planVenueProjectorsAndFeasibility, materializePartitionPlanToHeads } from './feasibility';
 import { evaluateSurfacePhotometrics } from './photometrics';
@@ -39,6 +41,7 @@ import type {
   CameraMode,
   CornerPinWarp,
   DisplayUnit,
+  FloorPlanRoomPolygon,
   FloorPlanSpec,
   HeatmapMode,
   HeatmapScale,
@@ -204,6 +207,8 @@ export type ProjectCommand =
   | { type: 'RESIZE_VENUE_PHYSICAL'; factor: number; mode: VenueResizeMode }
   | { type: 'VERIFY_VENUE_SCALE'; verified: boolean; reference?: string }
   | { type: 'EXTRUDE_FLOOR_PLAN'; spec: FloorPlanSpec; venueName?: string }
+  | { type: 'SET_DRAWN_FLOORS'; rooms: FloorPlanRoomPolygon[] }
+  | { type: 'CALIBRATE_VENUE_MODEL'; calibration: VenueCalibrationTarget }
   | { type: 'SET_AV_RIG'; avRig: AvRigState | undefined }
   | { type: 'SET_AV_RIG_LOCKED'; locked: boolean }
   | {
@@ -590,6 +595,8 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'RESIZE_VENUE_PHYSICAL',
   'VERIFY_VENUE_SCALE',
   'EXTRUDE_FLOOR_PLAN',
+  'SET_DRAWN_FLOORS',
+  'CALIBRATE_VENUE_MODEL',
   'SET_AV_RIG',
   'SET_AV_RIG_LOCKED',
   'UPDATE_AV_RIG_NODE',
@@ -1502,6 +1509,14 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       const extruded = extrudeVenueFromFloorPlan(cmd.spec, { venueName: cmd.venueName });
       return recomputeSurfacesInState({ ...state, venue: extruded });
     }
+    case 'SET_DRAWN_FLOORS': {
+      const next = applyDrawnFloorsToProject(state, cmd.rooms);
+      return next === state ? state : recomputeSurfacesInState(next);
+    }
+    case 'CALIBRATE_VENUE_MODEL': {
+      const next = applyVenueCalibrationToProject(state, cmd.calibration);
+      return next === state ? state : recomputeSurfacesInState(next);
+    }
     case 'SET_AV_RIG':
       return {
         ...state,
@@ -1870,6 +1885,7 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
             ceilingLidHidden?: boolean;
             ceilingClipY?: number;
             floorPlan?: Venue['floorPlan'];
+            calibration?: Venue['calibration'];
             trusses?: Venue['trusses'];
             soffits?: Venue['soffits'];
           };
@@ -1920,6 +1936,9 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     trusses: Array.isArray(vMeta?.trusses) ? vMeta.trusses : structuralVenue.trusses,
     soffits: Array.isArray(vMeta?.soffits) ? vMeta.soffits : structuralVenue.soffits,
     ...normalizedScale,
+    ...(vMeta?.calibration
+      ? { calibration: vMeta.calibration, scaleFactor: vMeta.calibration.scaleFactor }
+      : {}),
     reflectance: Number(settings.physicalPreviewSurfaceReflectance ?? structuralVenue.reflectance ?? 0.6),
     screenGain: Number(settings.physicalPreviewScreenGain ?? structuralVenue.screenGain ?? 1.0),
     layers: classifyVenueLayers(structuralVenue.layers),
@@ -2166,6 +2185,7 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
         ceilingLidHidden: project.venue.ceilingLidHidden,
         ceilingClipY: project.venue.ceilingClipY,
         floorPlan: project.venue.floorPlan,
+        calibration: project.venue.calibration,
         trusses: project.venue.trusses,
         soffits: project.venue.soffits,
       },

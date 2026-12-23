@@ -1136,6 +1136,17 @@ function buildVenueFromObject3D(
     modelUrl: options?.modelUrl,
     sourceUnit: autoScale.sourceUnit,
     scaleFactor,
+    calibration: {
+      sourceUnit: autoScale.sourceUnit,
+      scaleFactor,
+      upAxis: effectiveUpAxis ?? 'Y',
+      method: 'auto',
+      original: {
+        sourceUnit: autoScale.sourceUnit,
+        scaleFactor: autoScale.scaleFactor,
+        upAxis: fbxMeta?.upAxis ?? 'Y',
+      },
+    },
     reflectance: 0.6,
     screenGain: 1.0,
     ceilingLidHidden: true,

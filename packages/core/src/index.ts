@@ -13,6 +13,8 @@ export * from './sensors';
 export * from './geometry';
 export * from './loaders';
 export * from './modeling2d';
+export * from './drawFloor';
+export * from './modelCalibration';
 export * from './optics';
 export * from './blending';
 export * from './partitioning';
