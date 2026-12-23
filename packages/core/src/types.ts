@@ -240,6 +240,8 @@ export interface FloorPlanRoomPolygon {
   holes?: Vec2[][];
   elevationM: number;
   sectorHint?: string;
+  /** Draw Floor: user-drawn floor polygon, extruded into its own `layer-<id>` receiver layer. */
+  drawn?: boolean;
 }
 
 export interface FloorPlanPillar {
@@ -266,6 +268,21 @@ export interface FloorPlanSpec {
   pillars?: FloorPlanPillar[];
 }
 
+export type CalibrationSourceUnit = 'mm' | 'cm' | 'm' | 'inch' | 'ft';
+
+/** Per-model 1:1 calibration of an imported venue (scale, source unit, source up-axis). */
+export interface VenueModelCalibration {
+  sourceUnit: CalibrationSourceUnit;
+  /** Meters per raw model unit applied to the source file. */
+  scaleFactor: number;
+  /** Source file up-axis ('Z' rotates (x, y, z) → (x, z, -y) into Y-up). */
+  upAxis: 'Y' | 'Z';
+  method: 'auto' | 'unit' | 'two-point' | 'axis' | 'reset';
+  reference?: string;
+  /** Baseline produced by the loader (used by Reset). */
+  original: { sourceUnit: CalibrationSourceUnit; scaleFactor: number; upAxis: 'Y' | 'Z' };
+}
+
 export interface Venue {
   id: string;
   name: string;
@@ -289,6 +306,8 @@ export interface Venue {
   soffits: SoffitObstacle[];
   floorZones?: WalkableFloorZone[];
   floorPlan?: FloorPlanSpec;
+  /** Calibrate tool: per-model scale / unit / up-axis (persisted in `.flx.json` venueMeta). */
+  calibration?: VenueModelCalibration;
   rawFlxMeta?: Record<string, unknown>;
 }
 
@@ -604,6 +623,8 @@ export interface ProjectorHead {
     fitMode?: 'fill' | 'fit' | 'stretch' | 'native';
   };
   masks: PolygonMask[];
+  /** Unified scene item: hide body/beam helper visuals in the viewport (projected light still follows `power`). */
+  hidden?: boolean;
 }
 
 export interface ThrowTelemetry {
@@ -828,6 +849,12 @@ export interface StageFixture {
   tapW?: number;
   /** Optional target audience zone ID served by this speaker for per-zone time alignment. */
   servesZoneId?: string;
+  /** Unified scene item: optional organisational ScreenGroup id ('' / undefined = independent). */
+  groupId?: string;
+  /** Unified scene item: freezes position + target against transform edits. */
+  locked?: boolean;
+  /** Unified scene item: hides the fixture visual in the viewport. */
+  hidden?: boolean;
 }
 
 export interface FixtureAudit {
@@ -1297,6 +1324,12 @@ export interface LedWallGroup {
   rotationDeg: number;
   processorCount: number;
   power?: boolean;
+  /** Unified scene item: optional organisational ScreenGroup id ('' / undefined = independent). */
+  groupId?: string;
+  /** Unified scene item: freezes origin + rotation against transform edits. */
+  locked?: boolean;
+  /** Unified scene item: hides the wall in the viewport. */
+  hidden?: boolean;
   mapping?: {
     sourceGroupId: string;
     u0: number;

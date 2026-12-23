@@ -11,18 +11,29 @@ import {
   EyeOff,
   FolderPlus,
   Lightbulb,
+  Lock,
+  MoreHorizontal,
   Plus,
   Projector,
   RotateCcw,
   Search,
   Trash2,
+  Tv,
   Unlink,
   Upload,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
-import type { FixtureKind, LayerRole, ProjectorHead, ScreenGroup, VeldLuxProject } from '@veldlux/core';
+import { findSceneItem, listSceneItems } from '@veldlux/core';
+import type {
+  FixtureKind,
+  LayerRole,
+  ProjectorHead,
+  SceneItem,
+  ScreenGroup,
+  VeldLuxProject,
+} from '@veldlux/core';
 
 interface LayersPanelProps {
   project: VeldLuxProject;
@@ -50,8 +61,13 @@ interface LayersPanelProps {
   onRemoveGroupMembers?: (groupId: string, projectorIds: string[]) => void;
   onReorderGroupMembers?: (groupId: string, orderedProjectorIds: string[]) => void;
   onUpdateProjector?: (head: Partial<ProjectorHead> & { id: string }) => void;
-  onDuplicateProjector?: (id: string) => void;
-  onDeleteProjector?: (id: string) => void;
+  /** Unified scene items (projector, Lighting & FX fixture, atmosphere, LED wall). */
+  onAddLedWall?: () => void;
+  onRenameItem?: (id: string, name: string) => void;
+  onDuplicateItems?: (ids: string[]) => void;
+  onDeleteItems?: (ids: string[]) => void;
+  onSetItemFlags?: (ids: string[], flags: { locked?: boolean; hidden?: boolean }) => void;
+  onSetItemsGroup?: (ids: string[], groupId: string) => void;
   widthPx?: number;
 }
 
@@ -78,8 +94,12 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
   onRemoveGroupMembers,
   onReorderGroupMembers,
   onUpdateProjector,
-  onDuplicateProjector,
-  onDeleteProjector,
+  onAddLedWall,
+  onRenameItem,
+  onDuplicateItems,
+  onDeleteItems,
+  onSetItemFlags,
+  onSetItemsGroup,
   widthPx,
 }) => {
   const [query, setQuery] = useState('');
@@ -161,13 +181,140 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
       (!q || p.name.toLowerCase().includes(q)),
   );
 
-  const commitRename = (pj: ProjectorHead) => {
+  const sceneItems = listSceneItems(project);
+  const fxItems = sceneItems.filter(
+    (it) =>
+      it.kind !== 'projector' &&
+      (!it.groupId || !groupIdsSet.has(it.groupId)) &&
+      (!q || it.name.toLowerCase().includes(q)),
+  );
+
+  const startRename = (id: string, name: string) => {
+    if (isSimulate || !onRenameItem) return;
+    setRenamingId(id);
+    setRenameDraft(name);
+  };
+
+  const commitRename = (id: string, prevName: string) => {
     const trimmed = renameDraft.trim();
-    if (trimmed && trimmed !== pj.name && onUpdateProjector && !isSimulate) {
-      onUpdateProjector({ id: pj.id, name: trimmed });
+    if (trimmed && trimmed !== prevName && onRenameItem && !isSimulate) {
+      onRenameItem(id, trimmed);
     }
     setRenamingId(null);
   };
+
+  const openItemMenu = (id: string, anchor: HTMLElement) => {
+    const r = anchor.getBoundingClientRect();
+    onSelect(id);
+    setCtxMenu({ id, x: r.left, y: r.bottom + 4 });
+  };
+
+  const itemIcon = (it: SceneItem) => {
+    const dim = it.power ? '' : ' opacity-50';
+    if (it.kind === 'led-wall') return <Tv aria-hidden className={`h-3 w-3 shrink-0 text-[#C084FC]${dim}`} />;
+    if (it.subKind === 'fog-machine') return <CloudFog aria-hidden className={`h-3 w-3 shrink-0 text-[#2EE6A6]${dim}`} />;
+    return <Lightbulb aria-hidden className={`h-3 w-3 shrink-0 text-[#FACC15]${dim}`} />;
+  };
+
+  /** Shared row for Lighting & FX fixtures, atmosphere and LED walls (same affordances as projectors). */
+  const renderSceneItemRow = (it: SceneItem) => (
+    <div
+      key={it.id}
+      data-testid={`scene-item-row-${it.id}`}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onSelect(it.id);
+        setCtxMenu({ id: it.id, x: e.clientX, y: e.clientY });
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'F2') {
+          e.preventDefault();
+          startRename(it.id, it.name);
+        }
+      }}
+      className={`mx-1 flex items-center gap-1 rounded-lg px-1.5 py-0.5 transition ${
+        selectedId === it.id ? 'bg-[#FF7849]/18 text-[#FF7849]' : 'text-[#F5F6FA] hover:bg-white/[0.06]'
+      } ${it.hidden ? 'opacity-60' : ''}`}
+    >
+      <label className="inline-flex min-h-[24px] min-w-[24px] shrink-0 cursor-pointer items-center justify-center">
+        <input
+          type="checkbox"
+          aria-label={`Select ${it.name} for grouping`}
+          data-testid={`scene-item-select-${it.id}`}
+          checked={multiIds.includes(it.id)}
+          onChange={() => toggleMulti(it.id)}
+          className="h-3.5 w-3.5 shrink-0 accent-[#C084FC]"
+        />
+      </label>
+      {renamingId === it.id ? (
+        <input
+          type="text"
+          autoFocus
+          aria-label={`Rename ${it.name}`}
+          data-testid={`scene-item-rename-${it.id}`}
+          value={renameDraft}
+          onChange={(e) => setRenameDraft(e.target.value)}
+          onBlur={() => commitRename(it.id, it.name)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commitRename(it.id, it.name);
+            if (e.key === 'Escape') setRenamingId(null);
+          }}
+          className="min-w-0 flex-1 rounded-lg border border-[#2EE6A6] bg-[#0C0D10] px-1.5 py-0.5 text-[11px] text-[#F5F6FA] outline-none"
+        />
+      ) : (
+        <button
+          type="button"
+          data-testid={`scene-item-name-${it.id}`}
+          onClick={(e) => {
+            setCtxMenu(null);
+            handleProjectorClick(e, it.id);
+          }}
+          onDoubleClick={() => startRename(it.id, it.name)}
+          className="flex min-h-[26px] min-w-0 flex-1 items-center gap-1.5 text-left"
+        >
+          {itemIcon(it)}
+          <span className="truncate">{it.name}</span>
+          {it.locked && (
+            <span role="img" aria-label="Locked" title="Locked" className="inline-flex shrink-0">
+              <Lock aria-hidden className="h-2.5 w-2.5 text-[#A6ABB8]" />
+            </span>
+          )}
+          {it.kind === 'fixture' && (
+            <span
+              aria-hidden
+              className="ml-auto h-2 w-2 shrink-0 rounded-full"
+              style={{ backgroundColor: project.fixtures.find((f) => f.id === it.id)?.colorHex }}
+            />
+          )}
+        </button>
+      )}
+      {onSetItemFlags && (
+        <button
+          type="button"
+          disabled={isSimulate}
+          data-testid={`scene-item-visibility-${it.id}`}
+          aria-label={`${it.hidden ? 'Show' : 'Hide'} ${it.name}`}
+          aria-pressed={it.hidden}
+          title={it.hidden ? 'Show in viewport' : 'Hide in viewport'}
+          onClick={() => onSetItemFlags([it.id], { hidden: !it.hidden })}
+          className="inline-flex min-h-[24px] min-w-[24px] shrink-0 items-center justify-center rounded-lg text-[#A6ABB8] hover:text-[#F5F6FA] disabled:opacity-40"
+        >
+          {it.hidden ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+        </button>
+      )}
+      <button
+        type="button"
+        data-testid={`scene-item-menu-${it.id}`}
+        aria-label={`More actions for ${it.name}`}
+        aria-haspopup="menu"
+        aria-expanded={ctxMenu?.id === it.id}
+        onClick={(e) => openItemMenu(it.id, e.currentTarget)}
+        className="inline-flex min-h-[24px] min-w-[24px] shrink-0 items-center justify-center rounded-lg text-[#A6ABB8] hover:bg-white/[0.08] hover:text-[#F5F6FA]"
+      >
+        <MoreHorizontal className="h-3 w-3" />
+      </button>
+    </div>
+  );
 
   const toggleMulti = (id: string) => {
     setMultiIds((prev) =>
@@ -194,6 +341,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
         <span className="font-semibold uppercase tracking-wider text-[#F5F6FA]">Scene Layers</span>
         <span className="rounded-full border border-white/[0.08] bg-[#1F222A] px-2 py-0.5 font-mono text-[10px] text-[#A6ABB8]">
           {project.projectors.length} PJ · {project.fixtures.length} FX
+          {(project.ledWalls ?? []).length > 0 ? ` · ${(project.ledWalls ?? []).length} LED` : ''}
         </span>
       </div>
 
@@ -430,10 +578,9 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                         setCtxMenu({ id: pj.id, x: e.clientX, y: e.clientY });
                       }}
                       onKeyDown={(e) => {
-                        if (e.key === 'F2' && !isSimulate && onUpdateProjector) {
+                        if (e.key === 'F2') {
                           e.preventDefault();
-                          setRenamingId(pj.id);
-                          setRenameDraft(pj.name);
+                          startRename(pj.id, pj.name);
                         }
                       }}
                       className={`mx-1 flex items-center gap-1.5 rounded-lg px-1.5 py-1 transition ${
@@ -459,9 +606,9 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                           aria-label={`Rename ${pj.name}`}
                           value={renameDraft}
                           onChange={(e) => setRenameDraft(e.target.value)}
-                          onBlur={() => commitRename(pj)}
+                          onBlur={() => commitRename(pj.id, pj.name)}
                           onKeyDown={(e) => {
-                            if (e.key === 'Enter') commitRename(pj);
+                            if (e.key === 'Enter') commitRename(pj.id, pj.name);
                             if (e.key === 'Escape') setRenamingId(null);
                           }}
                           className="min-w-0 flex-1 rounded-lg border border-[#2EE6A6] bg-[#0C0D10] px-1.5 py-0.5 text-[11px] text-[#F5F6FA] outline-none"
@@ -473,12 +620,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                             setCtxMenu(null);
                             handleProjectorClick(e, pj.id);
                           }}
-                          onDoubleClick={() => {
-                            if (!isSimulate && onUpdateProjector) {
-                              setRenamingId(pj.id);
-                              setRenameDraft(pj.name);
-                            }
-                          }}
+                          onDoubleClick={() => startRename(pj.id, pj.name)}
                           className="flex min-h-[26px] min-w-0 flex-1 items-center justify-between text-left"
                         >
                           <span className="flex min-w-0 items-center gap-1.5 truncate">
@@ -494,6 +636,17 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                           </span>
                         </button>
                       )}
+                      <button
+                        type="button"
+                        data-testid={`scene-item-menu-${pj.id}`}
+                        aria-label={`More actions for ${pj.name}`}
+                        aria-haspopup="menu"
+                        aria-expanded={ctxMenu?.id === pj.id}
+                        onClick={(e) => openItemMenu(pj.id, e.currentTarget)}
+                        className="inline-flex min-h-[24px] min-w-[24px] shrink-0 items-center justify-center rounded-lg text-[#A6ABB8] hover:bg-white/[0.08] hover:text-[#F5F6FA]"
+                      >
+                        <MoreHorizontal className="h-3 w-3" />
+                      </button>
                     </div>
                   );
                 })
@@ -537,6 +690,12 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                 (!q || p.name.toLowerCase().includes(q)),
             );
             const allGroupMembers = project.projectors.filter((p) => p.groupId === grp.id);
+            const itemMembers = sceneItems.filter(
+              (it) =>
+                it.kind !== 'projector' &&
+                it.groupId === grp.id &&
+                (!q || it.name.toLowerCase().includes(q)),
+            );
             const isCol = !!collapsed[grp.id];
             return (
               <div key={grp.id} className="rounded-xl border border-white/[0.07] bg-[#15171C]/90">
@@ -607,7 +766,9 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                     >
                       <X className="h-3 w-3" />
                     </button>
-                    <span className="ml-0.5 font-mono text-[10px] text-[#A6ABB8]">{members.length}</span>
+                    <span className="ml-0.5 font-mono text-[10px] text-[#A6ABB8]">
+                      {members.length + itemMembers.length}
+                    </span>
                   </div>
                 </div>
 
@@ -687,6 +848,44 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                         </div>
                       </div>
                     ))}
+                    {itemMembers.map((it) => (
+                      <div
+                        key={it.id}
+                        data-testid={`group-item-member-${it.id}`}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          onSelect(it.id);
+                          setCtxMenu({ id: it.id, x: e.clientX, y: e.clientY });
+                        }}
+                        className={`mx-1 flex items-center justify-between gap-1 rounded-lg px-1.5 py-1 transition ${
+                          selectedId === it.id
+                            ? 'bg-[#FF7849]/18 text-[#FF7849]'
+                            : 'text-[#F5F6FA] hover:bg-white/[0.06]'
+                        } ${it.hidden ? 'opacity-60' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onSelect(it.id)}
+                          className="flex min-h-[26px] min-w-0 flex-1 items-center gap-1.5 text-left"
+                        >
+                          {itemIcon(it)}
+                          <span className="truncate">{it.name}</span>
+                        </button>
+                        {onSetItemsGroup && (
+                          <button
+                            type="button"
+                            disabled={isSimulate}
+                            data-testid={`layers-ungroup-member-${it.id}`}
+                            aria-label={`Ungroup ${it.name}`}
+                            title="Return to Lighting & FX"
+                            onClick={() => onSetItemsGroup([it.id], '')}
+                            className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded p-0.5 text-[#A6ABB8] hover:text-[#2EE6A6] disabled:opacity-40"
+                          >
+                            <Unlink className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
@@ -694,8 +893,8 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
           })}
         </div>
 
-        {/* Stage Fixtures (LED PAR, LED Panel, Fountain, Fog) */}
-        <div className="rounded-xl border border-white/[0.08] bg-[#0C0D10]/75">
+        {/* Lighting & FX: fixtures, atmosphere (fog/hazer) and LED walls as unified scene items */}
+        <div data-testid="layers-fx-section" className="rounded-xl border border-white/[0.08] bg-[#0C0D10]/75">
           <div className="flex items-center justify-between px-2.5 py-1.5">
             <button
               type="button"
@@ -711,7 +910,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
               <span>Lighting & FX</span>
             </button>
             <span className="font-mono text-[10px] text-[#A6ABB8]">
-              {project.fixtures.length}
+              {fxItems.length}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-1 border-t border-white/[0.06] px-2 py-1.5">
@@ -760,34 +959,30 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
             >
               + DMX
             </button>
+            {onAddLedWall && (
+              <button
+                type="button"
+                disabled={isSimulate}
+                onClick={onAddLedWall}
+                data-testid="layers-add-led-wall-btn"
+                title="Add LED Wall"
+                aria-label="Add LED Wall"
+                className="inline-flex items-center rounded-full border border-white/[0.08] bg-[#1F222A] px-2 py-0.5 text-[10px] font-medium text-[#C084FC] transition hover:border-[#C084FC]/50 disabled:opacity-40"
+              >
+                + LED
+              </button>
+            )}
           </div>
 
           {!collapsed.fixtures && (
             <div className="border-t border-white/[0.06] py-1">
-              {project.fixtures
-                .filter((f) => !q || f.name.toLowerCase().includes(q))
-                .map((fx) => (
-                  <button
-                    key={fx.id}
-                    type="button"
-                    onClick={() => onSelect(fx.id)}
-                    className={`mx-1 flex w-[calc(100%-0.5rem)] items-center justify-between rounded-lg px-2 py-1 text-left transition ${
-                      selectedId === fx.id
-                        ? 'bg-[#FF7849]/18 text-[#FF7849]'
-                        : 'text-[#F5F6FA] hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5 truncate">
-                      {fx.kind === 'fog-machine' ? (
-                        <CloudFog className="h-3 w-3 shrink-0 text-[#2EE6A6]" />
-                      ) : (
-                        <Lightbulb className="h-3 w-3 shrink-0 text-[#FACC15]" />
-                      )}
-                      <span className="truncate">{fx.name}</span>
-                    </span>
-                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: fx.colorHex }} />
-                  </button>
-                ))}
+              {fxItems.length === 0 ? (
+                <div className="px-3 py-1.5 text-[11px] text-[#A6ABB8]/80">
+                  No lights, atmosphere or LED walls yet. Use the + buttons above.
+                </div>
+              ) : (
+                fxItems.map(renderSceneItemRow)
+              )}
             </div>
           )}
         </div>
@@ -967,66 +1162,111 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
       </div>
 
       {ctxMenu && (() => {
-        const target = project.projectors.find((p) => p.id === ctxMenu.id);
+        const target = findSceneItem(project, ctxMenu.id);
         if (!target) return null;
+        const close = () => setCtxMenu(null);
+        const itemCls =
+          'flex min-h-[28px] w-full items-center justify-between px-3 py-1.5 text-left hover:bg-white/[0.06] focus-visible:bg-white/[0.06] disabled:opacity-40';
         return (
           <div
             data-testid="projector-context-menu"
             role="menu"
+            aria-label={`Actions for ${target.name}`}
             style={{ left: Math.min(ctxMenu.x, 220), top: Math.min(ctxMenu.y, 640) }}
             className="fixed z-50 w-44 rounded-2xl border border-white/[0.1] bg-[#15171C]/98 py-1.5 text-xs text-[#F5F6FA] shadow-2xl backdrop-blur-xl"
-            onMouseLeave={() => setCtxMenu(null)}
+            onMouseLeave={close}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                close();
+              }
+            }}
           >
-            {onUpdateProjector && (
+            {onRenameItem && (
               <button
                 type="button"
+                role="menuitem"
+                autoFocus
                 disabled={isSimulate}
                 onClick={() => {
-                  setRenamingId(target.id);
-                  setRenameDraft(target.name);
-                  setCtxMenu(null);
+                  startRename(target.id, target.name);
+                  close();
                 }}
-                className="flex w-full items-center justify-between px-3 py-1.5 text-left hover:bg-white/[0.06] disabled:opacity-40"
+                className={itemCls}
               >
                 <span>Rename</span>
                 <span className="font-mono text-[10px] text-[#A6ABB8]">F2</span>
               </button>
             )}
-            {onDuplicateProjector && (
+            {onDuplicateItems && (
               <button
                 type="button"
+                role="menuitem"
                 disabled={isSimulate}
                 onClick={() => {
-                  onDuplicateProjector(target.id);
-                  setCtxMenu(null);
+                  onDuplicateItems([target.id]);
+                  close();
                 }}
-                className="flex w-full items-center px-3 py-1.5 text-left hover:bg-white/[0.06] disabled:opacity-40"
+                className={itemCls}
               >
-                Duplicate Projector
+                {target.kind === 'projector' ? 'Duplicate Projector' : 'Duplicate'}
               </button>
             )}
-            {onUpdateProjector && (
+            {target.kind === 'projector' && onUpdateProjector && (
               <button
                 type="button"
+                role="menuitem"
                 disabled={isSimulate}
                 onClick={() => {
                   onUpdateProjector({ id: target.id, power: !target.power });
-                  setCtxMenu(null);
+                  close();
                 }}
-                className="flex w-full items-center px-3 py-1.5 text-left hover:bg-white/[0.06] disabled:opacity-40"
+                className={itemCls}
               >
                 {target.power ? 'Power Off' : 'Power On'}
               </button>
             )}
-            {onDeleteProjector && (
+            {onSetItemFlags && (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={isSimulate}
+                  data-testid="scene-item-menu-lock"
+                  onClick={() => {
+                    onSetItemFlags([target.id], { locked: !target.locked });
+                    close();
+                  }}
+                  className={itemCls}
+                >
+                  {target.locked ? 'Unlock' : 'Lock'}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={isSimulate}
+                  data-testid="scene-item-menu-visibility"
+                  onClick={() => {
+                    onSetItemFlags([target.id], { hidden: !target.hidden });
+                    close();
+                  }}
+                  className={itemCls}
+                >
+                  {target.hidden ? 'Show' : 'Hide'}
+                </button>
+              </>
+            )}
+            {onDeleteItems && (
               <button
                 type="button"
+                role="menuitem"
                 disabled={isSimulate}
+                data-testid="scene-item-menu-delete"
                 onClick={() => {
-                  onDeleteProjector(target.id);
-                  setCtxMenu(null);
+                  onDeleteItems([target.id]);
+                  close();
                 }}
-                className="flex w-full items-center px-3 py-1.5 text-left text-[#FB7185] hover:bg-[#FB7185]/15 disabled:opacity-40"
+                className={`${itemCls} text-[#FB7185] hover:bg-[#FB7185]/15`}
               >
                 Delete
               </button>

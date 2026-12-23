@@ -9,6 +9,9 @@ import {
   getVenueMeshBuffers,
   hasVenueMeshBuffers,
   importFlxJson,
+  findSceneItem,
+  LED_WALL_CATALOG,
+  planDuplicateSceneItemIds,
   loadVenueFrom3DAsset,
   parseDxfToFloorPlan,
   ProjectStore,
@@ -79,6 +82,7 @@ import {
   type ViewportInteractionTool,
 } from './components/Viewport3D';
 import { AddProjectorPopover } from './components/AddProjectorPopover';
+import CalibrateModelPanel from './components/CalibrateModelPanel';
 import { FeasibilityPlannerModal } from './components/FeasibilityPlannerModal';
 import {
   connectLiveSync,
@@ -155,6 +159,7 @@ export const App: React.FC = () => {
   const [lensViewHeadId, setLensViewHeadId] = useState<string | null>(null);
   const [floorPlanModalOpen, setFloorPlanModalOpen] = useState(false);
   const [placementModalOpen, setPlacementModalOpen] = useState(false);
+  const [calibrateOpen, setCalibrateOpen] = useState(false);
   const [feasibilityOpen, setFeasibilityOpen] = useState(false);
   const [qcModalOpen, setQcModalOpen] = useState(false);
   const [mcpModalOpen, setMcpModalOpen] = useState(false);
@@ -310,6 +315,9 @@ export const App: React.FC = () => {
           venueId: venue.id,
           venueName: venue.name,
           forceScale: venue.scaleFactor > 0 ? venue.scaleFactor : undefined,
+          ...(venue.calibration && venue.calibration.method !== 'auto'
+            ? { upAxis: venue.calibration.upAxis }
+            : {}),
         });
         if (!cancelled && store.getState().venue.id === venue.id) {
           // Trigger Viewport3D re-mount/refresh of registered mesh buffers without altering projectors/groups
@@ -370,6 +378,19 @@ export const App: React.FC = () => {
     },
     [store],
   );
+
+  // Draw Floor / Calibrate produce content-addressed venue ids (`@f…` / `@c…`); keep the
+  // MCP server BVH in sync on apply AND on undo/redo by re-uploading the registered buffers.
+  const uploadedVersionedVenueRef = useRef<string | null>(null);
+  useEffect(() => {
+    const id = project.venue.id;
+    const prev = uploadedVersionedVenueRef.current;
+    uploadedVersionedVenueRef.current = id;
+    if (prev === null || prev === id) return;
+    if (!/@[cf][0-9a-z]+/.test(id) && !/@[cf][0-9a-z]+/.test(prev)) return;
+    if (!hasVenueMeshBuffers(id)) return;
+    void syncRef.current?.uploadVenueMesh(id);
+  }, [project.venue.id]);
 
   // Cross-tab presence registry: publish active project snapshot so other tabs
   // never delete media still open or unsaved here; clean up on unload.
@@ -686,6 +707,20 @@ export const App: React.FC = () => {
         dispatch({ type: 'DELETE_SCALE_FIGURE', id: selectedId });
         setSelectedId(null);
         flashNotice('Removed human scale figure (Ctrl+Z to undo)');
+      } else if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        selectedId &&
+        findSceneItem(store.getState(), selectedId)
+      ) {
+        if (store.getState().workspaceMode === 'simulate') {
+          flashNotice('Simulate mode — switch to Design to delete scene items');
+          return;
+        }
+        e.preventDefault();
+        const item = findSceneItem(store.getState(), selectedId)!;
+        dispatch({ type: 'DELETE_SCENE_ITEMS', ids: [selectedId] });
+        setSelectedId(null);
+        flashNotice(`Deleted ${item.name} (Ctrl+Z to undo)`);
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         const lower = e.key.toLowerCase();
         const camByDigit: Record<string, [CameraMode, string]> = {
@@ -1234,6 +1269,28 @@ export const App: React.FC = () => {
     setSelectedId(id);
   };
 
+  const handleAddQuickLedWall = () => {
+    const idx = (project.ledWalls ?? []).length + 1;
+    const id = `led-${Date.now().toString(36)}-${idx}`;
+    dispatch({
+      type: 'UPSERT_LED_WALLS',
+      ledWalls: [
+        {
+          id,
+          name: `LED Wall ${idx}`,
+          specId: Object.keys(LED_WALL_CATALOG)[0] ?? 'indoor-p26-500x500',
+          cols: 4,
+          rows: 3,
+          origin: { x: 0, y: 0, z: 0 },
+          rotationDeg: 0,
+          processorCount: 1,
+          power: true,
+        },
+      ],
+    });
+    setSelectedId(id);
+  };
+
   const handleApplyAllShowArt = () => {
     const artByOrientation: Record<string, [string, string]> = {
       'wall-left': ['/magic-splash/assets/02_hologram_pool_ocean.png', '02 · Hologram Pool Ocean'],
@@ -1450,6 +1507,8 @@ export const App: React.FC = () => {
           onOpenAutoPlace={() => setPlacementModalOpen(true)}
           onAddScaleFigure={handleAddScaleFigure}
           onOpenMedia={() => setMediaManagerOpen(true)}
+          calibrateOpen={calibrateOpen}
+          onToggleCalibrate={() => setCalibrateOpen((v) => !v)}
         />
         {layoutPrefs.leftCollapsed ? (
           <div className="flex w-8 shrink-0 flex-col items-center rounded-2xl border border-white/[0.09] bg-[#15171C]/92 py-2 backdrop-blur-md">
@@ -1488,18 +1547,41 @@ export const App: React.FC = () => {
               onRestoreLayer={(layerId) => dispatch({ type: 'RESTORE_VENUE_LAYER', layerId })}
               onRestoreAllLayers={() => dispatch({ type: 'RESTORE_ALL_VENUE_LAYERS' })}
               onUpdateGroup={(grp) => dispatch({ type: 'UPSERT_GROUPS', groups: [grp] })}
-              onCreateGroupFromSelection={(name, ids, orientation = 'custom', color = '#22d3ee') =>
+              onCreateGroupFromSelection={(name, ids, orientation = 'custom', color = '#22d3ee') => {
+                const current = store.getState();
+                const projectorIds = ids.filter((id) => current.projectors.some((p) => p.id === id));
                 dispatch({
                   type: 'CREATE_GROUP_FROM_SELECTION',
                   groupId: `grp-${Date.now().toString(36).slice(-4)}`,
                   name,
                   orientation,
                   color,
-                  projectorIds: ids,
+                  projectorIds,
+                  itemIds: ids.filter((id) => !projectorIds.includes(id)),
                   blendEnabled: false,
-                })
-              }
+                });
+              }}
               onAddQuickFixture={handleAddQuickFixture}
+              onAddLedWall={handleAddQuickLedWall}
+              onRenameItem={(id, name) => dispatch({ type: 'RENAME_SCENE_ITEM', id, name })}
+              onDuplicateItems={(ids) => {
+                const newIds = planDuplicateSceneItemIds(store.getState(), ids);
+                dispatch({ type: 'DUPLICATE_SCENE_ITEMS', ids, newIds });
+                if (newIds[0]) {
+                  setSelectedId(newIds[0]);
+                  setSelectedLayerId(null);
+                }
+              }}
+              onDeleteItems={(ids) => {
+                dispatch({ type: 'DELETE_SCENE_ITEMS', ids });
+                if (selectedId && ids.includes(selectedId)) setSelectedId(null);
+              }}
+              onSetItemFlags={(ids, flags) =>
+                dispatch({ type: 'SET_SCENE_ITEM_FLAGS', ids, ...flags })
+              }
+              onSetItemsGroup={(ids, groupId) =>
+                dispatch({ type: 'SET_SCENE_ITEMS_GROUP', ids, groupId })
+              }
               onCreateEmptyGroup={(name) =>
                 dispatch({
                   type: 'CREATE_GROUP_FROM_SELECTION',
@@ -1525,27 +1607,6 @@ export const App: React.FC = () => {
                 const orig = store.getState().projectors.find((p) => p.id === patch.id);
                 if (!orig) return;
                 dispatch({ type: 'UPSERT_PROJECTORS', projectors: [{ ...orig, ...patch }] });
-              }}
-              onDuplicateProjector={(id) => {
-                const orig = store.getState().projectors.find((p) => p.id === id);
-                if (!orig) return;
-                const copyId = `pj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
-                dispatch({
-                  type: 'ADD_PROJECTOR',
-                  projectors: [
-                    {
-                      ...orig,
-                      id: copyId,
-                      name: `${orig.name} Copy`,
-                      position: { ...orig.position, x: orig.position.x + 0.6 },
-                    },
-                  ],
-                });
-                setSelectedId(copyId);
-              }}
-              onDeleteProjector={(id) => {
-                dispatch({ type: 'DELETE_PROJECTOR', id });
-                if (selectedId === id) setSelectedId(null);
               }}
             />
             <div
@@ -1809,9 +1870,10 @@ export const App: React.FC = () => {
             gridSnapM={settings.gridSnapM}
             onDrop3DFile={(file) => void handleImport3DModel(file)}
             importBanner={importBanner}
-            onUpdateProjector={(head) =>
+            onUpdateProjector={(head, opts) =>
               dispatch({
                 type: 'UPSERT_PROJECTORS',
+                source: opts?.source,
                 projectors: [head as ProjectorHead],
               })
             }
@@ -1833,6 +1895,16 @@ export const App: React.FC = () => {
             onAddScaleFigure={handleAddScaleFigure}
             onCycleProjector={cycleProjector}
             onFocusInspector={focusInspectorPanel}
+            onSetDrawnFloors={(rooms) => {
+              const before = store.getState().venue.id;
+              dispatch({ type: 'SET_DRAWN_FLOORS', rooms });
+              const after = store.getState().venue;
+              flashNotice(
+                after.id === before
+                  ? 'Draw Floor rejected — polygon must not self-intersect and must have area > 0'
+                  : `Drawn floors updated (${rooms.length}) — Ctrl+Z to undo`,
+              );
+            }}
           />
         </main>
 
@@ -2289,6 +2361,35 @@ export const App: React.FC = () => {
           head={lensViewHead}
           project={project}
           onClose={() => setLensViewHeadId(null)}
+        />
+      )}
+
+      {calibrateOpen && (
+        <CalibrateModelPanel
+          venue={project.venue}
+          measurePts={measurePts}
+          measuring={measureMode}
+          disabled={project.workspaceMode === 'simulate'}
+          onStartPickTwoPoints={() => {
+            setMeasurePts({ p1: null, p2: null });
+            setMeasureMode(true);
+            setViewportTool('measure');
+            setPendingMountPoint(null);
+          }}
+          onApply={(calibration, summary) => {
+            const before = store.getState().venue.id;
+            dispatch({ type: 'CALIBRATE_VENUE_MODEL', calibration });
+            if (store.getState().venue.id === before) {
+              flashNotice('Calibration unchanged (same scale/axis or invalid input)');
+              return;
+            }
+            setMeasureMode(false);
+            setMeasurePts({ p1: null, p2: null });
+            setViewportTool('select');
+            setFitCameraTick((n) => n + 1);
+            flashNotice(`Calibrated venue — ${summary} (Ctrl+Z to undo)`);
+          }}
+          onClose={() => setCalibrateOpen(false)}
         />
       )}
 

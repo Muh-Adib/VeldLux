@@ -82,6 +82,9 @@ The persistent multi-project store (browser IndexedDB) holding every saved `Veld
 ### Projects Modal
 The project-management dialog listing all `Project Library` entries (with `New Project`, `Refresh`, per-project `Open`, `Rename`, `Delete`), mirroring FieldLux's cloud Projects modal locally.
 
+### Axis Lock
+Per-axis flags on a `Projector Head` (`lockedAxes`: `px/py/pz` position, `rx/ry/rz` = Pitch/Yaw/Roll) that hold **manual** transforms only: gizmo drag, numeric input and nudge. Aim/targeting (`Aim [T]`, set target, auto-aim) stays allowed and overwrites Pitch/Yaw/Roll as a consequence of the target, while locked position axes are still held (the projector does not move). MCP/agent edits and Undo/Redo are not blocked. Enforced in `UPSERT_PROJECTORS` via `source: 'manual' | 'aim' | 'agent'` (default `'manual'`).
+
 ### Transform Gizmo
 The interactive 3D manipulation handle attached to the selected `Projector Head`, `Stage Fixture`, or `Scale Figure` in the viewport, supporting three modes: `Translate [G]` (XYZ position with per-axis lock enforcement), `Rotate [R]` (gimbal-free `'YXZ'` `Yaw → Pitch → Roll` attitude), and `Aim Target [T]` (3D surface target point dragging). Streams 60 FPS preview updates during drag and commits one atomic undoable command on pointer release.
 

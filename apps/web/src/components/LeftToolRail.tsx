@@ -6,9 +6,11 @@ import {
   LayoutGrid,
   MousePointer2,
   Move,
+  Pentagon,
   Plus,
   RotateCw,
   Ruler,
+  Scaling,
   Sparkles,
   SquareDashed,
   User,
@@ -32,6 +34,9 @@ export interface LeftToolRailProps {
   onOpenAutoPlace: () => void;
   onAddScaleFigure: () => void;
   onOpenMedia: () => void;
+  /** Calibrate tool (scale / unit / up-axis) for imported 3D models & CAD plans. */
+  calibrateOpen?: boolean;
+  onToggleCalibrate?: () => void;
 }
 
 interface RailBtnProps {
@@ -97,6 +102,8 @@ export default function LeftToolRail({
   onOpenAutoPlace,
   onAddScaleFigure,
   onOpenMedia,
+  calibrateOpen = false,
+  onToggleCalibrate,
 }: LeftToolRailProps) {
   return (
     <nav
@@ -164,6 +171,26 @@ export default function LeftToolRail({
         >
           <LayoutGrid className="h-4 w-4" />
         </RailButton>
+        <RailButton
+          testId="rail-draw-floor"
+          label="Draw Floor polygon (meters, datum plane)"
+          accent="mint"
+          active={viewportTool === 'draw-floor'}
+          onClick={() => onChangeViewportTool(viewportTool === 'draw-floor' ? 'select' : 'draw-floor')}
+        >
+          <Pentagon className="h-4 w-4" />
+        </RailButton>
+        {onToggleCalibrate && (
+          <RailButton
+            testId="rail-calibrate-model"
+            label="Calibrate imported model scale, unit & up-axis"
+            accent="orchid"
+            active={calibrateOpen}
+            onClick={onToggleCalibrate}
+          >
+            <Scaling className="h-4 w-4" />
+          </RailButton>
+        )}
         <RailButton
           testId="rail-auto-place"
           label="Smart Auto-Place Projectors"

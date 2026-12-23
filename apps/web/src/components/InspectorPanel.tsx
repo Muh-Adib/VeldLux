@@ -1018,11 +1018,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </button>
         </div>
 
-        {/* Per-axis locks (F-07 slice 2): mirrors store UPSERT_PROJECTORS enforcement */}
-        <div className="space-y-2 rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5">
+        {/* Per-axis locks (F-07 slice 2): hold MANUAL transforms only (store UPSERT_PROJECTORS
+            source 'manual'). Aim/targeting (source 'aim') may still overwrite pitch/yaw/roll;
+            locked position axes stay fixed. MCP/agent edits and undo/redo are not blocked. */}
+        <div
+          role="group"
+          aria-labelledby="axis-locks-title"
+          aria-describedby="axis-locks-hint"
+          data-testid="axis-locks-group"
+          className="space-y-2 rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5"
+        >
           <div className="flex items-center justify-between">
-            <span className="font-semibold uppercase tracking-wider text-slate-300">Axis Locks</span>
-            <span className="text-[10px] text-slate-500">locked axes disable inputs & gizmo</span>
+            <span id="axis-locks-title" className="font-semibold uppercase tracking-wider text-slate-300">Axis Locks</span>
+            <span id="axis-locks-hint" className="text-[10px] text-slate-500">
+              Kunci hanya untuk gerakan manual; aim tetap bisa
+            </span>
           </div>
           <div className="grid grid-cols-2 gap-x-3 gap-y-1">
             {(
@@ -1035,11 +1045,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 ['rz', 'Roll'],
               ] as const
             ).map(([axis, label]) => (
-              <label key={axis} className="flex min-h-[24px] cursor-pointer items-center gap-1.5 text-[10px] text-slate-300">
+              <label
+                key={axis}
+                title={`Kunci ${label} hanya untuk gerakan manual (gizmo, input angka, nudge); aim tetap bisa${
+                  axis.startsWith('p') ? ' — posisi tidak berpindah saat aim' : ' dan menimpa sudut ini'
+                }`}
+                className="flex min-h-[24px] cursor-pointer items-center gap-1.5 text-[10px] text-slate-300"
+              >
                 <input
                   type="checkbox"
                   disabled={isSimulate}
                   checked={Boolean(pj.lockedAxes?.[axis])}
+                  aria-describedby="axis-locks-hint"
+                  data-testid={`axis-lock-${axis}`}
                   onChange={(e) =>
                     onUpdateProjector({
                       ...pj,

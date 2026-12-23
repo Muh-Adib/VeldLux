@@ -13,10 +13,23 @@ import {
 import { classifyVenueLayers, detectScaleFactor, rescaleVenuePhysical, resolveVenueFloorZones } from './geometry';
 import { auditStageFixtures, hydrateStageFixture } from './lighting';
 import { extrudeVenueFromFloorPlan } from './modeling2d';
+import { applyDrawnFloorsToProject } from './drawFloor';
+import { applyVenueCalibrationToProject, type VenueCalibrationTarget } from './modelCalibration';
 import { measureHead, snapHeadToNearestTruss, solveFloorGrid, solveWallSpan } from './optics';
 import { planVenueProjectorsAndFeasibility, materializePartitionPlanToHeads } from './feasibility';
 import { evaluateSurfacePhotometrics } from './photometrics';
 import { synthesizeAvRigForProject } from './signalChain';
+import {
+  buildNonProjectorCopies,
+  findSceneItem,
+  planDuplicateSceneItemIds,
+  reassignNonProjectorGroup,
+  removeNonProjectorItems,
+  renameSceneItemInProject,
+  SCENE_ITEM_DUPLICATE_OFFSET_M,
+  setNonProjectorItemsGroup,
+  setSceneItemFlagsInProject,
+} from './sceneItems';
 import type {
   AmbientPreset,
   AtmosphereSettings,
@@ -28,6 +41,7 @@ import type {
   CameraMode,
   CornerPinWarp,
   DisplayUnit,
+  FloorPlanRoomPolygon,
   FloorPlanSpec,
   HeatmapMode,
   HeatmapScale,
@@ -81,6 +95,9 @@ export interface EnvironmentPatch {
   showHeatmapValues?: boolean;
 }
 
+/** Origin of a projector edit; decides which `lockedAxes` apply (see UPSERT_PROJECTORS). */
+export type ProjectorEditSource = 'manual' | 'aim' | 'agent';
+
 export type ProjectCommand =
   | { type: 'SET_PROJECT_NAME'; name: string }
   | { type: 'SET_DISPLAY_UNIT'; unit: DisplayUnit }
@@ -92,6 +109,15 @@ export type ProjectCommand =
   | { type: 'SET_ENVIRONMENT'; patch: EnvironmentPatch }
   | {
       type: 'UPSERT_PROJECTORS';
+      /**
+       * Who is editing. `lockedAxes` hold MANUAL transforms only:
+       * - 'manual' (default): gizmo drag / numeric input / nudge — every locked axis is held.
+       * - 'aim': aim/target (Aim T, set target, auto-aim) — orientation (pitch/yaw/roll,
+       *   mountMode) follows the target even if locked; locked position axes are still held.
+       * - 'agent': MCP / automation — locks are not applied.
+       * Undo/redo restore snapshots and never go through this check.
+       */
+      source?: ProjectorEditSource;
       projectors: Array<
         Partial<ProjectorHead> & Pick<ProjectorHead, 'id' | 'name' | 'groupId' | 'position'>
       >;
@@ -125,6 +151,8 @@ export type ProjectCommand =
       orientation: ScreenGroup['orientation'];
       color: string;
       projectorIds: string[];
+      /** Optional fixture / LED wall ids joining the same group (organisational only). */
+      itemIds?: string[];
       blendEnabled?: boolean;
     }
   | {
@@ -151,6 +179,12 @@ export type ProjectCommand =
   | { type: 'DELETE_SCALE_FIGURE'; id: string }
   | { type: 'UPSERT_LED_WALLS'; ledWalls: LedWallGroup[] }
   | { type: 'DELETE_LED_WALL'; id: string }
+  /* Unified scene items: same behaviour for projectors, fixtures (lighting/atmosphere) and LED walls. */
+  | { type: 'RENAME_SCENE_ITEM'; id: string; name: string }
+  | { type: 'DUPLICATE_SCENE_ITEMS'; ids: string[]; newIds?: string[]; offsetM?: number }
+  | { type: 'DELETE_SCENE_ITEMS'; ids: string[] }
+  | { type: 'SET_SCENE_ITEM_FLAGS'; ids: string[]; locked?: boolean; hidden?: boolean }
+  | { type: 'SET_SCENE_ITEMS_GROUP'; ids: string[]; groupId: string }
   | { type: 'SET_STAGE_DATUM'; stageDatum: StageDatum }
   | { type: 'UPSERT_CUE'; cue: ShowCue }
   | { type: 'DELETE_CUE'; id: string }
@@ -173,6 +207,8 @@ export type ProjectCommand =
   | { type: 'RESIZE_VENUE_PHYSICAL'; factor: number; mode: VenueResizeMode }
   | { type: 'VERIFY_VENUE_SCALE'; verified: boolean; reference?: string }
   | { type: 'EXTRUDE_FLOOR_PLAN'; spec: FloorPlanSpec; venueName?: string }
+  | { type: 'SET_DRAWN_FLOORS'; rooms: FloorPlanRoomPolygon[] }
+  | { type: 'CALIBRATE_VENUE_MODEL'; calibration: VenueCalibrationTarget }
   | { type: 'SET_AV_RIG'; avRig: AvRigState | undefined }
   | { type: 'SET_AV_RIG_LOCKED'; locked: boolean }
   | {
@@ -538,6 +574,11 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'DELETE_SCALE_FIGURE',
   'UPSERT_LED_WALLS',
   'DELETE_LED_WALL',
+  'RENAME_SCENE_ITEM',
+  'DUPLICATE_SCENE_ITEMS',
+  'DELETE_SCENE_ITEMS',
+  'SET_SCENE_ITEM_FLAGS',
+  'SET_SCENE_ITEMS_GROUP',
   'SET_STAGE_DATUM',
   'UPSERT_CUE',
   'DELETE_CUE',
@@ -554,6 +595,8 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'RESIZE_VENUE_PHYSICAL',
   'VERIFY_VENUE_SCALE',
   'EXTRUDE_FLOOR_PLAN',
+  'SET_DRAWN_FLOORS',
+  'CALIBRATE_VENUE_MODEL',
   'SET_AV_RIG',
   'SET_AV_RIG_LOCKED',
   'UPDATE_AV_RIG_NODE',
@@ -648,17 +691,20 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       for (const raw of cmd.projectors) {
         const prev = map.get(raw.id);
         const merged = prev ? { ...prev, ...raw } : raw;
-        // Respect locked axes when editing an existing locked projector
-        if (prev?.lockedAxes) {
+        // Axis locks hold manual transforms only (see ProjectorEditSource).
+        const source = cmd.source ?? 'manual';
+        if (prev?.lockedAxes && source !== 'agent') {
           const la = prev.lockedAxes;
           merged.position = {
             x: la.px ? prev.position.x : merged.position.x,
             y: la.py ? prev.position.y : merged.position.y,
             z: la.pz ? prev.position.z : merged.position.z,
           };
-          if (la.rx) merged.pitchDeg = prev.pitchDeg;
-          if (la.ry) merged.yawDeg = prev.yawDeg;
-          if (la.rz) merged.rollDeg = prev.rollDeg;
+          if (source === 'manual') {
+            if (la.rx) merged.pitchDeg = prev.pitchDeg;
+            if (la.ry) merged.yawDeg = prev.yawDeg;
+            if (la.rz) merged.rollDeg = prev.rollDeg;
+          }
         }
         map.set(raw.id, hydrateProjectorHead(merged));
       }
@@ -783,7 +829,13 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
             : {}),
         };
       });
-      return recomputeSurfacesInState({ ...state, groups: remaining, projectors: nextProjectors });
+      return recomputeSurfacesInState(
+        reassignNonProjectorGroup(
+          { ...state, groups: remaining, projectors: nextProjectors },
+          cmd.groupId,
+          explicitTarget,
+        ),
+      );
     }
     case 'CREATE_GROUP_FROM_SELECTION': {
       const newGrp: ScreenGroup = {
@@ -810,11 +862,16 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
           } as ProjectorHead['independentBackup']);
         return { ...p, groupId: cmd.groupId, independentBackup: backup };
       });
-      return recomputeSurfacesInState({
+      const grouped: VeldLuxProject = {
         ...state,
         groups: [...state.groups.filter((g) => g.id !== cmd.groupId), newGrp],
         projectors: nextProjectors,
-      });
+      };
+      return recomputeSurfacesInState(
+        cmd.itemIds && cmd.itemIds.length > 0
+          ? setNonProjectorItemsGroup(grouped, cmd.itemIds, cmd.groupId)
+          : grouped,
+      );
     }
     case 'ADD_GROUP_MEMBERS': {
       if (!state.groups.some((g) => g.id === cmd.groupId)) return state;
@@ -978,7 +1035,14 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       const map = new Map(state.fixtures.map((f) => [f.id, f]));
       for (const raw of cmd.fixtures) {
         const prev = map.get(raw.id);
-        map.set(raw.id, hydrateStageFixture(prev ? { ...prev, ...raw } : raw));
+        const merged = prev ? { ...prev, ...raw } : raw;
+        // Unified scene items: a locked fixture keeps its transform unless the
+        // same patch explicitly unlocks it.
+        if (prev?.locked && merged.locked !== false) {
+          merged.position = prev.position;
+          merged.target = prev.target;
+        }
+        map.set(raw.id, hydrateStageFixture(merged));
       }
       return { ...state, fixtures: Array.from(map.values()) };
     }
@@ -1016,7 +1080,13 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
 
     case 'UPSERT_LED_WALLS': {
       const next = [...(state.ledWalls ?? [])];
-      for (const wall of cmd.ledWalls) {
+      for (const incoming of cmd.ledWalls) {
+        const prevWall = next.find((w) => w.id === incoming.id);
+        // Unified scene items: a locked LED wall keeps origin + rotation.
+        const wall: LedWallGroup =
+          prevWall?.locked && incoming.locked !== false
+            ? { ...incoming, origin: prevWall.origin, rotationDeg: prevWall.rotationDeg }
+            : incoming;
         const sanitized: LedWallGroup = {
           ...wall,
           name: wall.name.trim() || 'LED Wall',
@@ -1045,6 +1115,91 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
         ...state,
         ledWalls: (state.ledWalls ?? []).filter((w) => w.id !== cmd.id),
       };
+
+    case 'RENAME_SCENE_ITEM':
+      return renameSceneItemInProject(state, cmd.id, cmd.name);
+
+    case 'DUPLICATE_SCENE_ITEMS': {
+      const sourceIds = cmd.ids.filter(
+        (id, i) => cmd.ids.indexOf(id) === i && findSceneItem(state, id) !== undefined,
+      );
+      if (sourceIds.length === 0) return state;
+      const planned = planDuplicateSceneItemIds(state, sourceIds);
+      const taken = new Set([
+        ...state.projectors.map((p) => p.id),
+        ...state.fixtures.map((f) => f.id),
+        ...(state.ledWalls ?? []).map((w) => w.id),
+      ]);
+      const pairs = sourceIds.map((sourceId, i) => {
+        const requested = cmd.newIds?.[i];
+        const newId = requested && !taken.has(requested) ? requested : planned[i]!;
+        taken.add(newId);
+        return { sourceId, newId };
+      });
+      const offsetM = Number.isFinite(cmd.offsetM) ? cmd.offsetM! : SCENE_ITEM_DUPLICATE_OFFSET_M;
+      const projectorCopies = pairs.flatMap(({ sourceId, newId }) => {
+        const orig = state.projectors.find((p) => p.id === sourceId);
+        return orig
+          ? [
+              {
+                ...orig,
+                id: newId,
+                name: `${orig.name} Copy`,
+                locked: false,
+                position: { ...orig.position, x: orig.position.x + offsetM },
+              },
+            ]
+          : [];
+      });
+      let next =
+        projectorCopies.length > 0
+          ? reduceProject(state, { type: 'ADD_PROJECTOR', projectors: projectorCopies })
+          : state;
+      const copies = buildNonProjectorCopies(state, pairs, offsetM);
+      if (copies.fixtures.length > 0) {
+        next = { ...next, fixtures: [...next.fixtures, ...copies.fixtures.map(hydrateStageFixture)] };
+      }
+      if (copies.ledWalls.length > 0) {
+        next = { ...next, ledWalls: [...(next.ledWalls ?? []), ...copies.ledWalls] };
+      }
+      return next;
+    }
+
+    case 'DELETE_SCENE_ITEMS': {
+      const set = new Set(cmd.ids);
+      const removesProjector = state.projectors.some((p) => set.has(p.id));
+      const next = removeNonProjectorItems(
+        removesProjector
+          ? { ...state, projectors: state.projectors.filter((p) => !set.has(p.id)) }
+          : state,
+        cmd.ids,
+      );
+      return removesProjector ? recomputeSurfacesInState(next) : next;
+    }
+
+    case 'SET_SCENE_ITEM_FLAGS':
+      return setSceneItemFlagsInProject(state, cmd.ids, {
+        locked: cmd.locked,
+        hidden: cmd.hidden,
+      });
+
+    case 'SET_SCENE_ITEMS_GROUP': {
+      if (cmd.groupId && !state.groups.some((g) => g.id === cmd.groupId)) return state;
+      const set = new Set(cmd.ids);
+      const projectorIds = state.projectors
+        .filter((p) => set.has(p.id) && p.groupId !== cmd.groupId)
+        .map((p) => p.id);
+      let next = state;
+      if (projectorIds.length > 0) {
+        next = reduceProject(
+          next,
+          cmd.groupId
+            ? { type: 'ADD_GROUP_MEMBERS', groupId: cmd.groupId, projectorIds }
+            : { type: 'UNGROUP_PROJECTORS', projectorIds },
+        );
+      }
+      return setNonProjectorItemsGroup(next, cmd.ids, cmd.groupId);
+    }
 
     case 'SET_STAGE_DATUM': {
       const d = cmd.stageDatum;
@@ -1354,6 +1509,14 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       const extruded = extrudeVenueFromFloorPlan(cmd.spec, { venueName: cmd.venueName });
       return recomputeSurfacesInState({ ...state, venue: extruded });
     }
+    case 'SET_DRAWN_FLOORS': {
+      const next = applyDrawnFloorsToProject(state, cmd.rooms);
+      return next === state ? state : recomputeSurfacesInState(next);
+    }
+    case 'CALIBRATE_VENUE_MODEL': {
+      const next = applyVenueCalibrationToProject(state, cmd.calibration);
+      return next === state ? state : recomputeSurfacesInState(next);
+    }
     case 'SET_AV_RIG':
       return {
         ...state,
@@ -1647,6 +1810,7 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
         power: o.isPoweredOn !== false && o.power !== false,
         beamPreview: o.beamVisible !== false,
         locked: Boolean(o.isLocked),
+        ...(o.visible === false ? { hidden: true } : {}),
         minThrowClearanceM:
           o.minThrowClearanceM === undefined
             ? undefined
@@ -1721,6 +1885,7 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
             ceilingLidHidden?: boolean;
             ceilingClipY?: number;
             floorPlan?: Venue['floorPlan'];
+            calibration?: Venue['calibration'];
             trusses?: Venue['trusses'];
             soffits?: Venue['soffits'];
           };
@@ -1771,6 +1936,9 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     trusses: Array.isArray(vMeta?.trusses) ? vMeta.trusses : structuralVenue.trusses,
     soffits: Array.isArray(vMeta?.soffits) ? vMeta.soffits : structuralVenue.soffits,
     ...normalizedScale,
+    ...(vMeta?.calibration
+      ? { calibration: vMeta.calibration, scaleFactor: vMeta.calibration.scaleFactor }
+      : {}),
     reflectance: Number(settings.physicalPreviewSurfaceReflectance ?? structuralVenue.reflectance ?? 0.6),
     screenGain: Number(settings.physicalPreviewScreenGain ?? structuralVenue.screenGain ?? 1.0),
     layers: classifyVenueLayers(structuralVenue.layers),
@@ -1872,7 +2040,7 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
       id: h.id,
       type: 'projector',
       name: h.name,
-      visible: true,
+      visible: !h.hidden,
       isLocked: Boolean(h.locked),
       isPoweredOn: h.power,
       beamVisible: h.beamPreview,
@@ -2017,6 +2185,7 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
         ceilingLidHidden: project.venue.ceilingLidHidden,
         ceilingClipY: project.venue.ceilingClipY,
         floorPlan: project.venue.floorPlan,
+        calibration: project.venue.calibration,
         trusses: project.venue.trusses,
         soffits: project.venue.soffits,
       },
