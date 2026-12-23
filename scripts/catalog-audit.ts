@@ -11,6 +11,7 @@ import {
   POWER_CATALOG,
   PROJECTOR_CATALOG,
   SENSOR_CATALOG,
+  SIGNAL_PROCESSOR_CATALOG,
   SUPPORTING_EQUIPMENT_CATALOG,
   SWITCH_CATALOG,
   summarizePriceQuotes,
@@ -33,7 +34,8 @@ const infraCount =
   Object.keys(CONTROL_DEVICE_CATALOG).length +
   Object.keys(CABLE_CATALOG).length +
   Object.keys(POWER_CATALOG).length +
-  Object.keys(SUPPORTING_EQUIPMENT_CATALOG).length;
+  Object.keys(SUPPORTING_EQUIPMENT_CATALOG).length +
+  Object.keys(SIGNAL_PROCESSOR_CATALOG).length;
 
 const stats = {
   projectors: Object.keys(PROJECTOR_CATALOG).length,
@@ -56,6 +58,7 @@ for (const spec of [
   ...Object.values(SENSOR_CATALOG),
   ...Object.values(AUDIO_CATALOG),
   ...Object.values(CABLE_CATALOG),
+  ...Object.values(SIGNAL_PROCESSOR_CATALOG),
 ]) {
   if (spec.id === 'custom-free-lens') continue;
   const summary = summarizePriceQuotes(spec.prices);

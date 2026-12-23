@@ -8,6 +8,7 @@ import type {
   NetworkSwitchSpec,
   PowerDistroSpec,
 } from '../types';
+import { VERIFIED_CABLE_CATALOG } from './signalPath';
 
 const VERIFIED_AT = '2026-12-11';
 
@@ -716,6 +717,8 @@ export const CABLE_CATALOG: Record<string, CableSpec> = {
     provenance: 'manufacturer-verified',
     sourceRef: 'Klotz AIS LY225S Loudspeaker Cable Datasheet',
   },
+  // Datasheet-verified cables & connectors with format-specific reach tiers (catalogs/signalPath.ts)
+  ...VERIFIED_CABLE_CATALOG,
 };
 
 export const POWER_CATALOG: Record<string, PowerDistroSpec> = {

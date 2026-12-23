@@ -11,6 +11,7 @@ import {
   SWITCH_CATALOG,
 } from './catalogs/infrastructure';
 import { SENSOR_CATALOG } from './catalogs/sensors';
+import { SIGNAL_PROCESSOR_CATALOG, VERIFIED_CABLE_CATALOG } from './catalogs/signalPath';
 import { FIXTURE_DEFAULTS } from './lighting';
 import type {
   AvRigState,
@@ -147,8 +148,15 @@ function findEquipmentSpec(specId: string): EquipmentBase | undefined {
     CONTROL_DEVICE_CATALOG[specId] ??
     CABLE_CATALOG[specId] ??
     POWER_CATALOG[specId] ??
+    SIGNAL_PROCESSOR_CATALOG[specId] ??
     SUPPORTING_EQUIPMENT_CATALOG[specId]
   );
+}
+
+function catalogSourcePath(specId: string): string {
+  return SIGNAL_PROCESSOR_CATALOG[specId] || VERIFIED_CABLE_CATALOG[specId]
+    ? `packages/core/src/catalogs/signalPath.ts#${specId}`
+    : `packages/core/src/catalogs/infrastructure.ts#${specId}`;
 }
 
 function groupFixtures(fixtures: StageFixture[]): Map<FixtureKind, StageFixture[]> {
@@ -347,7 +355,7 @@ export function computeEquipmentInventory(
         totalPowerWatts: Math.round(qty * unitWatts),
         totalLumens: null,
         provenance: spec?.provenance === 'manufacturer-verified' ? 'estimated:catalog' : 'estimated:defaults',
-        source: spec ? `packages/core/src/catalogs/infrastructure.ts#${specId}` : 'unresolved-spec',
+        source: spec ? catalogSourcePath(specId) : 'unresolved-spec',
         ...buildPriceFields(spec?.prices, qty),
       });
     }
@@ -370,7 +378,7 @@ export function computeEquipmentInventory(
         totalPowerWatts: 0,
         totalLumens: null,
         provenance: spec?.provenance === 'manufacturer-verified' ? 'estimated:catalog' : 'estimated:defaults',
-        source: spec ? `packages/core/src/catalogs/infrastructure.ts#${specId}` : 'unresolved-spec',
+        source: spec ? catalogSourcePath(specId) : 'unresolved-spec',
         ...buildPriceFields(spec?.prices, qty),
       });
     }

@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- _No unreleased changes yet._
+### Added
+- `VERIFIED_CABLE_CATALOG` (`packages/core/src/catalogs/signalPath.ts`, merged into `CABLE_CATALOG`): 11 datasheet-verified cables/connectors (accessed 2026-12-23) — Kramer C-HM/HM/PRO passive HDMI (4K60 4:4:4 ≤ 6.1 m, 4K60 4:2:0 ≤ 12 m, 1080p60 ≤ 19.5 m), Kramer CLS-AOCH/60 HDMI AOC (4K60 4:4:4 ≤ 100 m), VESA DP80 passive (UHBR20 ≤ 1 m) & DP80LL active (≤ 3 m), Canare L-5.5CUHD (12G-SDI ≤ 100 m) & L-2.5CHD (12G-SDI ≤ 38 m), Neutrik powerCON TRUE1 NAC3F-TRUE1-S (16 A), powerCON NAC3FXXA-W-S (16 A EU / 20 A UL), SCHURTER 4782 IEC C13 (10 A), Neutrik speakON NL4FXX-W-S (37 A) and XLR NC3FXX (16 A, < 50 V).
+- `SIGNAL_PROCESSOR_CATALOG` with new `signal-processor` category (`SignalProcessorSpec`): Blackmagic ATEM 1 M/E Constellation 4K & HD (video switchers), Videohub 20x20 12G (matrix router), Mini Converter SDI Distribution 4K (1→8 DA), Teranex Mini HDMI to SDI 12G (up/down scaler), Atlona AT-HDR-EX-100CEA TX/RX (HDBaseT 4K60 4:4:4 ≤ 100 m CAT6/6a/7, HDMI input ≤ 5 m @4K / ≤ 10 m @1080p). Three IDR quotes from Tokocamzone (Videohub 20x20 12G Rp59.080.000, ATEM 1 M/E Constellation HD Rp25.497.000, SDI Distribution 4K Rp8.978.000; PPN basis unknown, single source).
+- `cableReach.ts`: `resolveCableReach` (datasheet format→length tiers, payload-based coverage, `datasheet`/`derived` provenance, SDI default 4:2:2, HDMI/DP default 4:4:4), `planVideoCableRun` (shortest-adequate verified cable, passive first, else HDBaseT/fiber extender), `checkPowerConnectorCapacity` (load A vs rated A), `estimateCableRunM`.
+- `auditSignalChain`: `cable-format-*` errors when a video link exceeds the reach tier for its format (explicit `AvRigLink.videoFormat` or derived from the downstream projector @ 60 Hz), `device-reach-*` errors for extender port limits, and signal-processor input/output capacity checks. `planProjectorCableRuns(project)` placement helper and opt-in `synthesizeAvRigForProject(..., { preferVerifiedCables: true })`.
+- `collectProjectQualityWarnings`: new `cable-over-spec` category in group `signal` (also a `signal` filter chip in `EquipmentInventoryPanel`). `validateCatalogProvenance` now runs `auditSignalPathCatalogs` (tiers must cite datasheets, `maxLengthM` = longest tier, processor port/count parity, verified power connectors need `ratedCurrentA`).
+
+### Changed
+- Default rig synthesis is unchanged (legacy estimated `cable-hdmi2-copper-10m` / `cable-hdmi2-aoc-50m` / `cable-dp14-copper-5m` / `cable-rs232-db9-15m` / `cable-bnc-genlock-50m` remain `provenance: 'estimated'` without reach tiers).
 
 ## [2.1.0] - 2026-12-11
 

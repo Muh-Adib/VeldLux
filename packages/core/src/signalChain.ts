@@ -10,6 +10,14 @@ import {
   SWITCH_CATALOG,
 } from './catalogs/infrastructure';
 import { SENSOR_CATALOG } from './catalogs/sensors';
+import { SIGNAL_PROCESSOR_CATALOG } from './catalogs/signalPath';
+import {
+  estimateCableRunM,
+  formatLabel,
+  planVideoCableRun,
+  resolveCableReach,
+  type VideoCableRunPlan,
+} from './cableReach';
 import {
   ATMOSPHERE_CATALOG,
   evaluateLedWallGroup,
@@ -26,6 +34,7 @@ import type {
   ProjectorSpec,
   VeldLuxProject,
   Vec3,
+  VideoFormatSpec,
 } from './types';
 
 export interface SignalChainAuditFinding {
@@ -106,11 +115,7 @@ export const POWER_CONTROL_LABELS: Record<PowerControlMethod, string> = {
 };
 
 function estimateCableLengthM(a: Vec3, b: Vec3, slackFactor = 1.2): number {
-  const dx = Math.abs(a.x - b.x);
-  const dy = Math.abs(a.y - b.y);
-  const dz = Math.abs(a.z - b.z);
-  const raw = (dx + dy + dz) * slackFactor + 1.5;
-  return Math.round(raw * 10) / 10;
+  return estimateCableRunM(a, b, slackFactor);
 }
 
 export function defaultRackOrigin(project: VeldLuxProject): Vec3 {
@@ -136,6 +141,7 @@ function findSpec(specId?: string): EquipmentBase | undefined {
     CONTROL_DEVICE_CATALOG[specId] ??
     CABLE_CATALOG[specId] ??
     POWER_CATALOG[specId] ??
+    SIGNAL_PROCESSOR_CATALOG[specId] ??
     SENSOR_CATALOG[specId]
   );
 }
@@ -164,6 +170,8 @@ export function synthesizeAvRigForProject(
     rackPosition?: Vec3;
     preferCopperDirect?: boolean;
     sdvoeFeedCount?: number;
+    /** Opt-in: route projector video runs over datasheet-verified cables chosen by `planVideoCableRun`. */
+    preferVerifiedCables?: boolean;
   } = {},
 ): AvRigState {
   const powerControl = options.powerControl ?? 'pjlink';
@@ -247,6 +255,27 @@ export function synthesizeAvRigForProject(
     connectorTo: string,
     lengthM: number,
   ): void => {
+    if (options.preferVerifiedCables && !options.preferCopperDirect) {
+      const head = heads.find((h) => `node-proj-${h.id}` === toNodeId);
+      const format: VideoFormatSpec | undefined = head
+        ? { resX: head.resX, resY: head.resY, refreshHz: 60 }
+        : undefined;
+      const plan = format ? planVideoCableRun({ lengthM, format }) : undefined;
+      if (plan?.status === 'ok' && plan.cableSpecId) {
+        links.push({
+          id: `link-vid-${idSuffix}`,
+          fromNodeId,
+          toNodeId,
+          signal: 'video',
+          connectorFrom,
+          connectorTo,
+          cableSpecId: plan.cableSpecId,
+          lengthM,
+          videoFormat: format,
+        });
+        return;
+      }
+    }
     if (options.preferCopperDirect || lengthM <= 50) {
       links.push({
         id: `link-vid-${idSuffix}`,
@@ -808,6 +837,43 @@ export function auditSignalChain(
     });
   }
 
+  // Format inference: explicit link.videoFormat, else first downstream projector endpoint @60 Hz
+  const nodeById = new Map(rig.nodes.map((n) => [n.id, n]));
+  const headById = new Map(project.projectors.map((h) => [h.id, h]));
+  const videoOut = new Map<string, AvRigLink[]>();
+  for (const l of rig.links) {
+    if (l.signal !== 'video') continue;
+    const arr = videoOut.get(l.fromNodeId) ?? [];
+    arr.push(l);
+    videoOut.set(l.fromNodeId, arr);
+  }
+  const linkById = new Map(rig.links.map((l) => [l.id, l]));
+  const inferLinkVideoFormat = (linkId: string): { format: VideoFormatSpec; source: string } | undefined => {
+    const start = linkById.get(linkId);
+    if (!start) return undefined;
+    if (start.videoFormat) return { format: start.videoFormat, source: 'explicit link format' };
+    const seen = new Set<string>();
+    const queue: AvRigLink[] = [start];
+    while (queue.length > 0) {
+      const l = queue.shift()!;
+      if (seen.has(l.id)) continue;
+      seen.add(l.id);
+      if (l.videoFormat) return { format: l.videoFormat, source: `format of downstream link ${l.id}` };
+      const dest = nodeById.get(l.toNodeId);
+      if (dest?.category === 'projector-endpoint') {
+        const head = dest.refEntityId ? headById.get(dest.refEntityId) : undefined;
+        if (head) {
+          return {
+            format: { resX: head.resX, resY: head.resY, refreshHz: 60 },
+            source: `derived from projector "${head.name}" native ${head.resX}×${head.resY}, 60 Hz assumed`,
+          };
+        }
+      }
+      for (const next of videoOut.get(l.toNodeId) ?? []) queue.push(next);
+    }
+    return undefined;
+  };
+
   // Cable length limit & connector adapter checks
   for (const link of rig.links) {
     if (link.cableSpecId) {
@@ -845,6 +911,60 @@ export function auditSignalChain(
           affectedIds: [link.id],
         });
       }
+      if (link.signal === 'video' && cable?.reachRules?.length) {
+        const fmt = inferLinkVideoFormat(link.id);
+        if (fmt) {
+          const reach = resolveCableReach(cable, fmt.format);
+          const fmtText = `${formatLabel(fmt.format)}${reach.assumedChroma ? ` (assumed ${reach.assumedChroma.split('').join(':')})` : ''}`;
+          if (!reach.covered) {
+            findings.push({
+              id: `cable-format-${link.id}`,
+              severity: 'error',
+              category: 'cable-length',
+              message: `Link ${link.id} (${cable.brand} ${cable.model}) is not rated for ${fmtText} at any length (${fmt.source}).`,
+              recommendation: 'Use a higher-bandwidth cable class, reduce format (chroma/refresh), or insert an HDBaseT/fiber extender.',
+              affectedIds: [link.id],
+            });
+          } else if (reach.maxLengthM !== null && link.lengthM > reach.maxLengthM) {
+            const alt = planVideoCableRun({ lengthM: link.lengthM, format: fmt.format, cableClass: cable.cableClass });
+            findings.push({
+              id: `cable-format-${link.id}`,
+              severity: 'error',
+              category: 'cable-length',
+              message: `Link ${link.id} (${cable.brand} ${cable.model}) runs ${link.lengthM.toFixed(1)} m but is rated ${reach.maxLengthM} m for ${fmtText} [${reach.ruleLabel ?? 'tier'}, ${reach.provenance}] (${fmt.source}).`,
+              recommendation: alt.message,
+              affectedIds: [link.id],
+            });
+          }
+        }
+      }
+    }
+    if (link.signal === 'video') {
+      const endpoints: Array<{ nodeId: string; connector: string }> = [
+        { nodeId: link.fromNodeId, connector: link.connectorFrom },
+        { nodeId: link.toNodeId, connector: link.connectorTo },
+      ];
+      for (const ep of endpoints) {
+        const node = nodeById.get(ep.nodeId);
+        const sp = node?.specId ? SIGNAL_PROCESSOR_CATALOG[node.specId] : undefined;
+        if (!sp?.reachRules?.length) continue;
+        const fmt = inferLinkVideoFormat(link.id);
+        if (!fmt) continue;
+        const reach = resolveCableReach(sp, fmt.format, { connector: ep.connector });
+        if (reach.provenance === 'none') continue;
+        if (!reach.covered || (reach.maxLengthM !== null && link.lengthM > reach.maxLengthM)) {
+          findings.push({
+            id: `device-reach-${link.id}-${ep.nodeId}`,
+            severity: 'error',
+            category: 'cable-length',
+            message: reach.covered
+              ? `Link ${link.id} ${ep.connector} run ${link.lengthM.toFixed(1)} m exceeds ${sp.brand} ${sp.model} rated ${reach.maxLengthM} m for ${formatLabel(fmt.format)} [${reach.ruleLabel}].`
+              : `${sp.brand} ${sp.model} ${ep.connector} port is not rated for ${formatLabel(fmt.format)} (link ${link.id}).`,
+            recommendation: 'Move the extender closer to the source/sink, shorten the run, or use fiber.',
+            affectedIds: [link.id, ep.nodeId],
+          });
+        }
+      }
     }
     if (
       link.connectorFrom !== link.connectorTo &&
@@ -874,21 +994,25 @@ export function auditSignalChain(
     if (
       node.category !== 'media-server' &&
       node.category !== 'display-controller' &&
-      node.category !== 'av-over-ip'
+      node.category !== 'av-over-ip' &&
+      node.category !== 'signal-processor'
     ) {
       continue;
     }
     const ms = node.specId ? MEDIA_SERVER_CATALOG[node.specId] : undefined;
     const dc = node.specId ? DISPLAY_CONTROLLER_CATALOG[node.specId] : undefined;
     const avoip = node.specId ? AVOIP_CATALOG[node.specId] : undefined;
-    const maxOut = dc
-      ? dc.outputCount
-      : ms?.gpuOutputsMax != null
-        ? ms.gpuOutputsMax
-        : avoip
-          ? 1
-          : null;
-    const maxIn = dc ? 1 : avoip ? 1 : null;
+    const sp = node.specId ? SIGNAL_PROCESSOR_CATALOG[node.specId] : undefined;
+    const maxOut = sp
+      ? sp.outputCount
+      : dc
+        ? dc.outputCount
+        : ms?.gpuOutputsMax != null
+          ? ms.gpuOutputsMax
+          : avoip
+            ? 1
+            : null;
+    const maxIn = sp ? sp.inputCount : dc ? 1 : avoip ? 1 : null;
     const usedOut = outVideoCountByNode.get(node.id) ?? 0;
     const usedIn = inVideoCountByNode.get(node.id) ?? 0;
 
@@ -914,7 +1038,6 @@ export function auditSignalChain(
   }
 
   // Switch port, IGMP snooping & catalog-derived per-link bandwidth check
-  const nodeById = new Map(rig.nodes.map((n) => [n.id, n]));
   const switches = rig.nodes.filter((n) => n.category === 'switch');
   let switchPortsAvailable = 0;
   let total10gPorts = 0;
@@ -1186,6 +1309,33 @@ export function auditSignalChain(
       estimatedBandwidthGbps,
     } as SignalChainAuditReport['summary'],
   };
+}
+
+export interface ProjectorCableRunPlan extends VideoCableRunPlan {
+  projectorId: string;
+  projectorName: string;
+  estimatedLengthM: number;
+  format: VideoFormatSpec;
+}
+
+/**
+ * Placement rule: estimates each rack→projector video run (Manhattan routing + slack, same
+ * as the synthesizer) and selects a datasheet-verified cable for the projector's native
+ * raster at 60 Hz, or flags that an extender is required.
+ */
+export function planProjectorCableRuns(project: VeldLuxProject, refreshHz = 60): ProjectorCableRunPlan[] {
+  const rack = resolveRackPosition(project);
+  return project.projectors.map((h) => {
+    const estimatedLengthM = estimateCableLengthM(rack, h.position);
+    const format: VideoFormatSpec = { resX: h.resX, resY: h.resY, refreshHz };
+    return {
+      projectorId: h.id,
+      projectorName: h.name,
+      estimatedLengthM,
+      format,
+      ...planVideoCableRun({ lengthM: estimatedLengthM, format }),
+    };
+  });
 }
 
 export interface AvRigDiffResult {
