@@ -50,6 +50,8 @@ import {
   releaseUnusedMediaTextures,
   subscribeMediaTextureChanges,
 } from '../lib/videoTexture';
+import { DrawFloorCanvasLayer, DrawFloorPanel } from './DrawFloorTool';
+import type { FloorPlanRoomPolygon } from '@veldlux/core';
 
 export interface MeasurePoints {
   p1: Vec3 | null;
@@ -62,7 +64,8 @@ export type ViewportInteractionTool =
   | 'pick-target'
   | 'place-1click'
   | 'place-2click'
-  | 'measure';
+  | 'measure'
+  | 'draw-floor';
 
 export interface SurfacePickEvent {
   point: Vec3;
@@ -132,6 +135,8 @@ interface Viewport3DProps {
   onAddScaleFigure?: (kind?: ScaleFigure['kind']) => void;
   onCycleProjector?: (dir: -1 | 1) => void;
   onFocusInspector?: () => void;
+  /** Draw Floor tool: replace the venue's drawn floor rooms (undoable SET_DRAWN_FLOORS). */
+  onSetDrawnFloors?: (rooms: FloorPlanRoomPolygon[]) => void;
 }
 
 const SHADOW_ATLAS_FALLBACK = 2048;
@@ -782,7 +787,7 @@ function VenueMeshRenderer({
 
   const handleLayerMeshClick = (layerId: string, e: ThreeEvent<MouseEvent>) => {
     // Ignore orbit camera drags (e.delta > 4px) and lock 3D building clicks in default 'select' (Projectors) mode
-    if (e.delta > 4 || viewportTool === 'select') return;
+    if (e.delta > 4 || viewportTool === 'select' || viewportTool === 'draw-floor') return;
     e.stopPropagation();
     const worldNormal = new THREE.Vector3(0, 1, 0);
     if (e.face?.normal) {
@@ -2003,6 +2008,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onAddScaleFigure,
   onCycleProjector,
   onFocusInspector,
+  onSetDrawnFloors,
 }) => {
   const [contextEpoch, setContextEpoch] = useState(0);
   const [dragOver, setDragOver] = useState(false);
@@ -2187,6 +2193,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           visualMode={visualMode}
           viewportBrightness={viewportBrightness}
         />
+
+        {activeTool === 'draw-floor' && (
+          <DrawFloorCanvasLayer
+            datumY={resolveStageDatum(project).originM.y}
+            originXZ={{ x: resolveStageDatum(project).originM.x, z: resolveStageDatum(project).originM.z }}
+            gridM={gridSnapM}
+            venue={project.venue}
+          />
+        )}
 
         {pendingMountPoint && activeTool === 'place-2click' && (
           <mesh position={[pendingMountPoint.x, pendingMountPoint.y, pendingMountPoint.z]}>
@@ -2605,7 +2620,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
         )}
 
-        {activeTool !== 'select' && activeTool !== 'measure' && (
+        {activeTool !== 'select' && activeTool !== 'measure' && activeTool !== 'draw-floor' && (
           <div
             data-testid="viewport-tool-hint"
             className="pointer-events-none rounded-full border border-[#2EE6A6]/45 bg-[#15171C]/95 px-3 py-1 text-[11px] text-[#2EE6A6] shadow-lg backdrop-blur-md"
@@ -2816,6 +2831,18 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           <div className="mt-1 text-xs text-[#2EE6A6]">
             Supports .fbx · .glb · .gltf · .obj · .dxf (Y-up 1:1 m auto-scaled)
           </div>
+        </div>
+      )}
+
+      {activeTool === 'draw-floor' && (
+        <div className="pointer-events-none absolute left-3 top-12 z-20">
+          <DrawFloorPanel
+            venue={project.venue}
+            datumY={resolveStageDatum(project).originM.y}
+            disabled={project.workspaceMode === 'simulate'}
+            onSetDrawnFloors={(rooms) => onSetDrawnFloors?.(rooms)}
+            onExit={() => onViewportToolChange?.('select')}
+          />
         </div>
       )}
 

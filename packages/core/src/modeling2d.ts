@@ -1224,10 +1224,17 @@ export function extrudeVenueFromFloorPlan(
   const floorZones: WalkableFloorZone[] = [];
   const worldRoomPolys: Array<{ name: string; poly: Array<{ x: number; z: number }> }> = [];
 
+  const drawnFloorBuckets: Array<{ room: FloorPlanRoomPolygon; pos: number[]; norm: number[]; outer: Array<{ x: number; z: number }> }> = [];
   for (const rm of spec.rooms) {
     const outerW = rm.outer.map((p) => mapPlanPointToWorldXZ(p, spec.ruler));
     const holesW = (rm.holes ?? []).map((h) => h.map((p) => mapPlanPointToWorldXZ(p, spec.ruler)));
-    triangulateFloorPolygon(outerW, holesW, rm.elevationM, floorPos, floorNorm);
+    if (rm.drawn) {
+      const bucket = { room: rm, pos: [] as number[], norm: [] as number[], outer: outerW };
+      triangulateFloorPolygon(outerW, holesW, rm.elevationM, bucket.pos, bucket.norm);
+      drawnFloorBuckets.push(bucket);
+    } else {
+      triangulateFloorPolygon(outerW, holesW, rm.elevationM, floorPos, floorNorm);
+    }
     if (outerW.length >= 3) {
       worldRoomPolys.push({ name: rm.sectorHint ?? rm.name, poly: outerW });
     }
@@ -1355,6 +1362,30 @@ export function extrudeVenueFromFloorPlan(
       visible: true,
       bounds: fBounds,
       triangleCount: Math.floor(floorPos.length / 9),
+    });
+  }
+
+  for (const df of drawnFloorBuckets) {
+    if (df.pos.length === 0) continue;
+    const xs = df.outer.map((p) => p.x);
+    const zs = df.outer.map((p) => p.z);
+    const layerId = `layer-${df.room.id}`;
+    buffers.push({
+      layerId,
+      name: df.room.name,
+      positions: new Float32Array(df.pos),
+      normals: new Float32Array(df.norm),
+    });
+    layers.push({
+      id: layerId,
+      name: df.room.name,
+      role: 'receiver',
+      visible: true,
+      bounds: {
+        min: { x: round2(Math.min(...xs)), y: round2(df.room.elevationM), z: round2(Math.min(...zs)) },
+        max: { x: round2(Math.max(...xs)), y: round2(df.room.elevationM + 0.1), z: round2(Math.max(...zs)) },
+      },
+      triangleCount: Math.floor(df.pos.length / 9),
     });
   }
 

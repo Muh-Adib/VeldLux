@@ -240,6 +240,8 @@ export interface FloorPlanRoomPolygon {
   holes?: Vec2[][];
   elevationM: number;
   sectorHint?: string;
+  /** Draw Floor: user-drawn floor polygon, extruded into its own `layer-<id>` receiver layer. */
+  drawn?: boolean;
 }
 
 export interface FloorPlanPillar {
@@ -266,6 +268,21 @@ export interface FloorPlanSpec {
   pillars?: FloorPlanPillar[];
 }
 
+export type CalibrationSourceUnit = 'mm' | 'cm' | 'm' | 'inch' | 'ft';
+
+/** Per-model 1:1 calibration of an imported venue (scale, source unit, source up-axis). */
+export interface VenueModelCalibration {
+  sourceUnit: CalibrationSourceUnit;
+  /** Meters per raw model unit applied to the source file. */
+  scaleFactor: number;
+  /** Source file up-axis ('Z' rotates (x, y, z) → (x, z, -y) into Y-up). */
+  upAxis: 'Y' | 'Z';
+  method: 'auto' | 'unit' | 'two-point' | 'axis' | 'reset';
+  reference?: string;
+  /** Baseline produced by the loader (used by Reset). */
+  original: { sourceUnit: CalibrationSourceUnit; scaleFactor: number; upAxis: 'Y' | 'Z' };
+}
+
 export interface Venue {
   id: string;
   name: string;
@@ -289,6 +306,8 @@ export interface Venue {
   soffits: SoffitObstacle[];
   floorZones?: WalkableFloorZone[];
   floorPlan?: FloorPlanSpec;
+  /** Calibrate tool: per-model scale / unit / up-axis (persisted in `.flx.json` venueMeta). */
+  calibration?: VenueModelCalibration;
   rawFlxMeta?: Record<string, unknown>;
 }
 

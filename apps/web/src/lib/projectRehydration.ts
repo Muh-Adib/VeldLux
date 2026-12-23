@@ -55,6 +55,13 @@ export async function rehydrateProjectAssets(
             venueId: project.venue.id,
             venueName: project.venue.name,
             modelUrl: project.venue.modelUrl,
+            // Calibrate tool: reproduce the persisted per-model scale & up-axis exactly.
+            ...(project.venue.calibration && project.venue.calibration.method !== 'auto'
+              ? {
+                  forceScale: project.venue.calibration.scaleFactor,
+                  upAxis: project.venue.calibration.upAxis,
+                }
+              : {}),
           },
         );
         nextProject = {

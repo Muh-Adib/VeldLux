@@ -79,6 +79,7 @@ import {
   type ViewportInteractionTool,
 } from './components/Viewport3D';
 import { AddProjectorPopover } from './components/AddProjectorPopover';
+import CalibrateModelPanel from './components/CalibrateModelPanel';
 import { FeasibilityPlannerModal } from './components/FeasibilityPlannerModal';
 import {
   connectLiveSync,
@@ -155,6 +156,7 @@ export const App: React.FC = () => {
   const [lensViewHeadId, setLensViewHeadId] = useState<string | null>(null);
   const [floorPlanModalOpen, setFloorPlanModalOpen] = useState(false);
   const [placementModalOpen, setPlacementModalOpen] = useState(false);
+  const [calibrateOpen, setCalibrateOpen] = useState(false);
   const [feasibilityOpen, setFeasibilityOpen] = useState(false);
   const [qcModalOpen, setQcModalOpen] = useState(false);
   const [mcpModalOpen, setMcpModalOpen] = useState(false);
@@ -310,6 +312,9 @@ export const App: React.FC = () => {
           venueId: venue.id,
           venueName: venue.name,
           forceScale: venue.scaleFactor > 0 ? venue.scaleFactor : undefined,
+          ...(venue.calibration && venue.calibration.method !== 'auto'
+            ? { upAxis: venue.calibration.upAxis }
+            : {}),
         });
         if (!cancelled && store.getState().venue.id === venue.id) {
           // Trigger Viewport3D re-mount/refresh of registered mesh buffers without altering projectors/groups
@@ -370,6 +375,19 @@ export const App: React.FC = () => {
     },
     [store],
   );
+
+  // Draw Floor / Calibrate produce content-addressed venue ids (`@f…` / `@c…`); keep the
+  // MCP server BVH in sync on apply AND on undo/redo by re-uploading the registered buffers.
+  const uploadedVersionedVenueRef = useRef<string | null>(null);
+  useEffect(() => {
+    const id = project.venue.id;
+    const prev = uploadedVersionedVenueRef.current;
+    uploadedVersionedVenueRef.current = id;
+    if (prev === null || prev === id) return;
+    if (!/@[cf][0-9a-z]+/.test(id) && !/@[cf][0-9a-z]+/.test(prev)) return;
+    if (!hasVenueMeshBuffers(id)) return;
+    void syncRef.current?.uploadVenueMesh(id);
+  }, [project.venue.id]);
 
   // Cross-tab presence registry: publish active project snapshot so other tabs
   // never delete media still open or unsaved here; clean up on unload.
@@ -1450,6 +1468,8 @@ export const App: React.FC = () => {
           onOpenAutoPlace={() => setPlacementModalOpen(true)}
           onAddScaleFigure={handleAddScaleFigure}
           onOpenMedia={() => setMediaManagerOpen(true)}
+          calibrateOpen={calibrateOpen}
+          onToggleCalibrate={() => setCalibrateOpen((v) => !v)}
         />
         {layoutPrefs.leftCollapsed ? (
           <div className="flex w-8 shrink-0 flex-col items-center rounded-2xl border border-white/[0.09] bg-[#15171C]/92 py-2 backdrop-blur-md">
@@ -1833,6 +1853,16 @@ export const App: React.FC = () => {
             onAddScaleFigure={handleAddScaleFigure}
             onCycleProjector={cycleProjector}
             onFocusInspector={focusInspectorPanel}
+            onSetDrawnFloors={(rooms) => {
+              const before = store.getState().venue.id;
+              dispatch({ type: 'SET_DRAWN_FLOORS', rooms });
+              const after = store.getState().venue;
+              flashNotice(
+                after.id === before
+                  ? 'Draw Floor rejected — polygon must not self-intersect and must have area > 0'
+                  : `Drawn floors updated (${rooms.length}) — Ctrl+Z to undo`,
+              );
+            }}
           />
         </main>
 
@@ -2289,6 +2319,35 @@ export const App: React.FC = () => {
           head={lensViewHead}
           project={project}
           onClose={() => setLensViewHeadId(null)}
+        />
+      )}
+
+      {calibrateOpen && (
+        <CalibrateModelPanel
+          venue={project.venue}
+          measurePts={measurePts}
+          measuring={measureMode}
+          disabled={project.workspaceMode === 'simulate'}
+          onStartPickTwoPoints={() => {
+            setMeasurePts({ p1: null, p2: null });
+            setMeasureMode(true);
+            setViewportTool('measure');
+            setPendingMountPoint(null);
+          }}
+          onApply={(calibration, summary) => {
+            const before = store.getState().venue.id;
+            dispatch({ type: 'CALIBRATE_VENUE_MODEL', calibration });
+            if (store.getState().venue.id === before) {
+              flashNotice('Calibration unchanged (same scale/axis or invalid input)');
+              return;
+            }
+            setMeasureMode(false);
+            setMeasurePts({ p1: null, p2: null });
+            setViewportTool('select');
+            setFitCameraTick((n) => n + 1);
+            flashNotice(`Calibrated venue — ${summary} (Ctrl+Z to undo)`);
+          }}
+          onClose={() => setCalibrateOpen(false)}
         />
       )}
 
