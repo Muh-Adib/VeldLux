@@ -23,6 +23,7 @@ import {
   evaluateLedWallGroup,
   LIGHTING_CATALOG,
 } from './equipmentP0';
+import { planProjectLedWalls } from './ledWall';
 import type {
   AvRigLink,
   AvRigNode,
@@ -765,10 +766,28 @@ export function auditSignalChain(
       acDevices.push({ id: fx.id, label: fx.name, watts: Math.round(w) });
     }
   }
-  for (const wall of project.ledWalls ?? []) {
-    const wallW = evaluateLedWallGroup(wall).powerWattsMax.value;
-    if (typeof wallW === 'number' && wallW > 0) {
-      acDevices.push({ id: wall.id, label: wall.name, watts: Math.round(wallW) });
+  // LED walls: each planned power chain is one load (a chain is sized to fit one MCB circuit).
+  const ledPlans = planProjectLedWalls(project);
+  for (const plan of ledPlans) {
+    const wall = (project.ledWalls ?? []).find((w) => w.id === plan.wallId);
+    if (plan.powerPlan) {
+      for (const chain of plan.powerPlan.chains) {
+        if (chain.loadWMax > 0) {
+          acDevices.push({ id: `${plan.wallId}-p${chain.index + 1}`, label: `${plan.wallName} power chain ${chain.index + 1}`, watts: Math.round(chain.loadWMax) });
+        }
+      }
+    } else if (wall) {
+      const wallW = evaluateLedWallGroup(wall).powerWattsMax.value;
+      if (typeof wallW === 'number' && wallW > 0) acDevices.push({ id: wall.id, label: wall.name, watts: Math.round(wallW) });
+    }
+    if (plan.inputCable.status === 'extender-required') {
+      findings.push({
+        id: `led-input-cable-${plan.wallId}`,
+        severity: 'error',
+        category: 'cable-length',
+        message: `LED wall "${plan.wallName}" source → processor ${plan.inputCable.connector} run ≈ ${plan.inputCable.lengthM} m: ${plan.inputCable.message}`,
+        affectedIds: [plan.wallId],
+      });
     }
   }
   for (const n of rig.nodes) {

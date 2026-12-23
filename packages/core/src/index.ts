@@ -8,6 +8,8 @@ export * from './catalogs/signalPath';
 export * from './catalogs/controlPower';
 export * from './cableReach';
 export * from './catalogs/audio';
+export * from './catalogs/ledWall';
+export * from './ledWall';
 export * from './catalogSearch';
 export * from './acoustics';
 export * from './sensors';

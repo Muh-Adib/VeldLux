@@ -114,6 +114,9 @@ A batch-placement operation reflecting existing `Projector Head` positions acros
 ### Production Category
 One of five equipment categories: `Display`, `Lighting`, `Atmosphere`, `Audio`, `Control & Power`. Every placeable kind maps to exactly one category (`productionCategoryOf`).
 
+### LED Processor
+The sending box / processor (`LedProcessorSpec`, e.g. NovaStar MCTRL4K, Brompton Tessera SX40 + XD) that takes HDMI/DP/SDI from the source and drives cabinets over 1G data ports, each with a datasheet pixel capacity (e.g. 650,000 px at 8-bit). A port's cabinets form one serpentine data chain.
+
 ### Display
 Category for image-producing surfaces: `Projector Head` (`projector`) and `LED Wall` (`led-wall`).
 
@@ -130,10 +133,10 @@ Category for show loudspeakers: `speaker` (SPL at 1 m and coverage angle). _Avoi
 Category for show-control and power hardware stored in `project.controlDevices`: `lighting-console`, `dmx-node` (Art-Net/sACN ⇄ DMX), `dmx-splitter` (opto-isolated), `dimmer-pack`, `power-distro`. These are never Stage Fixtures.
 
 ### LED Wall
-A Display item built from a grid of `LED Panel` cabinets, driven by an LED processor. _Avoid: "LED Board" (removed term)._
+The only LED-screen scene object (`LedWallGroup`): a cols × rows stack of `LED Cabinet`s with an `LED Processor`, a video source (computer / media server), serpentine data ports and power chains. Origin = bottom-centre of the wall face. _Avoid "LED Board" for new work._ _Avoid: "LED Board" (removed term)._
 
-### LED Panel
-One LED Wall cabinet/module (e.g. 500×500 mm). It is not a lamp. _Avoid: using LED Panel for a lighting fixture._
+### LED Panel (LED Cabinet)
+One physical LED module (`LedWallSpec`) stacked into an `LED Wall`: brand, model, pixel pitch, cabinet size (mm), pixels per cabinet, weight, max/average power, brightness, max rigging qty — each value `datasheet`, `derived` or `estimated`. "LED Panel" in user language means this cabinet. It is not a lamp.
 
 ### DMX Universe
 One DMX512 frame of 512 slots (channels). A console or node output port carries exactly one universe (`portUniverses`).

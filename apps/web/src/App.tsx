@@ -10,7 +10,7 @@ import {
   hasVenueMeshBuffers,
   importFlxJson,
   findSceneItem,
-  LED_WALL_CATALOG,
+  DEFAULT_LED_CABINET_ID,
   planDuplicateSceneItemIds,
   loadVenueFrom3DAsset,
   parseDxfToFloorPlan,
@@ -1278,7 +1278,7 @@ export const App: React.FC = () => {
         {
           id,
           name: `LED Wall ${idx}`,
-          specId: Object.keys(LED_WALL_CATALOG)[0] ?? 'indoor-p26-500x500',
+          specId: DEFAULT_LED_CABINET_ID,
           cols: 4,
           rows: 3,
           origin: { x: 0, y: 0, z: 0 },

@@ -11,6 +11,7 @@ import {
   Unlock,
 } from 'lucide-react';
 import { EquipmentInventoryPanel } from './EquipmentInventoryPanel';
+import { LedWallInspector } from './LedWallInspector';
 import {
   ATMOSPHERE_CATALOG,
   AUDIO_CATALOG,
@@ -19,9 +20,9 @@ import {
   resolveProjectedImageSize,
   effectiveHeadLumens,
   effectiveHeadVShiftPct,
+  DEFAULT_LED_CABINET_ID,
   evaluateLedWallGroup,
   formatDatumCoord,
-  LED_WALL_CATALOG,
   LIGHTING_CATALOG,
   measureHead,
   PROJECTOR_CATALOG,
@@ -150,6 +151,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const pj = project.projectors.find((p) => p.id === selectedId);
   const fx = project.fixtures.find((f) => f.id === selectedId);
   const sf = (project.scaleFigures ?? []).find((s) => s.id === selectedId);
+  const ledWall = (project.ledWalls ?? []).find((w) => w.id === selectedId);
+
+  if (ledWall) {
+    return (
+      <LedWallInspector
+        project={project}
+        wall={ledWall}
+        isSimulate={isSimulate}
+        onUpsert={onUpsertLedWalls}
+        onDelete={onDeleteLedWall}
+        onBack={onSelectObject ? () => onSelectObject(null) : undefined}
+        asideStyle={asideStyle}
+      />
+    );
+  }
 
   /* ==========================================================================
    * Placeable Human Scale Figure Inspector
@@ -478,7 +494,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           );
         })()}
 
-        {/* A04 Interactive LED Wall Editor */}
+        {/* LED Walls — compact list; select a wall to open the LED Wall inspector */}
         <section
           data-testid="led-wall-editor"
           className="rounded-md border border-white/[0.08] bg-[#0C0D10] p-2.5 space-y-2"
@@ -493,12 +509,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               disabled={isSimulate || !onUpsertLedWalls}
               onClick={() => {
                 const idx = (project.ledWalls ?? []).length + 1;
-                const defaultSpec = Object.keys(LED_WALL_CATALOG)[0] ?? 'indoor-p26-500x500';
                 onUpsertLedWalls?.([
                   {
                     id: `led-${Date.now().toString(36)}-${idx}`,
                     name: `LED Wall ${idx}`,
-                    specId: defaultSpec,
+                    specId: DEFAULT_LED_CABINET_ID,
                     cols: 4,
                     rows: 3,
                     origin: { x: 0, y: 0, z: 0 },
@@ -521,116 +536,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </button>
           </div>
           {(project.ledWalls ?? []).length === 0 ? (
-            <p className="text-[11px] text-slate-500">
-              No LED walls configured yet.
-            </p>
+            <p className="text-[11px] text-slate-500">No LED walls configured yet.</p>
           ) : (
-            <div className="space-y-2">
+            <ul className="space-y-1">
               {(project.ledWalls ?? []).map((wall) => {
                 const evalWall = evaluateLedWallGroup(wall);
                 return (
-                  <div
-                    key={wall.id}
-                    data-testid={`led-wall-item-${wall.id}`}
-                    className="rounded border border-white/[0.08] bg-[#15171C] p-2 space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <input
-                        type="text"
-                        aria-label={`LED wall ${wall.name} name`}
-                        data-testid={`led-wall-name-${wall.id}`}
-                        disabled={isSimulate}
-                        value={wall.name}
-                        onChange={(e) => onUpsertLedWalls?.([{ ...wall, name: e.target.value }])}
-                        className="min-w-0 flex-1 rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-0.5 text-xs text-white disabled:opacity-50"
-                      />
-                      <button
-                        type="button"
-                        aria-label={`Delete ${wall.name}`}
-                        data-testid={`delete-led-wall-${wall.id}`}
-                        disabled={isSimulate}
-                        onClick={() => onDeleteLedWall?.(wall.id)}
-                        className="rounded p-1 text-slate-400 hover:bg-rose-950/60 hover:text-rose-300 disabled:opacity-40"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </div>
-                    <select
-                      aria-label={`LED wall ${wall.name} cabinet spec`}
-                      disabled={isSimulate}
-                      value={wall.specId}
-                      onChange={(e) => onUpsertLedWalls?.([{ ...wall, specId: e.target.value }])}
-                      className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-0.5 text-[11px] text-slate-200 disabled:opacity-50"
+                  <li key={wall.id}>
+                    <button
+                      type="button"
+                      data-testid={`led-wall-select-${wall.id}`}
+                      onClick={() => onSelectObject?.(wall.id)}
+                      className="flex w-full items-center justify-between gap-2 rounded border border-white/[0.08] bg-[#15171C] px-2 py-1 text-left hover:border-[#FF7849]/50"
                     >
-                      {Object.values(LED_WALL_CATALOG).map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.brand} {s.model}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="grid grid-cols-3 gap-1">
-                      <label className="block">
-                        <span className="text-[9px] text-slate-400">Cols</span>
-                        <input
-                          type="number"
-                          min={1}
-                          data-testid={`led-wall-cols-${wall.id}`}
-                          disabled={isSimulate}
-                          value={wall.cols}
-                          onChange={(e) =>
-                            onUpsertLedWalls?.([
-                              { ...wall, cols: Math.max(1, Number(e.target.value) || 1) },
-                            ])
-                          }
-                          className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-0.5 font-mono text-[11px] text-white disabled:opacity-50"
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="text-[9px] text-slate-400">Rows</span>
-                        <input
-                          type="number"
-                          min={1}
-                          data-testid={`led-wall-rows-${wall.id}`}
-                          disabled={isSimulate}
-                          value={wall.rows}
-                          onChange={(e) =>
-                            onUpsertLedWalls?.([
-                              { ...wall, rows: Math.max(1, Number(e.target.value) || 1) },
-                            ])
-                          }
-                          className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-0.5 font-mono text-[11px] text-white disabled:opacity-50"
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="text-[9px] text-slate-400">Proc</span>
-                        <input
-                          type="number"
-                          min={1}
-                          disabled={isSimulate}
-                          value={wall.processorCount}
-                          onChange={(e) =>
-                            onUpsertLedWalls?.([
-                              { ...wall, processorCount: Math.max(1, Number(e.target.value) || 1) },
-                            ])
-                          }
-                          className="w-full rounded border border-white/[0.1] bg-[#0C0D10] px-1.5 py-0.5 font-mono text-[11px] text-white disabled:opacity-50"
-                        />
-                      </label>
-                    </div>
-                    <div className="text-[10px] font-mono text-slate-300">
-                      {evalWall.cabinetCount} cab ·{' '}
-                      {evalWall.totalRes ? `${evalWall.totalRes.w}×${evalWall.totalRes.h}` : 'Unknown'} ·{' '}
-                      {evalWall.powerWattsMax.value ?? 'Unknown'} W max
-                    </div>
-                    {!evalWall.valid && (
-                      <div className="text-[10px] text-amber-300">
-                        {evalWall.issues.join('; ')}
-                      </div>
-                    )}
-                  </div>
+                      <span className="truncate text-xs text-white">{wall.name}</span>
+                      <span className={`shrink-0 font-mono text-[10px] ${evalWall.valid ? 'text-slate-300' : 'text-amber-300'}`}>
+                        {evalWall.cabinetCount} cab ·{' '}
+                        {evalWall.totalRes ? `${evalWall.totalRes.w}×${evalWall.totalRes.h}` : 'Unknown'}
+                      </span>
+                    </button>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           )}
         </section>
 

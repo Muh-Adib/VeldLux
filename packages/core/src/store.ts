@@ -1129,6 +1129,11 @@ function reduceProjectCommand(state: VeldLuxProject, cmd: ProjectCommand): VeldL
             Math.round(Number.isFinite(wall.processorCount) ? wall.processorCount : 1),
           ),
           rotationDeg: Number.isFinite(wall.rotationDeg) ? wall.rotationDeg : 0,
+          // LED system overrides: positive integers only; anything else falls back to the planner.
+          cabinetsPerDataPort: positiveIntOrUndefined(wall.cabinetsPerDataPort),
+          cabinetsPerPowerChain: positiveIntOrUndefined(wall.cabinetsPerPowerChain),
+          refreshHz: Number.isFinite(wall.refreshHz) && (wall.refreshHz ?? 0) > 0 ? wall.refreshHz : undefined,
+          bitDepth: wall.bitDepth === 10 || wall.bitDepth === 12 ? wall.bitDepth : wall.bitDepth === 8 ? 8 : undefined,
           origin: {
             x: Number.isFinite(wall.origin?.x) ? wall.origin.x : 0,
             y: Number.isFinite(wall.origin?.y) ? wall.origin.y : 0,
@@ -2831,4 +2836,8 @@ export function createProjectFromPreset(
     projectors: detected.projectors,
     fixtures: [],
   };
+}
+
+function positiveIntOrUndefined(v: number | undefined): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 1 ? Math.floor(v) : undefined;
 }

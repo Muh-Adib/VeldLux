@@ -4,6 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
   assignShowMedia,
+  planProjectLedWalls,
   ATMOSPHERE_PRESETS,
   auditProductionRig,
   autoChainDmx,
@@ -1661,7 +1662,7 @@ server.tool(
 
 server.tool(
   'get_signal_chain',
-  'Return the current AV signal chain topology (nodes, video/control/sync links, power circuits) or synthesize a preview for the active rig.',
+  'Return the current AV signal chain topology (nodes, video/control/sync links, power circuits) or synthesize a preview for the active rig, plus per-LED-wall system plans (cabinet layout, processor data ports, power chains per MCB, rigging weight, source→processor cable, issues).',
   {},
   async () => {
     const project = store.getState();
@@ -1675,6 +1676,10 @@ server.tool(
               persisted: Boolean(project.avRig),
               avRig: rig,
               audit: auditSignalChain(project, rig),
+              ledWalls: planProjectLedWalls(project).map(({ layout, ...plan }) => ({
+                ...plan,
+                layout: layout ? { ...layout, cabinets: undefined } : null,
+              })),
             },
             null,
             2,
