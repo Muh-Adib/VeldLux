@@ -9,6 +9,9 @@ import {
   getVenueMeshBuffers,
   hasVenueMeshBuffers,
   importFlxJson,
+  findSceneItem,
+  LED_WALL_CATALOG,
+  planDuplicateSceneItemIds,
   loadVenueFrom3DAsset,
   parseDxfToFloorPlan,
   ProjectStore,
@@ -686,6 +689,20 @@ export const App: React.FC = () => {
         dispatch({ type: 'DELETE_SCALE_FIGURE', id: selectedId });
         setSelectedId(null);
         flashNotice('Removed human scale figure (Ctrl+Z to undo)');
+      } else if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        selectedId &&
+        findSceneItem(store.getState(), selectedId)
+      ) {
+        if (store.getState().workspaceMode === 'simulate') {
+          flashNotice('Simulate mode — switch to Design to delete scene items');
+          return;
+        }
+        e.preventDefault();
+        const item = findSceneItem(store.getState(), selectedId)!;
+        dispatch({ type: 'DELETE_SCENE_ITEMS', ids: [selectedId] });
+        setSelectedId(null);
+        flashNotice(`Deleted ${item.name} (Ctrl+Z to undo)`);
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         const lower = e.key.toLowerCase();
         const camByDigit: Record<string, [CameraMode, string]> = {
@@ -1234,6 +1251,28 @@ export const App: React.FC = () => {
     setSelectedId(id);
   };
 
+  const handleAddQuickLedWall = () => {
+    const idx = (project.ledWalls ?? []).length + 1;
+    const id = `led-${Date.now().toString(36)}-${idx}`;
+    dispatch({
+      type: 'UPSERT_LED_WALLS',
+      ledWalls: [
+        {
+          id,
+          name: `LED Wall ${idx}`,
+          specId: Object.keys(LED_WALL_CATALOG)[0] ?? 'indoor-p26-500x500',
+          cols: 4,
+          rows: 3,
+          origin: { x: 0, y: 0, z: 0 },
+          rotationDeg: 0,
+          processorCount: 1,
+          power: true,
+        },
+      ],
+    });
+    setSelectedId(id);
+  };
+
   const handleApplyAllShowArt = () => {
     const artByOrientation: Record<string, [string, string]> = {
       'wall-left': ['/magic-splash/assets/02_hologram_pool_ocean.png', '02 · Hologram Pool Ocean'],
@@ -1488,18 +1527,41 @@ export const App: React.FC = () => {
               onRestoreLayer={(layerId) => dispatch({ type: 'RESTORE_VENUE_LAYER', layerId })}
               onRestoreAllLayers={() => dispatch({ type: 'RESTORE_ALL_VENUE_LAYERS' })}
               onUpdateGroup={(grp) => dispatch({ type: 'UPSERT_GROUPS', groups: [grp] })}
-              onCreateGroupFromSelection={(name, ids, orientation = 'custom', color = '#22d3ee') =>
+              onCreateGroupFromSelection={(name, ids, orientation = 'custom', color = '#22d3ee') => {
+                const current = store.getState();
+                const projectorIds = ids.filter((id) => current.projectors.some((p) => p.id === id));
                 dispatch({
                   type: 'CREATE_GROUP_FROM_SELECTION',
                   groupId: `grp-${Date.now().toString(36).slice(-4)}`,
                   name,
                   orientation,
                   color,
-                  projectorIds: ids,
+                  projectorIds,
+                  itemIds: ids.filter((id) => !projectorIds.includes(id)),
                   blendEnabled: false,
-                })
-              }
+                });
+              }}
               onAddQuickFixture={handleAddQuickFixture}
+              onAddLedWall={handleAddQuickLedWall}
+              onRenameItem={(id, name) => dispatch({ type: 'RENAME_SCENE_ITEM', id, name })}
+              onDuplicateItems={(ids) => {
+                const newIds = planDuplicateSceneItemIds(store.getState(), ids);
+                dispatch({ type: 'DUPLICATE_SCENE_ITEMS', ids, newIds });
+                if (newIds[0]) {
+                  setSelectedId(newIds[0]);
+                  setSelectedLayerId(null);
+                }
+              }}
+              onDeleteItems={(ids) => {
+                dispatch({ type: 'DELETE_SCENE_ITEMS', ids });
+                if (selectedId && ids.includes(selectedId)) setSelectedId(null);
+              }}
+              onSetItemFlags={(ids, flags) =>
+                dispatch({ type: 'SET_SCENE_ITEM_FLAGS', ids, ...flags })
+              }
+              onSetItemsGroup={(ids, groupId) =>
+                dispatch({ type: 'SET_SCENE_ITEMS_GROUP', ids, groupId })
+              }
               onCreateEmptyGroup={(name) =>
                 dispatch({
                   type: 'CREATE_GROUP_FROM_SELECTION',
@@ -1525,27 +1587,6 @@ export const App: React.FC = () => {
                 const orig = store.getState().projectors.find((p) => p.id === patch.id);
                 if (!orig) return;
                 dispatch({ type: 'UPSERT_PROJECTORS', projectors: [{ ...orig, ...patch }] });
-              }}
-              onDuplicateProjector={(id) => {
-                const orig = store.getState().projectors.find((p) => p.id === id);
-                if (!orig) return;
-                const copyId = `pj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
-                dispatch({
-                  type: 'ADD_PROJECTOR',
-                  projectors: [
-                    {
-                      ...orig,
-                      id: copyId,
-                      name: `${orig.name} Copy`,
-                      position: { ...orig.position, x: orig.position.x + 0.6 },
-                    },
-                  ],
-                });
-                setSelectedId(copyId);
-              }}
-              onDeleteProjector={(id) => {
-                dispatch({ type: 'DELETE_PROJECTOR', id });
-                if (selectedId === id) setSelectedId(null);
               }}
             />
             <div

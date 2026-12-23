@@ -40,4 +40,5 @@ export * from './pdfWriter';
 export * from './media';
 export * from './assets';
 export * from './sync';
+export * from './sceneItems';
 export * from './store';

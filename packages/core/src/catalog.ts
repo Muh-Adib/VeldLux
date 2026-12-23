@@ -343,6 +343,7 @@ export function hydrateProjectorHead(
     // clearance through persist/import/UPSERT paths — dropping it silently
     // reverted configured clearance values back to the 1.5 m default.
     minThrowClearanceM: partial.minThrowClearanceM,
+    ...(partial.hidden ? { hidden: true } : {}),
   };
 }
 

@@ -604,6 +604,8 @@ export interface ProjectorHead {
     fitMode?: 'fill' | 'fit' | 'stretch' | 'native';
   };
   masks: PolygonMask[];
+  /** Unified scene item: hide body/beam helper visuals in the viewport (projected light still follows `power`). */
+  hidden?: boolean;
 }
 
 export interface ThrowTelemetry {
@@ -828,6 +830,12 @@ export interface StageFixture {
   tapW?: number;
   /** Optional target audience zone ID served by this speaker for per-zone time alignment. */
   servesZoneId?: string;
+  /** Unified scene item: optional organisational ScreenGroup id ('' / undefined = independent). */
+  groupId?: string;
+  /** Unified scene item: freezes position + target against transform edits. */
+  locked?: boolean;
+  /** Unified scene item: hides the fixture visual in the viewport. */
+  hidden?: boolean;
 }
 
 export interface FixtureAudit {
@@ -1297,6 +1305,12 @@ export interface LedWallGroup {
   rotationDeg: number;
   processorCount: number;
   power?: boolean;
+  /** Unified scene item: optional organisational ScreenGroup id ('' / undefined = independent). */
+  groupId?: string;
+  /** Unified scene item: freezes origin + rotation against transform edits. */
+  locked?: boolean;
+  /** Unified scene item: hides the wall in the viewport. */
+  hidden?: boolean;
   mapping?: {
     sourceGroupId: string;
     u0: number;
