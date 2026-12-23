@@ -6,8 +6,18 @@ import './index.css';
 
 window.__VELDLUX_BUILD__ = getBuildInfo();
 
+// Visual QA for procedural device models: `/?device-gallery` (all) or `/?device-gallery=<id>`.
+const galleryParam = new URLSearchParams(window.location.search).get('device-gallery');
+const DeviceGallery = React.lazy(() => import('./components/models/DeviceGallery'));
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    {galleryParam !== null ? (
+      <React.Suspense fallback={null}>
+        <DeviceGallery focus={galleryParam || undefined} />
+      </React.Suspense>
+    ) : (
+      <App />
+    )}
   </React.StrictMode>,
 );

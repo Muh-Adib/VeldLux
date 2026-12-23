@@ -220,6 +220,8 @@ export const AUDIO_CATALOG: Record<string, AudioEquipmentSpec> = {
     coverageHDeg: { value: 75, provenance: 'datasheet', sourceRef: '75° axisymmetric DMT' },
     coverageVDeg: { value: 75, provenance: 'datasheet', sourceRef: '75° axisymmetric DMT' },
     dspInternal: true,
+    // QSC "Speaker Dimensions (HxWxD) 602 × 356 × 350 mm" (accessed 2026-12-24), stored as [W, D, H].
+    dimensionsMm: [356, 350, 602],
     weightKg: 17.7,
     ports: [
       { connector: 'XLR/TRS Combo', direction: 'in', count: 2, signal: 'audio' },
