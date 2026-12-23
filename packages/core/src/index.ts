@@ -4,6 +4,8 @@ export * from './atmosphere';
 export * from './catalog';
 export * from './catalogs/sensors';
 export * from './catalogs/infrastructure';
+export * from './catalogs/signalPath';
+export * from './cableReach';
 export * from './catalogs/audio';
 export * from './catalogSearch';
 export * from './acoustics';

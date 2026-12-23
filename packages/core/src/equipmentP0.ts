@@ -16,8 +16,11 @@ import {
   SWITCH_CATALOG,
 } from './catalogs/infrastructure';
 import { SENSOR_CATALOG } from './catalogs/sensors';
+import { SIGNAL_PROCESSOR_CATALOG } from './catalogs/signalPath';
 import type {
   AtmosphereDeviceSpec,
+  CableReachRule,
+  CableSpec,
   EquipmentBase,
   FieldProvenance,
   LedWallGroup,
@@ -28,6 +31,7 @@ import type {
   ProjectorSpec,
   ProvenancedValue,
   SpecSource,
+  SignalProcessorSpec,
   StageFixture,
 } from './types';
 
@@ -346,6 +350,62 @@ function auditEquipmentCatalogMap(
   }
 }
 
+function auditReachRules(label: string, rules: CableReachRule[] | undefined, errors: string[]): void {
+  for (const [i, r] of (rules ?? []).entries()) {
+    checkProvenancedField(`${label}.reachRules[${i}].maxLengthM`, r.maxLengthM, errors);
+    if (r.maxLengthM.value === null || r.maxLengthM.value <= 0) {
+      errors.push(`${label}.reachRules[${i}]: maxLengthM must be a positive datasheet value`);
+    }
+    if (r.maxLengthM.provenance !== 'datasheet' || !r.maxLengthM.sourceRef?.trim()) {
+      errors.push(`${label}.reachRules[${i}]: reach tier must cite a datasheet sourceRef`);
+    }
+    if (!(r.format.resX > 0 && r.format.resY > 0 && r.format.refreshHz > 0)) {
+      errors.push(`${label}.reachRules[${i}]: invalid format`);
+    }
+  }
+}
+
+/**
+ * Cable / signal-processor specific consistency: reach tiers cite datasheets, the cable's
+ * `maxLengthM` equals its longest tier, connector ampacity is finite, and a processor's
+ * declared input/output counts match its structured video ports.
+ */
+export function auditSignalPathCatalogs(
+  cables: Record<string, CableSpec>,
+  processors: Record<string, SignalProcessorSpec>,
+): string[] {
+  const errors: string[] = [];
+  for (const [id, c] of Object.entries(cables)) {
+    const label = `CABLE_CATALOG.${id}`;
+    checkProvenancedField(`${label}.maxLengthM`, c.maxLengthM, errors);
+    if (c.ratedCurrentA) checkProvenancedField(`${label}.ratedCurrentA`, c.ratedCurrentA, errors);
+    if (c.ratedVoltageV) checkProvenancedField(`${label}.ratedVoltageV`, c.ratedVoltageV, errors);
+    if (c.reachRules?.length) {
+      auditReachRules(label, c.reachRules, errors);
+      const longest = Math.max(...c.reachRules.map((r) => r.maxLengthM.value ?? 0));
+      if (c.maxLengthM.value !== longest) {
+        errors.push(`${label}: maxLengthM (${c.maxLengthM.value}) must equal longest reach tier (${longest})`);
+      }
+    }
+    if (c.provenance === 'manufacturer-verified' && c.cableClass === 'power' && c.ratedCurrentA?.value == null) {
+      errors.push(`${label}: verified power connector missing ratedCurrentA`);
+    }
+  }
+  for (const [id, p] of Object.entries(processors)) {
+    const label = `SIGNAL_PROCESSOR_CATALOG.${id}`;
+    if (p.provenance !== 'manufacturer-verified' || p.specSources.length === 0) {
+      errors.push(`${label}: signal processors must be manufacturer-verified with specSources`);
+    }
+    auditReachRules(label, p.reachRules, errors);
+    const vin = p.ports.filter((x) => x.signal === 'video' && x.direction === 'in').reduce((s, x) => s + x.count, 0);
+    const vout = p.ports.filter((x) => x.signal === 'video' && x.direction === 'out').reduce((s, x) => s + x.count, 0);
+    if (vin !== p.inputCount || vout !== p.outputCount) {
+      errors.push(`${label}: inputCount/outputCount (${p.inputCount}/${p.outputCount}) mismatch video ports (${vin}/${vout})`);
+    }
+  }
+  return errors;
+}
+
 export interface CatalogConsistencyOptions {
   requireStrictManifests?: boolean;
   maxPriceAgeDays?: number;
@@ -507,11 +567,13 @@ export function validateCatalogProvenance(
         ['POWER_CATALOG', POWER_CATALOG],
         ['SUPPORTING_EQUIPMENT_CATALOG', SUPPORTING_EQUIPMENT_CATALOG],
         ['AUDIO_CATALOG', AUDIO_CATALOG],
+        ['SIGNAL_PROCESSOR_CATALOG', SIGNAL_PROCESSOR_CATALOG],
       ],
     },
     options,
   );
   errors.push(...consistency.errors);
+  errors.push(...auditSignalPathCatalogs(CABLE_CATALOG, SIGNAL_PROCESSOR_CATALOG));
 
   return { valid: errors.length === 0, errors };
 }

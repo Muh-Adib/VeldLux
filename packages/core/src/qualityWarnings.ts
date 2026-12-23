@@ -8,12 +8,13 @@ export type ProjectQualityWarningCategory =
   | 'pixel-retention'
   | 'blend-tech-mix'
   | 'single-source'
-  | 'stale-quote';
+  | 'stale-quote'
+  | 'cable-over-spec';
 
 export interface ProjectQualityWarning {
   id: string;
   category: ProjectQualityWarningCategory;
-  group: 'optics' | 'sourcing';
+  group: 'optics' | 'sourcing' | 'signal';
   severity: 'error' | 'warning' | 'info';
   badge: string;
   message: string;
@@ -67,6 +68,20 @@ export function collectProjectQualityWarnings(
         severity: f.severity,
         badge: '3LCD/DLP Mix',
         message: f.message,
+        entityId: f.affectedIds?.[0],
+      });
+    }
+  }
+
+  for (const f of signalAudit.findings) {
+    if (f.category === 'cable-length' && f.severity === 'error') {
+      warnings.push({
+        id: `qw-${f.id}`,
+        category: 'cable-over-spec',
+        group: 'signal',
+        severity: 'error',
+        badge: f.id.startsWith('device-reach-') ? 'Jarak > spek perangkat' : 'Kabel > spek',
+        message: f.recommendation ? `${f.message} ${f.recommendation}` : f.message,
         entityId: f.affectedIds?.[0],
       });
     }

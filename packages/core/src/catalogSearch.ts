@@ -22,6 +22,7 @@ import {
   LIGHTING_CATALOG,
 } from './equipmentP0';
 import { SENSOR_CATALOG } from './catalogs/sensors';
+import { SIGNAL_PROCESSOR_CATALOG } from './catalogs/signalPath';
 import type {
   AtmosphereDeviceSpec,
   EquipmentBase,
@@ -294,6 +295,7 @@ function getDefaultExtraSearchItems(): CatalogSearchItem[] {
     ...Object.values(CONTROL_DEVICE_CATALOG),
     ...Object.values(CABLE_CATALOG),
     ...Object.values(POWER_CATALOG),
+    ...Object.values(SIGNAL_PROCESSOR_CATALOG),
     ...Object.values(SUPPORTING_EQUIPMENT_CATALOG),
   ];
   return [

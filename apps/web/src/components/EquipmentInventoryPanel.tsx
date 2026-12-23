@@ -125,7 +125,7 @@ export const EquipmentInventoryPanel: React.FC<{
   const [diagramZoom, setDiagramZoom] = React.useState(1);
   const [diagramPan, setDiagramPan] = React.useState({ x: 0, y: 0 });
   const [selectedRigNodeId, setSelectedRigNodeId] = React.useState<string | null>(null);
-  const [warningFilter, setWarningFilter] = React.useState<'all' | 'optics' | 'sourcing'>('all');
+  const [warningFilter, setWarningFilter] = React.useState<'all' | 'optics' | 'sourcing' | 'signal'>('all');
   const qualityWarnings = React.useMemo(
     () => collectProjectQualityWarnings(project, inv, signalAudit),
     [project, inv, signalAudit],
@@ -365,7 +365,7 @@ export const EquipmentInventoryPanel: React.FC<{
               Quality &amp; Sourcing ({qualityWarnings.length})
             </span>
             <div className="flex items-center gap-1 text-[9px]">
-              {(['all', 'optics', 'sourcing'] as const).map((grp) => (
+              {(['all', 'optics', 'sourcing', 'signal'] as const).map((grp) => (
                 <button
                   key={grp}
                   type="button"

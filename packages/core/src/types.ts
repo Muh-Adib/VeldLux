@@ -336,7 +336,8 @@ export type EquipmentCategory =
   | 'led-wall'
   | 'atmosphere'
   | 'rigging'
-  | 'projection-screen';
+  | 'projection-screen'
+  | 'signal-processor';
 
 export interface MainsDrawSpec {
   idle?: number;
@@ -1078,6 +1079,40 @@ export interface AudioEquipmentSpec extends EquipmentBase {
   weightKg?: number | null;
 }
 
+/** Video signal format carried by a link (1:1 pixel raster + refresh). `chroma` omitted = unknown. */
+export interface VideoFormatSpec {
+  resX: number;
+  resY: number;
+  refreshHz: number;
+  chroma?: '444' | '422' | '420';
+}
+
+export type CableClass =
+  | 'hdmi'
+  | 'displayport'
+  | 'sdi'
+  | 'hdbaset'
+  | 'fiber'
+  | 'lan'
+  | 'rs232'
+  | 'dmx'
+  | 'power'
+  | 'audio'
+  | 'usb'
+  | 'other';
+
+/**
+ * One datasheet-published reach tier: the cable/device is rated for `format` (and every
+ * lower-payload format) up to `maxLengthM`. `connector` scopes device-side rules (e.g. an
+ * extender's HDMI input vs. its HDBaseT link).
+ */
+export interface CableReachRule {
+  label: string;
+  format: VideoFormatSpec;
+  maxLengthM: ProvenancedValue<number>;
+  connector?: string;
+}
+
 export interface CableSpec extends EquipmentBase {
   category: 'cable';
   signal: PortSpec['signal'];
@@ -1086,6 +1121,34 @@ export interface CableSpec extends EquipmentBase {
   maxLengthM: ProvenancedValue<number>;
   bandwidthNote: string;
   activeOrOptical: boolean;
+  cableClass?: CableClass;
+  /** Datasheet format→length tiers; when present `maxLengthM` must equal the longest tier. */
+  reachRules?: CableReachRule[];
+  /** Rated current per contact (A) for power / loudspeaker / audio connectors. */
+  ratedCurrentA?: ProvenancedValue<number>;
+  ratedVoltageV?: ProvenancedValue<number>;
+}
+
+export type SignalProcessorRole =
+  | 'video-switcher'
+  | 'scaler'
+  | 'matrix-router'
+  | 'extender-tx'
+  | 'extender-rx'
+  | 'distribution-amp'
+  | 'warp-blend-processor';
+
+/** Mapping / signal-path processors (switchers, scalers, routers, extenders, DAs). */
+export interface SignalProcessorSpec extends EquipmentBase {
+  category: 'signal-processor';
+  role: SignalProcessorRole;
+  /** Total video inputs (must equal the sum of video `in` ports). */
+  inputCount: number;
+  /** Total video outputs (must equal the sum of video `out` ports). */
+  outputCount: number;
+  maxFormatNote: string;
+  /** Device-side datasheet reach limits (e.g. HDBaseT link length, HDMI input cable length). */
+  reachRules?: CableReachRule[];
 }
 
 export interface PowerDistroSpec extends EquipmentBase {
@@ -1133,6 +1196,8 @@ export interface AvRigLink {
   connectorTo: string;
   cableSpecId?: string;
   lengthM: number;
+  /** Optional explicit format on this link; otherwise derived from the destination projector at 60 Hz. */
+  videoFormat?: VideoFormatSpec;
 }
 
 export interface AvRigState {

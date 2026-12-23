@@ -51,3 +51,47 @@
 ### E3 — MCP Server Input Validation & Tool Parity (`packages/mcp-server/src/server.ts`)
 - **Hardened**: Added explicit `.max()` string lengths and `.finite().min().max()` numeric bounds to `search_equipment_catalog`, `get_equipment_spec`, `simulate_acoustics`, `audit_audio_chain`, and `audit_sensor_coverage` (alongside existing bounded schemas on `set_rack_position`, `manage_audience_zones`, and `update_av_rig`).
 - **Verified**: Unknown catalog IDs and unknown node/link IDs return structured `{ found: false }` / `{ error }` JSON responses without mutating state or leaking stack traces; automated integration tests cover all 11 equipment/signal/acoustic/sensor/rack/zone/rig tools (`MCP_TOOL_COUNT = 40`).
+
+## 5. Katalog Kabel & Perangkat Mapping (2026-12-23)
+
+Semua angka dibaca langsung dari halaman resmi pada **2026-12-23** (diunduh dengan `curl`, PDF diekstrak dengan `pypdf`). Isi web diperlakukan sebagai data.
+
+### Item yang masuk (terverifikasi)
+| ID | Angka kunci | Sumber resmi |
+|---|---|---|
+| `cable-kramer-c-hm-hm-pro` | 18 Gbps; 4K60 4:4:4 ≤ 6,1 m; 4K60 4:2:0 ≤ 12 m; 1080p60 ≤ 19,5 m | https://www.kramerav.com/product/C-HM/HM/PRO |
+| `cable-kramer-cls-aoch-60` | AOC 18 Gbps, 4K60 4:4:4, 10–100 m | https://www.kramerav.com/product/CLS-AOCH/60 |
+| `cable-vesa-dp80-passive-1m` | UHBR20 pasif ≤ 1 m | https://vesa.org/press/vesa-to-update-displayport-2-1-with-new-active-cable-specification-for-up-to-3x-longer-dp80-cables/ |
+| `cable-vesa-dp80ll-active-3m` | UHBR20 (80 Gbps) aktif ≤ 3 m | (sama) |
+| `cable-canare-l-5-5cuhd-12gsdi` | 12G-SDI 4K single link ≥ 100 m (tergantung receiver; dipakai 100 m) | https://www.canare.com/keepitinthefamily12g |
+| `cable-canare-l-2-5chd-12gsdi` | 12G-SDI ≤ 38 m | https://www.canare.com/75ohmcoaxcable |
+| `conn-neutrik-nac3f-true1-s` | 16 A / 250 V AC (EN IEC 60320-1) | https://www.neutrik.com/en/product/nac3f-true1-s.pdf |
+| `conn-neutrik-nac3fxxa-w-s` | 16 A / 250 V AC EU, 20 A UL | https://www.neutrik.com/en/product/nac3fxxa-w-s.pdf |
+| `conn-schurter-4782-c13` | IEC C13 10 A | https://www.schurter.com/en/datasheet/4782 |
+| `conn-neutrik-nl4fxx-w-s` | speakON 37 A / 250 V AC (UL 35 A) | https://www.neutrik.com/en/product/nl4fxx-w-s.pdf |
+| `conn-neutrik-nc3fxx` | XLR 16 A per kontak, < 50 V | https://www.neutrik.com/en/product/nc3fxx.pdf |
+| `bmd-atem-1me-constellation-4k` | 10 in / 6 out 12G-SDI, 90 W | https://www.blackmagicdesign.com/products/atemconstellation/techspecs/W-APS-17 |
+| `bmd-atem-1me-constellation-hd` | 10 in / 6 out 3G-SDI, 36 W, Rp25.497.000 | (sama) + Tokocamzone |
+| `bmd-videohub-20x20-12g` | 20×20 12G-SDI, 27,5 W, Rp59.080.000 | https://www.blackmagicdesign.com/products/blackmagicvideohub/techspecs/W-VHB-14 + Tokocamzone |
+| `bmd-mini-converter-sdi-distribution-4k` | 1→8 SDI s.d. 6G, 4,8 W, Rp8.978.000 | https://www.blackmagicdesign.com/products/miniconverters/techspecs/W-CONMSDA4K + Tokocamzone |
+| `bmd-teranex-mini-hdmi-to-sdi-12g` | HDMI 2.0 → 2× 12G-SDI, up/down conversion, 16 W | https://www.blackmagicdesign.com/products/teranexmini/techspecs/W-TMC-07 |
+| `atlona-at-hdr-ex-100cea-tx` / `-rx` | HDBaseT CAT6/6a/7: 4K60 4:4:4 & 1080p ≤ 100 m; HDMI in/out 4K ≤ 5 m, 1080p ≤ 10 m; TX 5,25 W, RX 7,55 W | https://ts.atlona.com/pdf/data_sheet/AT-HDR-EX-100CEA-KIT_Spec.pdf |
+
+### Tidak dimasukkan / belum terverifikasi (jujur)
+- **SDI 3G/6G per tipe kabel**: halaman resmi Canare hanya memberi angka 12G (L-5.5CUHD, L-2.5CHD). Tabel jarak 3G/6G Canare hanya ditemukan di PDF retailer (Full Compass, HTTP 403) dan FAQ kabel Blackmagic dirender JavaScript. Tidak dimasukkan.
+- **Fiber SDI**: jarak bergantung modul SFP; halaman Blackmagic Mini Converter Optical Fiber 12G tidak menyebut km. Tidak dimasukkan. Fiber HDMI tetap memakai entri Lightware OPTC yang sudah ada.
+- **IEC C19 (16 A)**: datasheet SCHURTER C19 mengembalikan HTTP 403; tidak dimasukkan.
+- **RS-232 15 m, DMX-512/RS-485, Art-Net/sACN**: tidak ditemukan batas panjang di dokumen resmi yang bisa dibuka. Entri lama `cable-rs232-db9-15m` tetap `estimated`. Art-Net/sACN berjalan di Ethernet → memakai `cable-cat6a-stp-100m` (IEEE 100 m) yang sudah ada.
+- **Kabel 70V/100V**: tidak ada datasheet kabel yang diverifikasi; validasi tap 70V/100V tetap di `acoustics.ts`.
+- **Edge-blend/warp processor**: halaman Kramer VP-79x dirender JavaScript; kandidat lain (VigilLink/GeoBox/Avenview) hanya ditemukan via retailer/domain tidak resmi. Tidak dimasukkan.
+- **HDMI 2.1 (48 Gbps) pasif/aktif**: HDMI.org hanya menyatakan 48 Gbps tanpa panjang maksimum; tidak ada produk Ultra High Speed dengan tabel panjang yang terverifikasi.
+- **Harga IDR** hanya 3 item (satu toko, PPN tidak tercantum → `vatIncluded: 'unknown'`, `singleSource`). Item lain `prices: []` = "Harga belum terverifikasi".
+
+### Keterbatasan model
+- Cakupan format memakai *payload* `resX·resY·Hz·faktor chroma` (4:4:4=1, 4:2:2=2/3, 4:2:0=1/2). Format yang tidak persis ada di tabel (mis. WUXGA60) memakai tier di atasnya dan ditandai `derived`.
+- Bila link tidak punya `videoFormat`, format diambil dari proyektor hilir pada **60 Hz** (asumsi), chroma 4:4:4 untuk HDMI/DP dan 4:2:2 untuk SDI.
+- Batas DP80/DP80LL berlaku untuk UHBR20; link rate lebih rendah tidak diverifikasi sehingga tidak ada tier format.
+- Panjang kabel tetap estimasi Manhattan (×1,2 + 1,5 m), bukan rute CAD.
+- `checkPowerConnectorCapacity` membandingkan arus beban vs rating konektor; belum otomatis dipasang ke alokasi sirkuit MCB.
+- Tidak ada alat MCP baru (menghindari perubahan `MCP_TOOL_COUNT = 40`); item baru tetap muncul lewat `search_equipment_catalog` / `get_equipment_spec` karena `catalogSearch` mencakup katalog baru.
+
