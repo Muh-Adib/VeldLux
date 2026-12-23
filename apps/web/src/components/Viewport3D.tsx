@@ -32,6 +32,7 @@ import {
   type LayerRole,
   type PackedProjectorGpuData,
   type ProjectionTargetPartition,
+  type ProjectorEditSource,
   type ProjectorHead,
   type ScaleFigure,
   type ScreenGroup,
@@ -92,7 +93,10 @@ interface Viewport3DProps {
   showSoffits: boolean;
   measureMode: boolean;
   measurePts: MeasurePoints;
-  onUpdateProjector: (head: Partial<ProjectorHead> & { id: string }) => void;
+  onUpdateProjector: (
+    head: Partial<ProjectorHead> & { id: string },
+    opts?: { source?: ProjectorEditSource },
+  ) => void;
   onUpdateFixture: (fixture: Partial<StageFixture> & { id: string }) => void;
   onMeasurePoint: (pt: Vec3) => void;
   walkthroughProgress: number;

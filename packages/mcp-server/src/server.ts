@@ -307,7 +307,7 @@ server.tool(
       brightnessFactorPct: p.brightnessFactorPct,
       stackCount: p.stackCount,
     }));
-    store.dispatch({ type: 'UPSERT_PROJECTORS', projectors: built });
+    store.dispatch({ type: 'UPSERT_PROJECTORS', source: 'agent', projectors: built });
     const s = store.getState();
     const ids = new Set(built.map((b) => b.id));
     const telemetry = s.projectors
@@ -356,7 +356,7 @@ server.tool(
   async (params) => {
     const heads = solveFloorGrid(params);
     if (params.applyToScene) {
-      store.dispatch({ type: 'UPSERT_PROJECTORS', projectors: heads });
+      store.dispatch({ type: 'UPSERT_PROJECTORS', source: 'agent', projectors: heads });
     }
     return {
       content: [{ type: 'text', text: JSON.stringify({ count: heads.length, applied: params.applyToScene, heads }, null, 2) }],
@@ -392,7 +392,7 @@ server.tool(
       namePrefix: p.namePrefix,
     });
     if (p.applyToScene) {
-      store.dispatch({ type: 'UPSERT_PROJECTORS', projectors: heads });
+      store.dispatch({ type: 'UPSERT_PROJECTORS', source: 'agent', projectors: heads });
     }
     return {
       content: [{ type: 'text', text: JSON.stringify({ count: heads.length, applied: p.applyToScene, heads }, null, 2) }],

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Axis locks (`Pos X/Y/Z`, `Pitch`, `Yaw`, `Roll`) blocked projector targeting: `UPSERT_PROJECTORS` applied every lock to every edit, and the Aim (`T`) gizmo held locked Pitch/Yaw (and hid itself when both were locked or the projector was locked). Locks now hold manual transforms only. The command takes `source: 'manual' | 'aim' | 'agent'` (default `'manual'`): aim overwrites Pitch/Yaw/Roll but keeps locked position axes, and MCP projector tools (`source: 'agent'`) are not blocked. The Inspector explains this ("Kunci hanya untuk gerakan manual; aim tetap bisa"). Regression tests in `packages/core/test/axis-lock-targeting.test.ts`.
 - Projector screen-size readouts were inconsistent: the viewport HUD showed the nominal frustum (`6.39×3.59 m · 289"`) while the Inspector paired the on-surface footprint width (`7.58×3.95 m`) with the nominal diagonal (`289"`). New pure `resolveProjectedImageSize()` in `@veldlux/core` (with `diagonalInches()`) is now the only source for Inspector and PlayDock; every diagonal equals `round(hypot(w, h))` in inches from the cm-rounded W×H shown. With 4-corner warp on, the on-surface size uses the warp quad. Regression + invariant tests in `packages/core/test/projected-image-size.test.ts`.
 
 ### Changed

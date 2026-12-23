@@ -81,6 +81,9 @@ export interface EnvironmentPatch {
   showHeatmapValues?: boolean;
 }
 
+/** Origin of a projector edit; decides which `lockedAxes` apply (see UPSERT_PROJECTORS). */
+export type ProjectorEditSource = 'manual' | 'aim' | 'agent';
+
 export type ProjectCommand =
   | { type: 'SET_PROJECT_NAME'; name: string }
   | { type: 'SET_DISPLAY_UNIT'; unit: DisplayUnit }
@@ -92,6 +95,15 @@ export type ProjectCommand =
   | { type: 'SET_ENVIRONMENT'; patch: EnvironmentPatch }
   | {
       type: 'UPSERT_PROJECTORS';
+      /**
+       * Who is editing. `lockedAxes` hold MANUAL transforms only:
+       * - 'manual' (default): gizmo drag / numeric input / nudge — every locked axis is held.
+       * - 'aim': aim/target (Aim T, set target, auto-aim) — orientation (pitch/yaw/roll,
+       *   mountMode) follows the target even if locked; locked position axes are still held.
+       * - 'agent': MCP / automation — locks are not applied.
+       * Undo/redo restore snapshots and never go through this check.
+       */
+      source?: ProjectorEditSource;
       projectors: Array<
         Partial<ProjectorHead> & Pick<ProjectorHead, 'id' | 'name' | 'groupId' | 'position'>
       >;
@@ -648,17 +660,20 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       for (const raw of cmd.projectors) {
         const prev = map.get(raw.id);
         const merged = prev ? { ...prev, ...raw } : raw;
-        // Respect locked axes when editing an existing locked projector
-        if (prev?.lockedAxes) {
+        // Axis locks hold manual transforms only (see ProjectorEditSource).
+        const source = cmd.source ?? 'manual';
+        if (prev?.lockedAxes && source !== 'agent') {
           const la = prev.lockedAxes;
           merged.position = {
             x: la.px ? prev.position.x : merged.position.x,
             y: la.py ? prev.position.y : merged.position.y,
             z: la.pz ? prev.position.z : merged.position.z,
           };
-          if (la.rx) merged.pitchDeg = prev.pitchDeg;
-          if (la.ry) merged.yawDeg = prev.yawDeg;
-          if (la.rz) merged.rollDeg = prev.rollDeg;
+          if (source === 'manual') {
+            if (la.rx) merged.pitchDeg = prev.pitchDeg;
+            if (la.ry) merged.yawDeg = prev.yawDeg;
+            if (la.rz) merged.rollDeg = prev.rollDeg;
+          }
         }
         map.set(raw.id, hydrateProjectorHead(merged));
       }

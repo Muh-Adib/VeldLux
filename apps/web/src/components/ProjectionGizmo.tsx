@@ -7,6 +7,7 @@ import {
   effectiveHeadVShiftPct,
   measureHead,
   resolveRackPosition,
+  type ProjectorEditSource,
   type ProjectorHead,
   type ScaleFigure,
   type StageFixture,
@@ -55,7 +56,9 @@ function solveAimAnglesToTarget(
  * - Live 60 FPS visual preview (`onPreviewProjector`) during drag so projector chassis, frustum lines,
  *   and GPU projection light respond instantaneously.
  * - Commit-on-release (`onMouseUp`): dispatches ONE atomic store command per drag so `Ctrl+Z` stays single-step.
- * - Respects per-axis `lockedAxes` individually (`px/py/pz`, `rx/ry/rz`) instead of hiding the gizmo.
+ * - Respects per-axis `lockedAxes` individually (`px/py/pz`, `rx/ry/rz`) in Translate/Rotate instead of hiding
+ *   the gizmo. Aim (`T`) is targeting, not a manual transform: it ignores orientation locks (commits with
+ *   `source: 'aim'`), and the store still holds locked position axes.
  */
 const ProjectionGizmo: React.FC<{
   project: VeldLuxProject;
@@ -63,7 +66,10 @@ const ProjectionGizmo: React.FC<{
   gizmoMode?: GizmoTransformMode;
   gridSnapM?: number;
   onPreviewProjector?: (head: ProjectorHead | null) => void;
-  onUpdateProjector: (head: Partial<ProjectorHead> & { id: string }) => void;
+  onUpdateProjector: (
+    head: Partial<ProjectorHead> & { id: string },
+    opts?: { source?: ProjectorEditSource },
+  ) => void;
   onUpdateFixture: (fixture: Partial<StageFixture> & { id: string }) => void;
   onUpdateScaleFigure?: (figure: ScaleFigure) => void;
   onUpdateRackPosition?: (position: Vec3) => void;
@@ -159,11 +165,12 @@ const ProjectionGizmo: React.FC<{
    * 1. Projector Gizmo (Translate / Rotate YXZ / Surface Aim Target)
    * ======================================================================== */
   if (projector) {
-    if (projector.locked === true) return null;
     const la = projector.lockedAxes;
 
+    // Aim is targeting, not a manual transform: `locked` / `lockedAxes` only hold manual
+    // moves, so aim stays available and overwrites orientation as a consequence of the
+    // target. Position is never changed here (store also holds locked position axes).
     if (gizmoMode === 'aim') {
-      if (la?.rx && la?.ry) return null;
       const targetPt = aimHitPoint ?? projector.position;
       return (
         <>
@@ -188,8 +195,8 @@ const ProjectionGizmo: React.FC<{
               });
               const patch: Partial<ProjectorHead> = {
                 mountMode: solved.mountMode,
-                pitchDeg: la?.rx ? projector.pitchDeg : solved.pitchDeg,
-                yawDeg: la?.ry ? projector.yawDeg : solved.yawDeg,
+                pitchDeg: solved.pitchDeg,
+                yawDeg: solved.yawDeg,
               };
               pendingPatchRef.current = patch;
               onPreviewProjector?.({ ...projector, ...patch });
@@ -201,13 +208,15 @@ const ProjectionGizmo: React.FC<{
               const patch = pendingPatchRef.current;
               pendingPatchRef.current = null;
               if (patch) {
-                onUpdateProjector({ id: projector.id, ...patch });
+                onUpdateProjector({ id: projector.id, ...patch }, { source: 'aim' });
               }
             }}
           />
         </>
       );
     }
+
+    if (projector.locked === true) return null;
 
     if (gizmoMode === 'rotate') {
       if (la?.rx && la?.ry && la?.rz) return null;

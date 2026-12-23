@@ -1809,9 +1809,10 @@ export const App: React.FC = () => {
             gridSnapM={settings.gridSnapM}
             onDrop3DFile={(file) => void handleImport3DModel(file)}
             importBanner={importBanner}
-            onUpdateProjector={(head) =>
+            onUpdateProjector={(head, opts) =>
               dispatch({
                 type: 'UPSERT_PROJECTORS',
+                source: opts?.source,
                 projectors: [head as ProjectorHead],
               })
             }
