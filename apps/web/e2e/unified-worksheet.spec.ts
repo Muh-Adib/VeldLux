@@ -113,10 +113,16 @@ test('worksheet tree: catalog models, rig cabling, groups, filters, undo, venue'
   await expect(pageA.getByTestId('projection-group-reject')).toContainText('hanya untuk proyektor');
   await expect(pageA.getByTestId('layers-confirm-group-btn')).toBeDisabled();
   await pageA.getByRole('button', { name: 'Batal' }).click();
-  await tree.getByTestId(`scene-item-select-${par1}`).uncheck();
+  // Wait for a settled state before reopening (CI runners are slower than local).
+  await expect(pageA.getByTestId('layers-confirm-group-btn')).toHaveCount(0);
+  const par1Select = tree.getByTestId(`scene-item-select-${par1}`);
+  await par1Select.uncheck();
+  await expect(par1Select).not.toBeChecked();
 
   await pageA.getByTestId('create-projection-group-btn').click();
+  await expect(pageA.getByTestId('projection-group-reject')).toHaveCount(0);
   await pageA.getByTestId('layers-new-group-name').fill('Layar Panggung');
+  await expect(pageA.getByTestId('layers-confirm-group-btn')).toBeEnabled();
   await pageA.getByTestId('layers-confirm-group-btn').click();
   const screenRow = tree.locator('[data-node-type="group"]').filter({ hasText: 'Layar Panggung' });
   await expect(screenRow).toContainText('Projection');
