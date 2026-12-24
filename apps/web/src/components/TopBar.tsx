@@ -10,6 +10,7 @@ import {
   Film,
   FolderOpen,
   HardDriveDownload,
+  HelpCircle,
   Plus,
   Radio,
   Redo2,
@@ -71,6 +72,7 @@ interface TopBarProps {
   onEnable1to1: () => void;
   onWorkspaceMode: (mode: 'design' | 'simulate') => void;
   onOpenSettings?: () => void;
+  onOpenHelp?: () => void;
   activeProfileLabel?: string;
 }
 
@@ -139,6 +141,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onEnable1to1: _onEnable1to1,
   onWorkspaceMode,
   onOpenSettings,
+  onOpenHelp,
   activeProfileLabel,
 }) => {
   const jsonFileRef = useRef<HTMLInputElement>(null);
@@ -697,6 +700,19 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
           )}
         </div>
+
+        {onOpenHelp && (
+          <button
+            type="button"
+            data-testid="topbar-help-btn"
+            onClick={onOpenHelp}
+            className="flex min-h-[24px] items-center gap-1 whitespace-nowrap rounded-full border border-white/[0.09] bg-[#1F222A] px-1.5 py-0.5 text-[#F5F6FA] transition hover:border-[#FF7849]/60 hover:text-[#FF7849]"
+            title="Bantuan & Panduan Pengguna (F1)"
+          >
+            <HelpCircle className="h-3 w-3 text-[#FF7849]" />
+            <span>Bantuan (F1)</span>
+          </button>
+        )}
 
         {onOpenSettings && (
           <button
