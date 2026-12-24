@@ -26,6 +26,7 @@ import type {
   AtmosphereDeviceSpec,
   CableReachRule,
   CableSpec,
+  DeviceDimensionsMm,
   EquipmentBase,
   FieldProvenance,
   LedWallGroup,
@@ -142,6 +143,14 @@ export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
       { name: '56ch-5ZonePixel', channelCount: 56 },
     ],
     ipRequired: true,
+    dimensionsMm: {
+      w: 306,
+      h: 398,
+      d: 218,
+      provenance: 'datasheet',
+      datasheetUrl: 'https://chauvetprofessional.com/product/rogue-r2x-wash/',
+      sourceRef: 'Chauvet "218 x 306 x 398 mm" (axes unlabeled on page; read as Chauvet L x W x H), accessed 2026-12-24',
+    },
     powerLink: {
       inputConnector: 'powerCON',
       outputConnector: 'powerCON',
@@ -261,10 +270,32 @@ export const ATMOSPHERE_CATALOG: Record<string, AtmosphereDeviceSpec> = {
     powerWattsMax: { value: 1500, provenance: 'datasheet', sourceRef: 'Look Solutions Unique 2.1 1500 W' },
     coverageRadiusM: 15,
     fogDensityModelHint: 0.14,
+    dimensionsMm: {
+      w: 250,
+      h: 250,
+      d: 470,
+      provenance: 'datasheet',
+      datasheetUrl: 'https://www.looksolutions.com/produkte/unique_2_1/2.html',
+      sourceRef: 'Look Solutions "Maße (L x B x H) 47 x 25 x 25 cm" (accessed 2026-12-24)',
+    },
   },
 };
 
 const VALID_PROVENANCE = new Set<FieldProvenance>(['datasheet', 'user-provided', 'derived', 'estimated']);
+
+/** Optional 3D-model body size: finite positive mm; datasheet values must cite an https datasheet. */
+function checkDeviceDimensions(label: string, dims: DeviceDimensionsMm | undefined, errors: string[]): void {
+  if (!dims) return;
+  for (const axis of ['w', 'h', 'd'] as const) {
+    if (!Number.isFinite(dims[axis]) || dims[axis] <= 0) errors.push(`${label}.${axis}: must be a finite positive mm value`);
+  }
+  if (dims.provenance !== 'datasheet' && dims.provenance !== 'estimated') {
+    errors.push(`${label}: invalid provenance "${String(dims.provenance)}"`);
+  }
+  if (dims.provenance === 'datasheet' && !/^https:\/\/.+/i.test(dims.datasheetUrl ?? '')) {
+    errors.push(`${label}: datasheet dimensions need an https datasheetUrl`);
+  }
+}
 
 function checkProvenancedField(
   name: string,
@@ -570,6 +601,7 @@ export function validateCatalogProvenance(
     checkProvenancedField(`LIGHTING.${id}.powerWattsMax`, spec.powerWattsMax, errors);
     checkProvenancedField(`LIGHTING.${id}.beamAngleDeg`, spec.beamAngleDeg, errors);
     checkProvenancedField(`LIGHTING.${id}.fieldAngleDeg`, spec.fieldAngleDeg, errors);
+    checkDeviceDimensions(`LIGHTING.${id}.dimensionsMm`, spec.dimensionsMm, errors);
   }
   for (const [id, spec] of Object.entries(LIGHTING_CATALOG)) {
     auditPowerLink(`LIGHTING.${id}.powerLink`, spec.powerLink, errors);
@@ -587,6 +619,10 @@ export function validateCatalogProvenance(
     checkProvenancedField(`LED.${id}.powerWPerCabinetAvg`, spec.powerWPerCabinetAvg, errors);
     checkProvenancedField(`LED.${id}.brightnessNitMax`, spec.brightnessNitMax, errors);
     checkProvenancedField(`LED.${id}.maxHangCount`, spec.maxHangCount, errors);
+    checkDeviceDimensions(`LED.${id}.dimensionsMm`, spec.dimensionsMm, errors);
+    if (spec.dimensionsMm && (spec.dimensionsMm.w !== spec.cabinetSizeMm.w || spec.dimensionsMm.h !== spec.cabinetSizeMm.h)) {
+      errors.push(`LED.${id}.dimensionsMm: w/h must match cabinetSizeMm`);
+    }
     const pitch = spec.pixelPitchMm.value;
     if (pitch !== null && Math.abs(spec.cabinetSizeMm.w / spec.nativeRes.w - pitch) > 0.05) {
       errors.push(`LED.${id}: cabinet width / resolution (${(spec.cabinetSizeMm.w / spec.nativeRes.w).toFixed(3)}) disagrees with pixel pitch ${pitch}`);
@@ -620,6 +656,7 @@ export function validateCatalogProvenance(
     checkProvenancedField(`ATMOSPHERE.${id}.outputM3Min`, spec.outputM3Min, errors);
     checkProvenancedField(`ATMOSPHERE.${id}.warmupTimeMin`, spec.warmupTimeMin, errors);
     checkProvenancedField(`ATMOSPHERE.${id}.powerWattsMax`, spec.powerWattsMax, errors);
+    checkDeviceDimensions(`ATMOSPHERE.${id}.dimensionsMm`, spec.dimensionsMm, errors);
   }
 
   for (const [id, s] of Object.entries(SENSOR_CATALOG)) {

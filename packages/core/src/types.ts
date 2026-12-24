@@ -541,6 +541,7 @@ export interface ProjectorSpec {
   /** Optional turn-on inrush multiplier relative to continuous draw (e.g. 1.5). */
   inrushFactor?: number;
   nativeContrast?: number;
+  /** Chassis size from the datasheet as `[W, D, H]` mm (width, depth along the optical axis, height). */
   dimensionsMm?: [number, number, number];
   weightKg?: number;
   priceIdr?: number;
@@ -1193,6 +1194,7 @@ export interface AudioEquipmentSpec extends EquipmentBase {
   latencyMs?: ProvenancedValue<number>;
   ipRating?: string;
   riggingNotes?: string;
+  /** Enclosure size from the datasheet as `[W, D, H]` mm (same order as `ProjectorSpec.dimensionsMm`). */
   dimensionsMm?: [number, number, number];
   weightKg?: number | null;
 }
@@ -1393,6 +1395,20 @@ export interface ProvenancedValue<T> {
   sourceRef?: string;
 }
 
+/**
+ * Physical body size in millimetres, measured as the device stands upright:
+ * `w` = width (left-right), `h` = height, `d` = depth (front-back / along the beam or nozzle).
+ * `provenance: 'datasheet'` requires an https `datasheetUrl`; `'estimated'` marks a class fallback.
+ */
+export interface DeviceDimensionsMm {
+  w: number;
+  h: number;
+  d: number;
+  provenance: 'datasheet' | 'estimated';
+  datasheetUrl?: string;
+  sourceRef?: string;
+}
+
 export interface DmxModeSpec {
   name: string;
   channelCount: number;
@@ -1417,6 +1433,8 @@ export interface LightingSpec {
   /** Datasheet power link-through (absent = unverified). */
   powerLink?: PowerLinkSpec;
   specSources?: SpecSource[];
+  /** Optional physical body size for the 3D model (see `DeviceDimensionsMm`). */
+  dimensionsMm?: DeviceDimensionsMm;
 }
 
 /**
@@ -1448,6 +1466,8 @@ export interface LedWallSpec extends EquipmentBase {
   dataConnector: string | null;
   /** LED processors whose receiving card is confirmed for this cabinet; [] = not stated (verify with vendor). */
   compatibleProcessorIds: string[];
+  /** Optional cabinet size incl. depth for the 3D model; `w`/`h` must match `cabinetSizeMm`. */
+  dimensionsMm?: DeviceDimensionsMm;
 }
 
 /** One video input of an LED processor / sending box. */
@@ -1562,6 +1582,8 @@ export interface AtmosphereDeviceSpec {
   coverageRadiusM: number;
   fogDensityModelHint: number | null;
   powerLink?: PowerLinkSpec;
+  /** Optional physical machine size for the 3D model (see `DeviceDimensionsMm`). */
+  dimensionsMm?: DeviceDimensionsMm;
 }
 
 export interface StageDatum {
