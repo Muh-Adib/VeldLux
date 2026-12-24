@@ -82,15 +82,15 @@ describe('A04 BOM XLSX export', () => {
   test('unpowered fixture is counted but excluded from power draw with explicit note', () => {
     const inv = computeEquipmentInventory(
       [
-        syntheticFixture({ id: 'f1', kind: 'fog-machine' }),
-        syntheticFixture({ id: 'f2', kind: 'fog-machine', power: false }),
+        syntheticFixture({ id: 'f1', kind: 'fog' }),
+        syntheticFixture({ id: 'f2', kind: 'fog', power: false }),
       ],
       [],
     );
     const text = decodeZipText(inventoryToXlsx(inv, meta));
     expect(text).toContain('powered OFF (excluded from power draw)');
     // qty 2 units, power only for 1
-    const line = inv.lines.find((l) => l.kind === 'fog-machine');
+    const line = inv.lines.find((l) => l.kind === 'fog');
     expect(line?.count).toBe(2);
     expect(line?.totalPowerWatts).toBe(line?.unitPowerWatts);
   });

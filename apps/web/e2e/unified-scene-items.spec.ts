@@ -1,32 +1,38 @@
 /**
- * Unified scene items E2E — Lighting & FX fixtures, atmosphere (fog) and LED
- * walls behave like projectors in Scene Layers: select, rename, duplicate,
- * hide, lock, delete (Undo restores) and group.
+ * Unified scene items E2E — Lighting, Atmosphere and LED walls added from the
+ * catalog behave like projectors in the worksheet tree: select, rename,
+ * duplicate, hide, lock, delete (Undo restores) and group.
  */
-import { closeAnyModal, expect, test } from './harness';
+import { addCatalogDevice, closeAnyModal, expect, test } from './harness';
 
 test.describe.configure({ mode: 'serial' });
 
-test('Lighting & FX items share projector item actions in Scene Layers', async ({ pageA }) => {
+test('catalog items share projector item actions in the worksheet tree', async ({ pageA }) => {
   await pageA.waitForSelector('canvas', { timeout: 20000 });
   await closeAnyModal(pageA);
 
-  const fx = pageA.getByTestId('layers-fx-section');
-  const rows = fx.locator('[data-testid^="scene-item-row-"]');
+  const tree = pageA.getByTestId('unified-tree-container');
+  const rows = tree.locator('[role="treeitem"][data-node-type="item"]');
   const before = await rows.count();
 
-  // Add a PAR light, a fog machine and an LED wall from the same section
-  await pageA.getByRole('button', { name: 'Add LED PAR Fixture' }).click();
-  await pageA.getByRole('button', { name: 'Add Fog Machine' }).click();
-  await pageA.getByTestId('layers-add-led-wall-btn').click();
+  // Add a PAR light, a fog machine and an LED wall from "+ Perangkat"
+  await addCatalogDevice(pageA, 'lighting', 'generic-led-par-rgbw');
+  await addCatalogDevice(pageA, 'atmosphere', 'generic-fog');
+  await addCatalogDevice(pageA, 'display', 'absen-pl25-pro-v10');
   await expect(rows).toHaveCount(before + 3);
 
-  const parRow = fx.locator('[data-testid^="scene-item-row-fx-led-par-"]').last();
-  const fogRow = fx.locator('[data-testid^="scene-item-row-fx-fog-machine-"]').last();
-  const ledRow = fx.locator('[data-testid^="scene-item-row-led-"]').last();
+  // Pin each row by its id (duplicates share the id prefix)
+  const pin = async (prefix: string) =>
+    tree.getByTestId((await tree.locator(`[data-testid^="${prefix}"]`).last().getAttribute('data-testid'))!);
+  const parRow = await pin('tree-item-fx-led-par-');
+  const fogRow = await pin('tree-item-fx-fog-');
+  const ledRow = await pin('tree-item-led-');
   await expect(ledRow).toContainText('LED Wall');
+  await expect(parRow).toHaveAttribute('data-category', 'lighting');
+  await expect(fogRow).toHaveAttribute('data-category', 'atmosphere');
+  await expect(ledRow).toHaveAttribute('data-category', 'display');
 
-  // Rename the LED wall via double-click (same as projectors)
+  // Rename the LED wall via double-click
   await ledRow.locator('[data-testid^="scene-item-name-"]').dblclick();
   const renameInput = ledRow.locator('[data-testid^="scene-item-rename-"]');
   await renameInput.fill('Stage LED Main');
@@ -46,14 +52,15 @@ test('Lighting & FX items share projector item actions in Scene Layers', async (
   await expect(menu).toBeVisible();
   await menu.getByRole('menuitem', { name: 'Duplicate' }).click();
   await expect(rows).toHaveCount(before + 4);
-  await expect(fx).toContainText('Copy');
+  await expect(tree).toContainText('Copy');
 
   // Lock shows a lock badge on the row
   await parRow.locator('[data-testid^="scene-item-menu-"]').click();
   await pageA.getByTestId('scene-item-menu-lock').click();
   await expect(parRow.getByLabel('Locked')).toBeVisible();
 
-  // Delete the PAR (existing undoable store path) then Undo restores it
+  // Delete the PAR then Undo restores it (toolbar Undo/Redo)
+  const parId = (await parRow.getAttribute('data-testid'))!.replace('tree-item-', '');
   await parRow.locator('[data-testid^="scene-item-menu-"]').click();
   await pageA.getByTestId('scene-item-menu-delete').click();
   await expect(rows).toHaveCount(before + 3);
@@ -61,19 +68,18 @@ test('Lighting & FX items share projector item actions in Scene Layers', async (
   await expect(rows).toHaveCount(before + 4);
   await pageA.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect(rows).toHaveCount(before + 3);
+  await pageA.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(tree.getByTestId(`tree-item-${parId}`)).toBeVisible();
 
-  // Group the fog machine with the LED wall (same Group Selected flow as projectors)
-  const groupsBefore = await pageA
-    .getByTestId('layers-groups-section')
-    .locator('[data-testid^="group-item-member-"]')
-    .count();
+  // Group the fog machine with the LED wall (mixed categories → general group)
   await fogRow.locator('[data-testid^="scene-item-select-"]').check();
   await ledRow.locator('[data-testid^="scene-item-select-"]').check();
   await pageA.getByTestId('layers-group-selected-btn').click();
   await pageA.getByTestId('layers-new-group-name').fill('Stage FX');
   await pageA.getByTestId('layers-confirm-group-btn').click();
-  const groups = pageA.getByTestId('layers-groups-section');
-  await expect(groups).toContainText('Stage FX');
-  await expect(groups.locator('[data-testid^="group-item-member-"]')).toHaveCount(groupsBefore + 2);
-  await expect(rows).toHaveCount(before + 1);
+  const groupRow = tree.locator('[role="treeitem"][data-node-type="group"]').filter({ hasText: 'Stage FX' });
+  await expect(groupRow).toBeVisible();
+  await expect(groupRow).toContainText('Grup · 2');
+  await expect(fogRow).toHaveAttribute('aria-level', '2');
+  await expect(ledRow).toHaveAttribute('aria-level', '2');
 });

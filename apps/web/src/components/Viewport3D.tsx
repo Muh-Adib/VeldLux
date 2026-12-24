@@ -3,6 +3,7 @@ import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
 import { Grid, Line, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
 import * as THREE from 'three';
 import {
+  listProductionItems,
   buildCalibrationSpec,
   buildHeadCalibrationSpec,
   computeProjectorBasis,
@@ -21,6 +22,7 @@ import {
   packProjectorsForGpu,
   PROJECTOR_CATALOG,
   resolveProjectorMediaSlots,
+  resolveProjectorModelGeometry,
   resolveRackPosition,
   resolveStageDatum,
   resolveVenueFloorZones,
@@ -52,6 +54,7 @@ import {
   subscribeMediaTextureChanges,
 } from '../lib/videoTexture';
 import { DrawFloorCanvasLayer, DrawFloorPanel } from './DrawFloorTool';
+import { CableModel, DeviceModel, LedWallModel, ProjectorModel } from './models';
 import type { FloorPlanRoomPolygon } from '@veldlux/core';
 
 export interface MeasurePoints {
@@ -1116,26 +1119,14 @@ function ProjectorBodyVisual({
           <sphereGeometry args={[0.68, 12, 12]} />
           <meshBasicMaterial transparent opacity={0} depthWrite={false} />
         </mesh>
-        <mesh>
-          <boxGeometry args={[0.38, 0.13, 0.34]} />
-          <meshStandardMaterial
-            color={selected ? '#0e7490' : '#1e293b'}
-            emissive={statusColor}
-            emissiveIntensity={selected ? 0.45 : 0.14}
-            metalness={0.55}
-            roughness={0.35}
-          />
-        </mesh>
-        {/* Front Lens Barrel (-Z optical axis) */}
-        <mesh position={[0, 0, -0.19]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.052, 0.06, 0.06, 14]} />
-          <meshStandardMaterial color="#0f172a" metalness={0.75} roughness={0.25} />
-        </mesh>
-        {/* Illuminated Optical Glass Element */}
-        <mesh position={[0, 0, -0.222]}>
-          <circleGeometry args={[0.044, 14]} />
-          <meshBasicMaterial color={head.power ? statusColor : '#334155'} side={THREE.DoubleSide} />
-        </mesh>
+        {/* Real-size procedural chassis from datasheet dimensionsMm (lens on −Z optical axis) */}
+        <ProjectorModel
+          specId={head.specId}
+          selected={selected}
+          powered={head.power}
+          statusColor={statusColor}
+          mountOrientation={head.mountOrientation}
+        />
         {/* Exact XYZ Reference Pivot Marker on Projector Center */}
         {selected && (
           <mesh raycast={() => null} position={[0, 0, 0]}>
@@ -1143,11 +1134,6 @@ function ProjectorBodyVisual({
             <meshBasicMaterial color="#facc15" depthTest={false} />
           </mesh>
         )}
-        {/* Top Status Beacon */}
-        <mesh position={[0.14, 0.072, 0.1]}>
-          <sphereGeometry args={[0.018, 8, 8]} />
-          <meshBasicMaterial color={statusColor} />
-        </mesh>
       </group>
 
       {/* Real 4-Corner Optical Frustum Rays & 3D Surface Hit Footprint (originating at projector XYZ) */}
@@ -1231,6 +1217,7 @@ function ProjectorBodyVisual({
   );
 }
 
+/** Stage fixture → real-size procedural model (see `components/models`); hidden handled by caller. */
 function StageFixtureVisual({
   fixture,
   selected,
@@ -1240,122 +1227,7 @@ function StageFixtureVisual({
   selected: boolean;
   onSelect: () => void;
 }) {
-  if (!fixture.power) return null;
-  if (fixture.kind === 'fog-machine') {
-    return (
-      <group
-        position={[fixture.position.x, fixture.position.y, fixture.position.z]}
-        onClick={(e) => {
-          e.stopPropagation();
-          onSelect();
-        }}
-      >
-        <mesh>
-          <boxGeometry args={[0.45, 0.3, 0.55]} />
-          <meshStandardMaterial
-            color="#334155"
-            emissive={fixture.colorHex}
-            emissiveIntensity={selected ? 0.7 : 0.25}
-          />
-        </mesh>
-        <mesh position={[0, 1.0, -1.2]}>
-          <sphereGeometry args={[1.9, 16, 12]} />
-          <meshBasicMaterial color={fixture.colorHex} transparent opacity={0.12} depthWrite={false} />
-        </mesh>
-      </group>
-    );
-  }
-  if (fixture.kind === 'led-panel') {
-    const w = fixture.panelSize?.widthM ?? 5.6;
-    const h = fixture.panelSize?.heightM ?? 1.6;
-    return (
-      <mesh
-        position={[fixture.position.x, fixture.position.y, fixture.position.z]}
-        onClick={(e) => {
-          e.stopPropagation();
-          onSelect();
-        }}
-      >
-        <boxGeometry args={[w, h, 0.14]} />
-        <meshStandardMaterial
-          color={fixture.colorHex}
-          emissive={fixture.colorHex}
-          emissiveIntensity={0.85}
-        />
-      </mesh>
-    );
-  }
-  if (fixture.kind === 'audio-speaker') {
-    const dir = new THREE.Vector3(
-      fixture.target.x - fixture.position.x,
-      fixture.target.y - fixture.position.y,
-      fixture.target.z - fixture.position.z,
-    );
-    const len = Math.max(0.8, Math.min(4.5, dir.length()));
-    const quat = new THREE.Quaternion().setFromUnitVectors(
-      new THREE.Vector3(0, -1, 0),
-      dir.lengthSq() > 1e-5 ? dir.normalize() : new THREE.Vector3(0, 0, 1),
-    );
-    const halfRad = (Math.min(140, Math.max(20, fixture.coverageAngleDeg ?? fixture.beamAngleDeg ?? 90)) * 0.5 * Math.PI) / 180;
-    const radius = Math.tan(halfRad) * len * 0.45;
-    return (
-      <group
-        position={[fixture.position.x, fixture.position.y, fixture.position.z]}
-        quaternion={quat}
-        onClick={(e) => {
-          e.stopPropagation();
-          onSelect();
-        }}
-      >
-        <mesh>
-          <boxGeometry args={[0.36, 0.52, 0.34]} />
-          <meshStandardMaterial
-            color="#15171C"
-            emissive={selected ? '#FF7849' : '#2EE6A6'}
-            emissiveIntensity={selected ? 0.85 : 0.35}
-          />
-        </mesh>
-        <mesh position={[0, -len * 0.5, 0]}>
-          <coneGeometry args={[radius, len, 18, 1, true]} />
-          <meshBasicMaterial
-            color={selected ? '#FF7849' : '#2EE6A6'}
-            transparent
-            opacity={0.14}
-            depthWrite={false}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-      </group>
-    );
-  }
-  return (
-    <group
-      position={[fixture.position.x, fixture.position.y, fixture.position.z]}
-      onClick={(e) => {
-        e.stopPropagation();
-        onSelect();
-      }}
-    >
-      <mesh>
-        <cylinderGeometry args={[0.16, 0.2, 0.26, 12]} />
-        <meshStandardMaterial
-          color="#1e293b"
-          emissive={fixture.colorHex}
-          emissiveIntensity={selected ? 0.9 : 0.45}
-        />
-      </mesh>
-      <mesh position={[0, -1.4, 0]}>
-        <coneGeometry args={[1.05, 2.8, 16, 1, true]} />
-        <meshBasicMaterial
-          color={fixture.colorHex}
-          transparent
-          opacity={0.14}
-          depthWrite={false}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-    </group>
-  );
+  return <DeviceModel fixture={fixture} selected={selected} onSelect={onSelect} />;
 }
 
 /**
@@ -2287,7 +2159,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 position={[ghost.position.x, ghost.position.y, ghost.position.z]}
                 quaternion={new THREE.Quaternion(gq[0], gq[1], gq[2], gq[3])}
               >
-                <boxGeometry args={[0.38, 0.13, 0.34]} />
+                {(() => {
+                  const g = resolveProjectorModelGeometry(ghost.specId);
+                  return <boxGeometry args={[g.wM, g.hM, g.dM]} />;
+                })()}
                 <meshBasicMaterial color="#22d3ee" transparent opacity={0.55} depthWrite={false} />
               </mesh>
               {([sw, se, ne, nw] as const).map((pt, i) => (
@@ -2425,6 +2300,54 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             onSelect={() => onSelect(fx.id)}
           />
         ))}
+
+        {(project.ledWalls ?? []).filter((wall) => !wall.hidden).map((wall) => (
+          <LedWallModel
+            key={wall.id}
+            wall={wall}
+            selected={selectedId === wall.id}
+            onSelect={() => onSelect(wall.id)}
+          />
+        ))}
+        {(project.controlDevices ?? []).filter((d) => !d.hidden).map((d) => (
+          <StageFixtureVisual
+            key={d.id}
+                        fixture={{
+              id: d.id,
+              name: d.name,
+              kind: d.kind as any,
+              position: d.position,
+              target: d.position,
+              power: d.power !== false,
+              specId: d.specId,
+              colorHex: "#f43f5e",
+              intensity: 100,
+              beamAngleDeg: 35,
+              powerWatts: 180,
+              castsShadow: true,
+            }}
+            selected={selectedId === d.id}
+            onSelect={() => onSelect(d.id)}
+          />
+        ))}
+
+        {(() => {
+          const itemsMap = listProductionItems(project);
+          return (project.cables ?? []).map((cable) => {
+            const fromItem = itemsMap.get(cable.from.itemId);
+            const toItem = itemsMap.get(cable.to.itemId);
+            if (!fromItem || !toItem) return null;
+            return (
+              <CableModel
+                key={cable.id}
+                from={fromItem.position}
+                to={toItem.position}
+                signal={cable.kind === "dmx" ? "dmx" : "power"}
+              />
+            );
+          });
+        })()}
+
 
         {splReport && splReport.points.length > 0 && (
           <AcousticSplGridOverlay report={splReport} />

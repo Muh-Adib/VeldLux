@@ -111,7 +111,7 @@ describe('Tahap 4 — Equipment P0 Data Contract (A04 / A06)', () => {
     const group: LedWallGroup = {
       id: 'led-main',
       name: 'Upstage Main LED',
-      specId: 'indoor-p26-500x500',
+      specId: 'absen-pl25-pro-v10',
       cols: 8,
       rows: 4,
       origin: { x: -2, y: 1, z: -5 },
@@ -121,11 +121,14 @@ describe('Tahap 4 — Equipment P0 Data Contract (A04 / A06)', () => {
     };
     const res = evaluateLedWallGroup(group);
     expect(res.cabinetCount).toBe(32);
-    expect(res.totalRes).toEqual({ w: 8 * 192, h: 4 * 192 });
+    // Absen PL2.5 Pro V10: 200×200 px, 500×500 mm, 680 W/m² max → 170 W/cabinet (derived)
+    expect(res.totalRes).toEqual({ w: 8 * 200, h: 4 * 200 });
     expect(res.physicalSizeM).toEqual({ w: 4, h: 2 });
-    expect(res.pixelPitchMm).toBeCloseTo(2.6, 1);
-    expect(res.powerWattsMax.value).toBeGreaterThan(0);
-    expect(res.powerWattsMax.provenance).toBe('datasheet');
+    expect(res.pixelPitchMm).toBeCloseTo(2.5, 2);
+    expect(res.powerWattsMax.value).toBe(5440);
+    expect(res.powerWattsMax.provenance).toBe('derived');
+    expect(res.powerWattsAvg.value).toBe(1840);
+    expect(res.weightKg).toBe(281.6);
     expect(res.valid).toBe(true);
 
     // Invalid processor & pixel-map bounds & unknown spec power stays null
@@ -155,8 +158,8 @@ describe('Tahap 4 — Equipment P0 Data Contract (A04 / A06)', () => {
     });
     const fxOff = hydrateStageFixture({
       id: 'fx-off',
-      name: 'Standby Dimmer',
-      kind: 'dmx-dimmer',
+      name: 'Standby Mover',
+      kind: 'moving-head',
       power: false,
       powerWatts: 1200,
       ipRequired: true,
@@ -177,7 +180,7 @@ describe('Tahap 4 — Equipment P0 Data Contract (A04 / A06)', () => {
     const ledWall: LedWallGroup = {
       id: 'led-1',
       name: 'Stage Wall',
-      specId: 'indoor-p26-500x500',
+      specId: 'absen-pl25-pro-v10',
       cols: 4,
       rows: 2,
       origin: { x: 0, y: 1, z: -4 },
@@ -192,7 +195,7 @@ describe('Tahap 4 — Equipment P0 Data Contract (A04 / A06)', () => {
     expect(summary.unknownLoadCount).toBeGreaterThanOrEqual(1);
     expect(summary.headroomPct).toBe(20);
     expect(summary.recommendedWithHeadroomW).toBe(Math.round(summary.installedLoadW * 1.2));
-    expect(summary.network.ipDeviceCount).toBeGreaterThanOrEqual(2); // dimmer node + LED processor
+    expect(summary.network.ipDeviceCount).toBeGreaterThanOrEqual(2); // IP mover + LED processor
     expect(summary.disclaimer).toContain('not an electrical circuit audit');
   });
 
@@ -200,7 +203,7 @@ describe('Tahap 4 — Equipment P0 Data Contract (A04 / A06)', () => {
     const hazer = hydrateStageFixture({
       id: 'fog-1',
       name: 'Stage Hazer',
-      kind: 'fog-machine',
+      kind: 'fog',
       specId: 'generic-touring-hazer',
       position: { x: -4, y: 0.5, z: -3 },
       target: { x: 0, y: 1.5, z: 0 },
@@ -245,7 +248,7 @@ describe('Tahap 5 — Analytical Stage Lighting Simulation Across Scenarios', ()
       hydrateStageFixture({
         id: 'sc-unk',
         name: 'No-Datasheet Wash',
-        kind: 'fountain-wash',
+        kind: 'wash',
         specId: 'unknown-lumens-fixture',
         position: { x: -3, y: 5, z: 0 },
         target: { x: -3, y: 0, z: 0 },
@@ -257,7 +260,7 @@ describe('Tahap 5 — Analytical Stage Lighting Simulation Across Scenarios', ()
       hydrateStageFixture({
         id: 'sc-fog',
         name: 'Floor Fogger',
-        kind: 'fog-machine',
+        kind: 'fog',
         specId: 'generic-touring-hazer',
         position: { x: -5, y: 0.4, z: -2 },
         target: { x: 0, y: 1, z: 0 },
@@ -313,7 +316,7 @@ describe('Tahap 5 — Analytical Stage Lighting Simulation Across Scenarios', ()
     const nanWall = evaluateLedWallGroup({
       id: 'led-nan',
       name: 'NaN Wall',
-      specId: 'indoor-p26-500x500',
+      specId: 'absen-pl25-pro-v10',
       cols: Number.NaN,
       rows: 2,
       origin: { x: 0, y: 1, z: -2 },

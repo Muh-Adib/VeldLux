@@ -2,7 +2,7 @@
  * Workstream B (Phase 4) E2E — Interactive Stage Datum (F-09),
  * LED Wall Editor (A04), and Fixture Spec / DMX Conflict / Analytical Lighting UI.
  */
-import { closeAnyModal, expect, test } from './harness';
+import { addCatalogDevice, closeAnyModal, expect, test } from './harness';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -27,15 +27,24 @@ test('edits Stage Datum (F-09), adds/updates LED Wall (A04), and detects/resolve
 
   // 2. Add & edit LED Wall (A04) and verify equipment inventory updates
   await pageA.getByTestId('add-led-wall-btn').click();
-  await expect(pageA.locator('[data-testid^="led-wall-name-"]').first()).toHaveValue('LED Wall 1');
   await expect(pageA.getByTestId('led-wall-editor')).toContainText('12 cab');
+  // Venue list is compact; selecting a wall opens the LED Wall inspector
+  await pageA.locator('[data-testid^="led-wall-select-"]').first().click();
+  await expect(pageA.getByTestId('led-wall-inspector')).toBeVisible();
+  await expect(pageA.locator('[data-testid^="led-wall-name-"]').first()).toHaveValue('LED Wall 1');
+  // Absen PL2.5 Pro V10 (500×500 mm, 200×200 px): 4×3 → 2.00 × 1.50 m, 800×600 px
+  await expect(pageA.getByTestId('led-wall-summary')).toContainText('12 cab');
+  await expect(pageA.getByTestId('led-wall-summary')).toContainText('800×600 px');
 
   const colsInput = pageA.locator('[data-testid^="led-wall-cols-"]').first();
   await colsInput.fill('6');
+  await expect(pageA.getByTestId('led-wall-summary')).toContainText('18 cab');
+  await expect(pageA.getByTestId('led-wall-summary')).toContainText('3.00 × 1.50 m');
+  await pageA.getByTestId('inspector-deselect-btn').click();
   await expect(pageA.getByTestId('led-wall-editor')).toContainText('18 cab');
 
   // 3. Add two LED PAR fixtures, link specs, trigger & resolve DMX overlap
-  await pageA.getByRole('button', { name: 'Add LED PAR Fixture' }).click();
+  await addCatalogDevice(pageA, 'lighting', 'generic-led-par-rgbw');
   await pageA.getByTestId('fixture-spec-select').selectOption('generic-led-par-rgbw');
   await pageA.getByTestId('fixture-dmx-universe').fill('1');
   await pageA.getByTestId('fixture-dmx-address').fill('1');
@@ -43,7 +52,7 @@ test('edits Stage Datum (F-09), adds/updates LED Wall (A04), and detects/resolve
   await expect(pageA.getByTestId('fixture-sim-readout')).toContainText('analytical-cone-estimate');
 
   // Add second PAR overlapping U1.2 (since 4ch uses 1..4)
-  await pageA.getByRole('button', { name: 'Add LED PAR Fixture' }).click();
+  await addCatalogDevice(pageA, 'lighting', 'generic-led-par-rgbw');
   await pageA.getByTestId('fixture-spec-select').selectOption('generic-led-par-rgbw');
   await pageA.getByTestId('fixture-dmx-universe').fill('1');
   await pageA.getByTestId('fixture-dmx-address').fill('2');

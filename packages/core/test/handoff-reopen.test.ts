@@ -81,7 +81,7 @@ describe('Tahap 6 — F-09 Stage Datum, F-10 Recovery, & F-11 Coherent Single-Sn
     const ledWall: LedWallGroup = {
       id: 'led-upstage',
       name: 'Upstage LED',
-      specId: 'indoor-p26-500x500',
+      specId: 'absen-pl25-pro-v10',
       cols: 6,
       rows: 3,
       origin: { x: 0, y: 1, z: -4 },
@@ -152,7 +152,7 @@ describe('Tahap 6 — F-09 Stage Datum, F-10 Recovery, & F-11 Coherent Single-Sn
         {
           id: 'led-reopen',
           name: 'Side LED',
-          specId: 'indoor-p26-500x500',
+          specId: 'absen-pl25-pro-v10',
           cols: 4,
           rows: 2,
           origin: { x: 0, y: 1, z: -3 },

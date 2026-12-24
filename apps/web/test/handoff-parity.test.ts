@@ -42,7 +42,7 @@ describe('A10 — unified buildProjectInventory parity across UI panel, CSV, XLS
       hydrateStageFixture({
         id: 'sp-a10',
         name: 'A10 JBL AM5212',
-        kind: 'audio-speaker',
+        kind: 'speaker',
         specId: 'jbl-am5212-95',
         position: { x: 2, y: 3, z: 2 },
         target: { x: 5, y: 1.5, z: 6 },

@@ -114,7 +114,7 @@ describe('A04 rider document (slice 7a)', () => {
   test('rider is deterministic for identical inputs', () => {
     const project = blankProject();
     const inv = computeEquipmentInventory(
-      [syntheticFixture({ id: 'f1', kind: 'fog-machine' })],
+      [syntheticFixture({ id: 'f1', kind: 'fog' })],
       [],
     );
     const a = riderToText(project, inv, null, META);

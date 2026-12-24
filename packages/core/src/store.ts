@@ -1,3 +1,4 @@
+import { validateMoveToGroup, isProjectionGroup, type GroupRole } from './sceneTree';
 import { resolveGroupMediaKind } from './media';
 import {
   auditFloorCoverage,
@@ -19,6 +20,7 @@ import { measureHead, snapHeadToNearestTruss, solveFloorGrid, solveWallSpan } fr
 import { planVenueProjectorsAndFeasibility, materializePartitionPlanToHeads } from './feasibility';
 import { evaluateSurfacePhotometrics } from './photometrics';
 import { synthesizeAvRigForProject } from './signalChain';
+import { autoChainDmx, autoChainPower, autoPatchDmx, listProductionItems } from './productionRig';
 import {
   buildNonProjectorCopies,
   findSceneItem,
@@ -30,6 +32,7 @@ import {
   setNonProjectorItemsGroup,
   setSceneItemFlagsInProject,
 } from './sceneItems';
+import { FIXTURE_KINDS } from './types';
 import type {
   AmbientPreset,
   AtmosphereSettings,
@@ -39,6 +42,7 @@ import type {
   AvRigNode,
   AvRigState,
   CameraMode,
+  ControlPowerDevice,
   CornerPinWarp,
   DisplayUnit,
   FloorPlanRoomPolygon,
@@ -50,6 +54,7 @@ import type {
   PlayDockStep,
   PolygonMask,
   PowerControlMethod,
+  ProductionCable,
   ProjectionTargetPartition,
   ProjectorHead,
   QcAuditReport,
@@ -151,9 +156,22 @@ export type ProjectCommand =
       orientation: ScreenGroup['orientation'];
       color: string;
       projectorIds: string[];
-      /** Optional fixture / LED wall ids joining the same group (organisational only). */
       itemIds?: string[];
       blendEnabled?: boolean;
+      parentId?: string;
+      role?: GroupRole;
+    }
+  | {
+      type: 'CREATE_FOLDER';
+      groupId: string;
+      name: string;
+      color?: string;
+      parentId?: string;
+    }
+  | {
+      type: 'MOVE_GROUP';
+      groupId: string;
+      targetParentId: string | null;
     }
   | {
       type: 'SET_GROUP_MEDIA';
@@ -233,6 +251,13 @@ export type ProjectCommand =
   | { type: 'DELETE_SENSOR'; id: string }
   | { type: 'UPSERT_AUDIENCE_ZONES'; zones: AudienceZone[]; replace?: boolean }
   | { type: 'UPSERT_TEST_POINTS'; testPoints: AudienceTestPoint[]; replace?: boolean }
+  | { type: 'UPSERT_CONTROL_DEVICES'; devices: ControlPowerDevice[] }
+  | { type: 'DELETE_CONTROL_DEVICES'; ids: string[] }
+  | { type: 'CONNECT_CABLES'; cables: ProductionCable[] }
+  | { type: 'DISCONNECT_CABLES'; ids: string[] }
+  | { type: 'AUTO_PATCH_DMX'; startUniverse?: number; fixtureIds?: string[] }
+  | { type: 'AUTO_CHAIN_DMX'; sourceId: string; port: string; fixtureIds: string[] }
+  | { type: 'AUTO_CHAIN_POWER'; distroId: string; itemIds: string[] }
   | { type: 'REPLACE_PROJECT'; project: VeldLuxProject };
 
 /**
@@ -607,9 +632,30 @@ const SIMULATE_BLOCKED_COMMANDS: ReadonlySet<ProjectCommand['type']> = new Set([
   'DELETE_SENSOR',
   'UPSERT_AUDIENCE_ZONES',
   'UPSERT_TEST_POINTS',
+  'UPSERT_CONTROL_DEVICES',
+  'DELETE_CONTROL_DEVICES',
+  'CONNECT_CABLES',
+  'DISCONNECT_CABLES',
+  'AUTO_PATCH_DMX',
+  'AUTO_CHAIN_DMX',
+  'AUTO_CHAIN_POWER',
 ]);
 
+/** ADR-0006: drops cables whose endpoint item or port no longer exists. */
+function pruneDanglingCables(state: VeldLuxProject): VeldLuxProject {
+  if (!state.cables?.length) return state;
+  const items = listProductionItems(state);
+  const ok = (e: { itemId: string; port: string }) => items.get(e.itemId)?.ports.some((p) => p.id === e.port) ?? false;
+  const cables = state.cables.filter((c) => ok(c.from) && ok(c.to));
+  return cables.length === state.cables.length ? state : { ...state, cables };
+}
+
 function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProject {
+  const next = reduceProjectCommand(state, cmd);
+  return next === state ? state : pruneDanglingCables(next);
+}
+
+function reduceProjectCommand(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProject {
   // Fail-closed: scene-mutating commands are no-ops in simulate mode.
   if (state.workspaceMode === 'simulate' && SIMULATE_BLOCKED_COMMANDS.has(cmd.type)) {
     return state;
@@ -803,11 +849,19 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       return recomputeSurfacesInState({ ...state, groups: Array.from(map.values()) });
     }
     case 'DELETE_GROUP': {
-      const remaining = state.groups.filter((g) => g.id !== cmd.groupId);
+      const deleted = state.groups.find((g) => g.id === cmd.groupId);
+      if (!deleted) return state;
+      // Nested folders: child groups move up to the deleted group's parent (never orphaned).
+      const parentId = deleted.parentId && state.groups.some((g) => g.id === deleted.parentId) ? deleted.parentId : undefined;
+      const remaining = state.groups
+        .filter((g) => g.id !== cmd.groupId)
+        .map((g) => (g.parentId === cmd.groupId ? { ...g, parentId } : g));
       const explicitTarget =
         cmd.reassignToGroupId && remaining.some((g) => g.id === cmd.reassignToGroupId)
           ? cmd.reassignToGroupId
-          : null;
+          : deleted.role === 'folder' && parentId
+            ? parentId
+            : null;
       const nextProjectors = state.projectors.map((p) => {
         if (p.groupId !== cmd.groupId) return p;
         if (explicitTarget) {
@@ -837,6 +891,34 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
         ),
       );
     }
+    case 'CREATE_FOLDER': {
+      const folder: ScreenGroup = {
+        id: cmd.groupId,
+        name: cmd.name,
+        orientation: 'custom',
+        color: cmd.color ?? '#6b7280',
+        blendEnabled: false,
+        blendCurve: 's-curve',
+        mediaMode: 'calibration-1to1',
+        fitMode: 'stretch',
+        parentId: cmd.parentId,
+        role: 'folder',
+      };
+      return {
+        ...state,
+        groups: [...state.groups.filter((g) => g.id !== cmd.groupId), folder],
+      };
+    }
+    case 'MOVE_GROUP': {
+      const val = validateMoveToGroup(state, cmd.groupId, 'group', cmd.targetParentId);
+      if (!val.ok) return state;
+      return {
+        ...state,
+        groups: state.groups.map((g) =>
+          g.id === cmd.groupId ? { ...g, parentId: cmd.targetParentId ?? undefined } : g,
+        ),
+      };
+    }
     case 'CREATE_GROUP_FROM_SELECTION': {
       const newGrp: ScreenGroup = {
         id: cmd.groupId,
@@ -847,7 +929,11 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
         blendCurve: 's-curve',
         mediaMode: 'calibration-1to1',
         fitMode: 'stretch',
+        ...(cmd.parentId ? { parentId: cmd.parentId } : {}),
+        // ADR-0006 §9: a group holding non-projectors is a general folder, never a Projection Group.
+        role: cmd.role ?? (cmd.itemIds && cmd.itemIds.length > 0 ? 'folder' : 'screen'),
       };
+      if (newGrp.role === 'screen' && cmd.itemIds && cmd.itemIds.length > 0) return state;
       const selSet = new Set(cmd.projectorIds);
       const nextProjectors = state.projectors.map((p) => {
         if (!selSet.has(p.id)) return p;
@@ -1097,6 +1183,11 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
             Math.round(Number.isFinite(wall.processorCount) ? wall.processorCount : 1),
           ),
           rotationDeg: Number.isFinite(wall.rotationDeg) ? wall.rotationDeg : 0,
+          // LED system overrides: positive integers only; anything else falls back to the planner.
+          cabinetsPerDataPort: positiveIntOrUndefined(wall.cabinetsPerDataPort),
+          cabinetsPerPowerChain: positiveIntOrUndefined(wall.cabinetsPerPowerChain),
+          refreshHz: Number.isFinite(wall.refreshHz) && (wall.refreshHz ?? 0) > 0 ? wall.refreshHz : undefined,
+          bitDepth: wall.bitDepth === 10 || wall.bitDepth === 12 ? wall.bitDepth : wall.bitDepth === 8 ? 8 : undefined,
           origin: {
             x: Number.isFinite(wall.origin?.x) ? wall.origin.x : 0,
             y: Number.isFinite(wall.origin?.y) ? wall.origin.y : 0,
@@ -1185,7 +1276,10 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
 
     case 'SET_SCENE_ITEMS_GROUP': {
       if (cmd.groupId && !state.groups.some((g) => g.id === cmd.groupId)) return state;
-      const set = new Set(cmd.ids);
+      // Projection Groups accept projectors only (validateMoveToGroup); invalid ids are skipped.
+      const allowed = cmd.ids.filter((id) => validateMoveToGroup(state, id, 'item', cmd.groupId || null).ok);
+      if (allowed.length === 0) return state;
+      const set = new Set(allowed);
       const projectorIds = state.projectors
         .filter((p) => set.has(p.id) && p.groupId !== cmd.groupId)
         .map((p) => p.id);
@@ -1198,7 +1292,7 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
             : { type: 'UNGROUP_PROJECTORS', projectorIds },
         );
       }
-      return setNonProjectorItemsGroup(next, cmd.ids, cmd.groupId);
+      return setNonProjectorItemsGroup(next, allowed, cmd.groupId);
     }
 
     case 'SET_STAGE_DATUM': {
@@ -1617,6 +1711,68 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
       }
       return { ...state, audienceTestPoints: nextPts };
     }
+    case 'UPSERT_CONTROL_DEVICES': {
+      if (!cmd.devices.length) return state;
+      const map = new Map((state.controlDevices ?? []).map((d) => [d.id, d]));
+      for (const d of cmd.devices) {
+        const prev = map.get(d.id);
+        const merged = prev ? { ...prev, ...d } : d;
+        if (prev?.locked && merged.locked !== false) merged.position = prev.position;
+        map.set(d.id, { ...merged, position: { ...merged.position } });
+      }
+      return { ...state, controlDevices: Array.from(map.values()) };
+    }
+    case 'DELETE_CONTROL_DEVICES': {
+      const ids = new Set(cmd.ids);
+      const list = state.controlDevices ?? [];
+      if (!list.some((d) => ids.has(d.id))) return state;
+      return { ...state, controlDevices: list.filter((d) => !ids.has(d.id)) };
+    }
+    case 'CONNECT_CABLES': {
+      const items = listProductionItems(state);
+      const valid = cmd.cables.filter(
+        (c) => c.id && items.get(c.from.itemId)?.ports.some((p) => p.id === c.from.port) && items.get(c.to.itemId)?.ports.some((p) => p.id === c.to.port),
+      );
+      if (!valid.length) return state;
+      const map = new Map((state.cables ?? []).map((c) => [c.id, c]));
+      for (const c of valid) map.set(c.id, { ...c, from: { ...c.from }, to: { ...c.to } });
+      return { ...state, cables: Array.from(map.values()) };
+    }
+    case 'DISCONNECT_CABLES': {
+      const ids = new Set(cmd.ids);
+      const list = state.cables ?? [];
+      if (!list.some((c) => ids.has(c.id))) return state;
+      return { ...state, cables: list.filter((c) => !ids.has(c.id)) };
+    }
+    case 'AUTO_PATCH_DMX': {
+      const res = autoPatchDmx(state.fixtures, { startUniverse: cmd.startUniverse, fixtureIds: cmd.fixtureIds, project: state });
+      if (!res.assignments.length) return state;
+      const byId = new Map(res.assignments.map((a) => [a.fixtureId, a]));
+      return {
+        ...state,
+        fixtures: state.fixtures.map((f) => {
+          const a = byId.get(f.id);
+          return a ? { ...f, dmxUniverse: a.universe, dmxAddress: a.address } : f;
+        }),
+      };
+    }
+    case 'AUTO_CHAIN_DMX': {
+      const res = autoChainDmx(state, cmd);
+      if (!res.cables.length) return state;
+      const chained = new Set(res.order);
+      return {
+        ...state,
+        cables: [...(state.cables ?? []), ...res.cables],
+        fixtures: state.fixtures.map((f) =>
+          chained.has(f.id) ? { ...f, dmxTerminated: f.id === res.terminatedId ? true : undefined } : f,
+        ),
+      };
+    }
+    case 'AUTO_CHAIN_POWER': {
+      const res = autoChainPower(state, cmd);
+      if (!res.cables.length) return state;
+      return { ...state, cables: [...(state.cables ?? []), ...res.cables] };
+    }
     case 'REPLACE_PROJECT':
       return {
         ...cmd.project,
@@ -1631,7 +1787,33 @@ function reduceProject(state: VeldLuxProject, cmd: ProjectCommand): VeldLuxProje
  * Lossless import from legacy FieldLux (.flx.json v1.1) into VeldLux v2.0,
  * preserving cloud modelFileUrls, hashes, materials, warping, and settings!
  */
-export const CURRENT_SCHEMA_VERSION = '2.1' as const;
+export const CURRENT_SCHEMA_VERSION = '2.2' as const;
+
+/** Thrown by `importFlxJson` when a file cannot be opened under the current schema (no migration, ADR-0006). */
+export class ProjectSchemaError extends Error {
+  readonly code: 'legacy-fixture-kind';
+  readonly details: string[];
+  constructor(code: 'legacy-fixture-kind', message: string, details: string[] = []) {
+    super(message);
+    this.name = 'ProjectSchemaError';
+    this.code = code;
+    this.details = details;
+  }
+}
+
+/** Rejects fixtures whose kind was removed by ADR-0006 (no data migration by owner decision). */
+export function assertSupportedFixtureKinds(fixtures: unknown): void {
+  if (!Array.isArray(fixtures)) return;
+  const allowed = new Set<string>(FIXTURE_KINDS);
+  const bad = [...new Set(fixtures.map((f) => String((f as { kind?: unknown })?.kind)).filter((k) => !allowed.has(k)))];
+  if (bad.length) {
+    throw new ProjectSchemaError(
+      'legacy-fixture-kind',
+      `File proyek memakai jenis fixture lama yang sudah dihapus (${bad.join(', ')}). Skema ${CURRENT_SCHEMA_VERSION} tidak memigrasi data lama; buat ulang fixture dengan kategori Lighting/Atmosphere/Audio atau perangkat Control & Power.`,
+      bad,
+    );
+  }
+}
 
 const KNOWN_FLX_TOP_KEYS = new Set([
   'version',
@@ -1667,6 +1849,8 @@ const KNOWN_FLX_EXT_KEYS = new Set([
   'audienceTestPoints',
   'electricalConfig',
   'sensors',
+  'controlDevices',
+  'cables',
   'venueMeta',
   'groupMedia',
 ]);
@@ -1906,6 +2090,7 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
           >;
         })
       : undefined;
+  assertSupportedFixtureKinds(ext?.fixtures);
 
   const vMeta = ext?.venueMeta;
   const venueNameStr = String(vMeta?.name ?? modelObj?.name ?? fallbackVenue.name);
@@ -2004,6 +2189,12 @@ export function importFlxJson(raw: Record<string, unknown>, fallbackVenue: Venue
     sensors: Array.isArray((ext as { sensors?: VeldLuxProject['sensors'] } | undefined)?.sensors)
       ? (ext as { sensors?: VeldLuxProject['sensors'] }).sensors
       : undefined,
+    ...(Array.isArray((ext as { controlDevices?: unknown } | undefined)?.controlDevices)
+      ? { controlDevices: (ext as { controlDevices: ControlPowerDevice[] }).controlDevices }
+      : {}),
+    ...(Array.isArray((ext as { cables?: unknown } | undefined)?.cables)
+      ? { cables: (ext as { cables: ProductionCable[] }).cables }
+      : {}),
   };
 }
 
@@ -2158,7 +2349,7 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
     },
     veldluxExtensions: {
       ...unknownExtensions,
-      schemaVersion: project.schemaVersion ?? CURRENT_SCHEMA_VERSION,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
       hasExplicitGroupList: true,
       displayUnit: project.displayUnit,
       humanReferenceVisible: Boolean(project.humanReferenceVisible),
@@ -2174,6 +2365,8 @@ export function exportFlxJson(project: VeldLuxProject): Record<string, unknown> 
       audienceTestPoints: project.audienceTestPoints,
       electricalConfig: project.electricalConfig,
       sensors: project.sensors,
+      controlDevices: project.controlDevices,
+      cables: project.cables,
       venueMeta: {
         id: project.venue.id,
         name: project.venue.name,
@@ -2443,15 +2636,14 @@ export function createMagicSplashPreset(): VeldLuxProject {
   ];
 
   const fixtures: StageFixture[] = [
-    hydrateStageFixture({ id: 'fx-sign-panel', name: 'LED-Z01-MagicSplash-Panel', kind: 'led-panel', sectorId: 'S1', position: { x: 53.3, y: 3.1, z: -52.8 }, target: { x: 53.3, y: 3.1, z: -50.0 }, colorHex: '#38bdf8', intensity: 90, panelSize: { widthM: 5.6, heightM: 1.6 } }),
-    hydrateStageFixture({ id: 'fx-fountain-l', name: 'PAR-Z01-Fountain-L', kind: 'fountain-wash', sectorId: 'S1', position: { x: 49.8, y: 0.4, z: -53.2 }, target: { x: 50.2, y: 2.8, z: -53.2 }, colorHex: '#06b6d4', intensity: 85 }),
-    hydrateStageFixture({ id: 'fx-fountain-r', name: 'PAR-Z01-Fountain-R', kind: 'fountain-wash', sectorId: 'S1', position: { x: 56.8, y: 0.4, z: -53.2 }, target: { x: 56.4, y: 2.8, z: -53.2 }, colorHex: '#06b6d4', intensity: 85 }),
+    hydrateStageFixture({ id: 'fx-fountain-l', name: 'PAR-Z01-Fountain-L', kind: 'wash', sectorId: 'S1', position: { x: 49.8, y: 0.4, z: -53.2 }, target: { x: 50.2, y: 2.8, z: -53.2 }, colorHex: '#06b6d4', intensity: 85 }),
+    hydrateStageFixture({ id: 'fx-fountain-r', name: 'PAR-Z01-Fountain-R', kind: 'wash', sectorId: 'S1', position: { x: 56.8, y: 0.4, z: -53.2 }, target: { x: 56.4, y: 2.8, z: -53.2 }, colorHex: '#06b6d4', intensity: 85 }),
     hydrateStageFixture({ id: 'fx-hall-l', name: 'PAR-Z03-Hall-L', kind: 'led-par', sectorId: 'S3', position: { x: 43.0, y: 4.5, z: -70.0 }, target: { x: 48.5, y: 0.1, z: -70.0 }, colorHex: '#22d3ee', intensity: 70 }),
     hydrateStageFixture({ id: 'fx-hall-r', name: 'PAR-Z03-Hall-R', kind: 'led-par', sectorId: 'S3', position: { x: 54.0, y: 4.5, z: -70.0 }, target: { x: 48.5, y: 0.1, z: -70.0 }, colorHex: '#818cf8', intensity: 70 }),
     hydrateStageFixture({ id: 'fx-kabut-beam', name: 'PAR-Z04-Kabut-Beam', kind: 'led-par', sectorId: 'S4', position: { x: 35.0, y: 3.7, z: -101.4 }, target: { x: 35.0, y: 0.1, z: -101.4 }, colorHex: '#34d399', intensity: 80, beamAngleDeg: 25 }),
     hydrateStageFixture({ id: 'fx-cincin-beam', name: 'PAR-Z05-Cincin-Beam', kind: 'led-par', sectorId: 'S5', position: { x: 25.0, y: 3.7, z: -101.4 }, target: { x: 25.0, y: 0.1, z: -101.4 }, colorHex: '#f472b6', intensity: 80, beamAngleDeg: 25 }),
-    hydrateStageFixture({ id: 'fx-fog-z04', name: 'Fog-Z04-HutanKabut', kind: 'fog-machine', sectorId: 'S4', position: { x: 36.0, y: 0.3, z: -99.0 }, target: { x: 34.0, y: 1.5, z: -101.4 }, colorHex: '#a7f3d0', intensity: 75 }),
-    hydrateStageFixture({ id: 'fx-fog-z05', name: 'Fog-Z05-CincinKabut', kind: 'fog-machine', sectorId: 'S5', position: { x: 26.0, y: 0.3, z: -99.0 }, target: { x: 24.0, y: 1.5, z: -101.4 }, colorHex: '#fbcfe8', intensity: 75 }),
+    hydrateStageFixture({ id: 'fx-fog-z04', name: 'Fog-Z04-HutanKabut', kind: 'fog', sectorId: 'S4', position: { x: 36.0, y: 0.3, z: -99.0 }, target: { x: 34.0, y: 1.5, z: -101.4 }, colorHex: '#a7f3d0', intensity: 75 }),
+    hydrateStageFixture({ id: 'fx-fog-z05', name: 'Fog-Z05-CincinKabut', kind: 'fog', sectorId: 'S5', position: { x: 26.0, y: 0.3, z: -99.0 }, target: { x: 24.0, y: 1.5, z: -101.4 }, colorHex: '#fbcfe8', intensity: 75 }),
   ];
 
   const detected = detectSurfacesAndSlices(groups, projectors, venue);
@@ -2701,4 +2893,8 @@ export function createProjectFromPreset(
     projectors: detected.projectors,
     fixtures: [],
   };
+}
+
+function positiveIntOrUndefined(v: number | undefined): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 1 ? Math.floor(v) : undefined;
 }

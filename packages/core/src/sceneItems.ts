@@ -11,14 +11,14 @@
  * ProjectStore reducer commands (RENAME_SCENE_ITEM, DUPLICATE_SCENE_ITEMS,
  * DELETE_SCENE_ITEMS, SET_SCENE_ITEM_FLAGS, SET_SCENE_ITEMS_GROUP) build on it.
  */
-import type { LedWallGroup, ProjectorHead, StageFixture, Vec3, VeldLuxProject } from './types';
+import type { ControlPowerDevice, LedWallGroup, ProjectorHead, StageFixture, Vec3, VeldLuxProject } from './types';
 
-export type SceneItemKind = 'projector' | 'fixture' | 'led-wall';
+export type SceneItemKind = 'projector' | 'fixture' | 'led-wall' | 'control-device';
 
 export interface SceneItem {
   id: string;
   kind: SceneItemKind;
-  /** Fixture kind (e.g. 'led-par', 'fog-machine'), or 'projector' / 'led-wall'. */
+  /** Fixture kind (e.g. 'led-par', 'fog'), or 'projector' / 'led-wall'. */
   subKind: string;
   name: string;
   /** World-space anchor in meters (projector/fixture position, LED wall origin). */
@@ -61,6 +61,21 @@ function fromFixture(f: StageFixture): SceneItem {
   };
 }
 
+
+function fromControlDevice(d: ControlPowerDevice): SceneItem {
+  return {
+    id: d.id,
+    kind: 'control-device',
+    subKind: d.kind,
+    name: d.name,
+    position: d.position,
+    groupId: d.groupId ?? '',
+    locked: Boolean(d.locked),
+    hidden: Boolean(d.hidden),
+    power: d.power !== false,
+  };
+}
+
 function fromLedWall(w: LedWallGroup): SceneItem {
   return {
     id: w.id,
@@ -81,6 +96,7 @@ export function listSceneItems(project: VeldLuxProject): SceneItem[] {
     ...project.projectors.map(fromProjector),
     ...project.fixtures.map(fromFixture),
     ...(project.ledWalls ?? []).map(fromLedWall),
+    ...(project.controlDevices ?? []).map(fromControlDevice),
   ];
 }
 
@@ -90,7 +106,9 @@ export function findSceneItem(project: VeldLuxProject, id: string): SceneItem | 
   const fx = project.fixtures.find((f) => f.id === id);
   if (fx) return fromFixture(fx);
   const w = (project.ledWalls ?? []).find((x) => x.id === id);
-  return w ? fromLedWall(w) : undefined;
+  if (w) return fromLedWall(w);
+  const cd = (project.controlDevices ?? []).find((d) => d.id === id);
+  return cd ? fromControlDevice(cd) : undefined;
 }
 
 export function sceneItemKindOf(project: VeldLuxProject, id: string): SceneItemKind | undefined {
@@ -159,6 +177,11 @@ export function renameSceneItemInProject(
         ...project,
         ledWalls: (project.ledWalls ?? []).map((w) => (w.id === id ? { ...w, name } : w)),
       };
+    case 'control-device':
+      return {
+        ...project,
+        controlDevices: (project.controlDevices ?? []).map((d) => (d.id === id ? { ...d, name } : d)),
+      };
   }
 }
 
@@ -176,6 +199,7 @@ export function setSceneItemFlagsInProject(
     projectors: project.projectors.map((p) => (set.has(p.id) ? applyFlags(p, patch) : p)),
     fixtures: project.fixtures.map((f) => (set.has(f.id) ? applyFlags(f, patch) : f)),
     ledWalls: project.ledWalls?.map((w) => (set.has(w.id) ? applyFlags(w, patch) : w)),
+    controlDevices: project.controlDevices?.map((d) => (set.has(d.id) ? applyFlags(d, patch) : d)),
   };
 }
 
@@ -188,7 +212,8 @@ export function setNonProjectorItemsGroup(
   const set = new Set(ids);
   const hasFx = project.fixtures.some((f) => set.has(f.id));
   const hasWall = (project.ledWalls ?? []).some((w) => set.has(w.id));
-  if (!hasFx && !hasWall) return project;
+  const hasDev = (project.controlDevices ?? []).some((d) => set.has(d.id));
+  if (!hasFx && !hasWall && !hasDev) return project;
   const assign = <T extends { id: string; groupId?: string }>(x: T): T => {
     if (!set.has(x.id)) return x;
     const next = { ...x };
@@ -200,6 +225,7 @@ export function setNonProjectorItemsGroup(
     ...project,
     fixtures: hasFx ? project.fixtures.map(assign) : project.fixtures,
     ledWalls: hasWall ? (project.ledWalls ?? []).map(assign) : project.ledWalls,
+    controlDevices: hasDev ? (project.controlDevices ?? []).map(assign) : project.controlDevices,
   };
 }
 
@@ -208,11 +234,13 @@ export function removeNonProjectorItems(project: VeldLuxProject, ids: string[]):
   const set = new Set(ids);
   const hasFx = project.fixtures.some((f) => set.has(f.id));
   const hasWall = (project.ledWalls ?? []).some((w) => set.has(w.id));
-  if (!hasFx && !hasWall) return project;
+  const hasDev = (project.controlDevices ?? []).some((d) => set.has(d.id));
+  if (!hasFx && !hasWall && !hasDev) return project;
   return {
     ...project,
     fixtures: hasFx ? project.fixtures.filter((f) => !set.has(f.id)) : project.fixtures,
     ledWalls: hasWall ? (project.ledWalls ?? []).filter((w) => !set.has(w.id)) : project.ledWalls,
+    controlDevices: hasDev ? (project.controlDevices ?? []).filter((d) => !set.has(d.id)) : project.controlDevices,
   };
 }
 
@@ -225,18 +253,20 @@ export function reassignNonProjectorGroup(
   const ids = [
     ...project.fixtures.filter((f) => f.groupId === fromGroupId).map((f) => f.id),
     ...(project.ledWalls ?? []).filter((w) => w.groupId === fromGroupId).map((w) => w.id),
+    ...(project.controlDevices ?? []).filter((d) => d.groupId === fromGroupId).map((d) => d.id),
   ];
   return ids.length === 0 ? project : setNonProjectorItemsGroup(project, ids, reassignTo ?? '');
 }
 
-/** Plain-data copies of fixtures / LED walls (projector copies are hydrated by the store). */
+/** Plain-data copies of fixtures / LED walls / control devices (projector copies are hydrated by the store). */
 export function buildNonProjectorCopies(
   project: VeldLuxProject,
   pairs: Array<{ sourceId: string; newId: string }>,
   offsetM: number,
-): { fixtures: StageFixture[]; ledWalls: LedWallGroup[] } {
+): { fixtures: StageFixture[]; ledWalls: LedWallGroup[]; controlDevices: ControlPowerDevice[] } {
   const fixtures: StageFixture[] = [];
   const ledWalls: LedWallGroup[] = [];
+  const controlDevices: ControlPowerDevice[] = [];
   for (const { sourceId, newId } of pairs) {
     const fx = project.fixtures.find((f) => f.id === sourceId);
     if (fx) {
@@ -246,7 +276,6 @@ export function buildNonProjectorCopies(
         name: `${fx.name} Copy`,
         position: { ...fx.position, x: fx.position.x + offsetM },
         target: { ...fx.target, x: fx.target.x + offsetM },
-        // Copies start unlocked so they can be moved away from the original.
         locked: undefined,
       });
       continue;
@@ -260,7 +289,18 @@ export function buildNonProjectorCopies(
         origin: { ...w.origin, x: w.origin.x + offsetM },
         locked: undefined,
       });
+      continue;
+    }
+    const cd = (project.controlDevices ?? []).find((x) => x.id === sourceId);
+    if (cd) {
+      controlDevices.push({
+        ...cd,
+        id: newId,
+        name: `${cd.name} Copy`,
+        position: { ...cd.position, x: cd.position.x + offsetM },
+        locked: undefined,
+      });
     }
   }
-  return { fixtures, ledWalls };
+  return { fixtures, ledWalls, controlDevices };
 }

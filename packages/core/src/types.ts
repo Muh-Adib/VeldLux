@@ -159,15 +159,99 @@ export type ProjectorPatternOverlay =
   | 'checkerboard'
   | 'crosshair';
 
-export type FixtureKind =
-  | 'led-par'
-  | 'led-panel'
-  | 'fountain-wash'
-  | 'moving-head'
-  | 'fog-machine'
-  | 'led-board'
-  | 'audio-speaker'
-  | 'dmx-dimmer';
+/**
+ * ADR-0006 production taxonomy. Five categories; every placeable kind maps to one.
+ * Display kinds (`projector`, `led-wall`) live in their own collections.
+ */
+export type ProductionCategory = 'display' | 'lighting' | 'atmosphere' | 'audio' | 'control-power';
+
+/** Aimable devices stored in `project.fixtures` (Lighting, Atmosphere, Audio). */
+export const FIXTURE_KINDS = ['led-par', 'wash', 'moving-head', 'fog', 'hazer', 'speaker'] as const;
+export type FixtureKind = (typeof FIXTURE_KINDS)[number];
+
+/** Control & Power devices stored in `project.controlDevices`. */
+export const CONTROL_POWER_KINDS = [
+  'lighting-console',
+  'dmx-node',
+  'dmx-splitter',
+  'dimmer-pack',
+  'power-distro',
+] as const;
+export type ControlPowerKind = (typeof CONTROL_POWER_KINDS)[number];
+
+export type ProductionKind = 'projector' | 'led-wall' | FixtureKind | ControlPowerKind;
+
+export const PRODUCTION_KIND_CATEGORY: Readonly<Record<ProductionKind, ProductionCategory>> = {
+  projector: 'display',
+  'led-wall': 'display',
+  'led-par': 'lighting',
+  wash: 'lighting',
+  'moving-head': 'lighting',
+  fog: 'atmosphere',
+  hazer: 'atmosphere',
+  speaker: 'audio',
+  'lighting-console': 'control-power',
+  'dmx-node': 'control-power',
+  'dmx-splitter': 'control-power',
+  'dimmer-pack': 'control-power',
+  'power-distro': 'control-power',
+};
+
+export function productionCategoryOf(kind: ProductionKind): ProductionCategory {
+  return PRODUCTION_KIND_CATEGORY[kind];
+}
+
+/** Datasheet power link-through data (powerCON TRUE1 / IEC in → out). */
+export interface PowerLinkSpec {
+  inputConnector: string;
+  /** Power output connector; null = datasheet lists no power output (cannot be chained onward). */
+  outputConnector: string | null;
+  /** Max units in one power chain at a nominal voltage. */
+  linkMaxUnits?: Array<{ voltageV: number; units: ProvenancedValue<number> }>;
+  /** Datasheet current draw at a nominal voltage. */
+  currentA?: Array<{ voltageV: number; amps: ProvenancedValue<number> }>;
+}
+
+/** Placed Control & Power device (console, node, splitter, dimmer pack, distro). */
+export interface ControlPowerDevice {
+  id: string;
+  name: string;
+  kind: ControlPowerKind;
+  specId?: string;
+  position: Vec3;
+  power?: boolean;
+  /** Universe carried by each DMX output port, e.g. `{ 'dmx-out-1': 1 }`. */
+  portUniverses?: Record<string, number>;
+  /** Dimmer pack patch (DMX receiver). */
+  dmxUniverse?: number;
+  dmxAddress?: number;
+  dmxModeName?: string;
+  dmxPatchManual?: boolean;
+  /** 120 Ω terminator plugged into this device's `dmx-thru`. */
+  dmxTerminated?: boolean;
+  groupId?: string;
+  locked?: boolean;
+  hidden?: boolean;
+}
+
+export type ProductionCableKind = 'dmx' | 'power';
+
+export interface CableEndpoint {
+  itemId: string;
+  port: string;
+}
+
+/** A real DMX or mains cable between two device ports (ADR-0006). */
+export interface ProductionCable {
+  id: string;
+  kind: ProductionCableKind;
+  from: CableEndpoint;
+  to: CableEndpoint;
+  /** Measured/planned length (m); estimated from positions when absent. */
+  lengthM?: number;
+  /** Optional CABLE_CATALOG id (connector rating / reach). */
+  specId?: string;
+}
 
 export interface Box3Bounds {
   min: Vec3;
@@ -356,7 +440,8 @@ export type EquipmentCategory =
   | 'atmosphere'
   | 'rigging'
   | 'projection-screen'
-  | 'signal-processor';
+  | 'signal-processor'
+  | 'led-processor';
 
 export interface MainsDrawSpec {
   idle?: number;
@@ -456,6 +541,7 @@ export interface ProjectorSpec {
   /** Optional turn-on inrush multiplier relative to continuous draw (e.g. 1.5). */
   inrushFactor?: number;
   nativeContrast?: number;
+  /** Chassis size from the datasheet as `[W, D, H]` mm (width, depth along the optical axis, height). */
   dimensionsMm?: [number, number, number];
   weightKg?: number;
   priceIdr?: number;
@@ -760,6 +846,12 @@ export interface MediaTransform2D {
 
 export interface ScreenGroup {
   id: string;
+  /** Parent folder/group id if nested in a folder; undefined/'' for top-level. */
+  parentId?: string;
+  /** Group role: 'screen' (Projection group: blend/canvas/media) or 'folder' (General group). Defaults to 'screen'. */
+  role?: 'screen' | 'folder';
+  /** Optional UI collapsed state in tree view. */
+  collapsed?: boolean;
   name: string;
   orientation: PartitionOrientation;
   canvasShape?: SurfaceShape;
@@ -829,11 +921,13 @@ export interface StageFixture {
   powerWatts: number;
   /** Fog machines never cast spotlight shadows (prevents FIXTURE SHADOWS warnings) */
   castsShadow: boolean;
-  /** Custom dimensions for LED Panel (meters) */
-  panelSize?: { widthM: number; heightM: number };
-  /** DMX start address + universe for real show-control planning (1..512 per universe). */
+  /** Patch: DMX start address + universe (1..512 per universe). */
   dmxAddress?: number;
   dmxUniverse?: number;
+  /** Patch set by the operator; auto-patch keeps it. */
+  dmxPatchManual?: boolean;
+  /** 120 Ω terminator plugged into this fixture's `dmx-thru` (end of a DMX segment). */
+  dmxTerminated?: boolean;
   /** Optional A04 DeviceSpec catalog ID, DMX mode, optical field angle, datasheet lumens (null = Unknown), and IP flag. */
   specId?: string;
   dmxModeName?: string;
@@ -1010,6 +1104,10 @@ export interface VeldLuxProject {
   electricalConfig?: ElectricalConfig;
   /** Persistent AV rack / signal origin position (meters, world 1:1 Y-up) used for cable run estimation. */
   rackPosition?: Vec3;
+  /** ADR-0006: Control & Power devices (consoles, nodes, splitters, dimmer packs, distros). */
+  controlDevices?: ControlPowerDevice[];
+  /** ADR-0006: real DMX and power cables between device ports. */
+  cables?: ProductionCable[];
 }
 
 export interface SensorSpec extends EquipmentBase {
@@ -1102,6 +1200,7 @@ export interface AudioEquipmentSpec extends EquipmentBase {
   latencyMs?: ProvenancedValue<number>;
   ipRating?: string;
   riggingNotes?: string;
+  /** Enclosure size from the datasheet as `[W, D, H]` mm (same order as `ProjectorSpec.dimensionsMm`). */
   dimensionsMm?: [number, number, number];
   weightKg?: number | null;
 }
@@ -1187,6 +1286,31 @@ export interface PowerDistroSpec extends EquipmentBase {
   outlets: number;
 }
 
+/** ADR-0006 Control & Power catalog entry (console, node, splitter, dimmer pack, distro). */
+export interface ControlPowerSpec extends EquipmentBase {
+  category: 'control-device' | 'power';
+  kind: ControlPowerKind;
+  /** Physical DMX output ports (`dmx-out-1..N`). For splitters: isolated outputs. */
+  dmxOutputPorts: number;
+  /** Physical DMX input ports (`dmx-in`). */
+  dmxInputPorts: number;
+  /** Datasheet lists a DMX THRU / link (`dmx-thru`). */
+  dmxThru: boolean;
+  /** Max universes the device can output (null = not stated on datasheet). */
+  universesMax: ProvenancedValue<number>;
+  rdm: boolean | null;
+  optoIsolated: boolean | null;
+  /** DMX receiver footprint options (dimmer packs). */
+  dmxModes?: DmxModeSpec[];
+  /** Distro circuits (`circuit-1..N`): MCB rating and phase. */
+  circuits?: Array<{ breakerA: number; phase: 'L1' | 'L2' | 'L3' }>;
+  /** Distro supply rating per phase (A). */
+  supplyCurrentA?: ProvenancedValue<number>;
+  /** Dimmer pack total output load (A). */
+  maxLoadA?: ProvenancedValue<number>;
+  powerLink?: PowerLinkSpec;
+}
+
 export interface ControlDeviceSpec extends EquipmentBase {
   category: 'control-device';
   serialPortCount: number;
@@ -1268,11 +1392,26 @@ export interface ShowCue {
   projectorStates?: Record<string, { power: boolean; pattern?: ProjectorPatternOverlay }>;
 }
 
-export type FieldProvenance = 'datasheet' | 'user-provided' | 'derived';
+/** `estimated` = planning assumption without an opened primary source ("belum diverifikasi"). */
+export type FieldProvenance = 'datasheet' | 'user-provided' | 'derived' | 'estimated';
 
 export interface ProvenancedValue<T> {
   value: T | null;
   provenance: FieldProvenance;
+  sourceRef?: string;
+}
+
+/**
+ * Physical body size in millimetres, measured as the device stands upright:
+ * `w` = width (left-right), `h` = height, `d` = depth (front-back / along the beam or nozzle).
+ * `provenance: 'datasheet'` requires an https `datasheetUrl`; `'estimated'` marks a class fallback.
+ */
+export interface DeviceDimensionsMm {
+  w: number;
+  h: number;
+  d: number;
+  provenance: 'datasheet' | 'estimated';
+  datasheetUrl?: string;
   sourceRef?: string;
 }
 
@@ -1297,32 +1436,130 @@ export interface LightingSpec {
   tiltRangeDeg: [number, number] | null;
   dmxModes: DmxModeSpec[] | null;
   ipRequired: boolean;
+  /** Datasheet power link-through (absent = unverified). */
+  powerLink?: PowerLinkSpec;
+  specSources?: SpecSource[];
+  /** Optional physical body size for the 3D model (see `DeviceDimensionsMm`). */
+  dimensionsMm?: DeviceDimensionsMm;
 }
 
-export interface LedWallSpec {
-  id: string;
-  brand: string;
-  model: string;
+/**
+ * LED cabinet ("LED Panel") — one physical module of an LED wall. Every number is read from the
+ * cited manufacturer datasheet (`datasheet`), computed from datasheet values (`derived`, e.g.
+ * W/m² × cabinet area) or marked `estimated` ("belum diverifikasi").
+ */
+export interface LedWallSpec extends EquipmentBase {
+  category: 'led-wall';
   datasheetUrl: string;
-  cabinetSizeMm: { w: number; h: number };
+  /** Cabinet outer size in mm (W × H × D). */
+  cabinetSizeMm: { w: number; h: number; d: number };
+  /** Native pixels per cabinet. */
   nativeRes: { w: number; h: number };
   pixelPitchMm: ProvenancedValue<number>;
   weightKgPerCabinet: ProvenancedValue<number>;
   powerWPerCabinetMax: ProvenancedValue<number>;
+  powerWPerCabinetAvg: ProvenancedValue<number>;
   brightnessNitMax: ProvenancedValue<number>;
-  processorModel: string;
-  processorBandwidthMbps: ProvenancedValue<number>;
+  refreshHz?: ProvenancedValue<number>;
+  ipRating?: string;
+  /** AC operating voltage range (V). */
+  acInputV: { min: number; max: number };
+  /** Datasheet "max rigging qty" (cabinets hung in one vertical column). */
+  maxHangCount: ProvenancedValue<number>;
+  /** Cabinet power in/thru connector as a cable-catalog id; null = not stated on the datasheet. */
+  powerConnectorSpecId: string | null;
+  /** Cabinet data in/out connector; null = not stated on the datasheet. */
+  dataConnector: string | null;
+  /** LED processors whose receiving card is confirmed for this cabinet; [] = not stated (verify with vendor). */
+  compatibleProcessorIds: string[];
+  /** Optional cabinet size incl. depth for the 3D model; `w`/`h` must match `cabinetSizeMm`. */
+  dimensionsMm?: DeviceDimensionsMm;
+}
+
+/** One video input of an LED processor / sending box. */
+export interface LedProcessorVideoInput {
+  connector: 'HDMI' | 'DisplayPort' | 'SDI' | 'DVI';
+  cableClass: CableClass;
+  count: number;
+  maxFormat: VideoFormatSpec;
+  note?: string;
+}
+
+/**
+ * LED processor / sending box (NovaStar, Brompton, …) or a data distribution unit.
+ * Pixel capacities are per 1G data port at 60 Hz.
+ */
+export interface LedProcessorSpec extends EquipmentBase {
+  category: 'led-processor';
+  role: 'sending-box' | 'processor' | 'distribution-unit';
+  /** 1G data outputs that feed cabinet chains per processor (for SX40 these live on Tessera XD units). */
+  dataPortCount: number;
+  /** Max pixels per data port for 8-bit sources @ 60 Hz. */
+  pixelsPerPort: ProvenancedValue<number>;
+  /** Max pixels per data port for 10/12-bit sources @ 60 Hz. */
+  pixelsPerPortHighBit: ProvenancedValue<number>;
+  /** Max pixels one processor drives. */
+  totalPixelCapacity: ProvenancedValue<number>;
+  /** Largest canvas width/height in pixels. */
+  maxCanvasPx: { w: number; h: number };
+  videoInputs: LedProcessorVideoInput[];
+  /** Max copper run from a data port to the first cabinet. */
+  dataPortLinkMaxM: ProvenancedValue<number>;
+  /** Distribution unit fed by this processor's trunks (SX40 → Tessera XD). */
+  distributionUnitId?: string;
+  /** Data ports per distribution unit. */
+  distributionPortsPerUnit?: number;
+  /** Max copper trunk length processor → distribution unit (Cat6A). */
+  trunkCopperMaxM?: ProvenancedValue<number>;
+  /** Max single-mode fibre trunk length. */
+  trunkFiberMaxM?: ProvenancedValue<number>;
+}
+
+/** Video source feeding an LED wall's processor. */
+export interface LedWallSource {
+  kind: 'media-server' | 'computer';
+  label?: string;
+  /** Optional catalog id (MEDIA_SERVER_CATALOG). */
+  specId?: string;
+  /** World position (m); defaults to the AV rack. */
+  position?: Vec3;
 }
 
 export interface LedWallGroup {
   id: string;
   name: string;
+  /** LED cabinet spec id (LED_WALL_CATALOG). */
   specId: string;
   cols: number;
   rows: number;
+  /** World position (m, Y-up) of the bottom-centre of the wall face. */
   origin: Vec3;
+  /** Yaw about +Y in degrees (0 = wall faces +Z). */
   rotationDeg: number;
+  /** Processors installed (validated against the port/canvas/input plan). */
   processorCount: number;
+  /** LED processor spec id (LED_PROCESSOR_CATALOG); defaults to the first compatible/known processor. */
+  processorSpecId?: string;
+  /** World position of the processor; defaults to the AV rack position. */
+  processorPosition?: Vec3;
+  /** Computer / media server feeding the processor. */
+  source?: LedWallSource;
+  /** Processor input used by the source. Default HDMI. */
+  inputConnector?: 'HDMI' | 'DisplayPort' | 'SDI';
+  /** Source bit depth (8 default; 10/12 halves NovaStar port capacity). */
+  bitDepth?: 8 | 10 | 12;
+  /** Refresh in Hz (default 60). */
+  refreshHz?: number;
+  /** Serpentine direction for data and power chains (default 'columns'). */
+  chainOrder?: 'columns' | 'rows';
+  /** Manual override: cabinets per data port (validated against port capacity). */
+  cabinetsPerDataPort?: number;
+  /** Manual override: cabinets per power chain (validated against connector / MCB rating). */
+  cabinetsPerPowerChain?: number;
+  /** Power link connector (cable-catalog id). Default powerCON TRUE1 NAC3F-TRUE1-S (16 A). */
+  powerConnectorSpecId?: string;
+  /** Mounting: hung from truss (checks max hang count) or ground-stacked. Default 'hung'. */
+  mounting?: 'hung' | 'ground-stacked';
   power?: boolean;
   /** Unified scene item: optional organisational ScreenGroup id ('' / undefined = independent). */
   groupId?: string;
@@ -1350,6 +1587,9 @@ export interface AtmosphereDeviceSpec {
   powerWattsMax: ProvenancedValue<number>;
   coverageRadiusM: number;
   fogDensityModelHint: number | null;
+  powerLink?: PowerLinkSpec;
+  /** Optional physical machine size for the 3D model (see `DeviceDimensionsMm`). */
+  dimensionsMm?: DeviceDimensionsMm;
 }
 
 export interface StageDatum {

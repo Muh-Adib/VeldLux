@@ -31,7 +31,7 @@ function seededProject(): VeldLuxProject {
       {
         id: 'fx-fog',
         name: 'Hazer 1',
-        kind: 'fog-machine',
+        kind: 'fog',
         position: { x: 2, y: 0.35, z: 0 },
         target: { x: 2, y: 0.1, z: -1 },
       },
@@ -40,7 +40,7 @@ function seededProject(): VeldLuxProject {
   const wall: LedWallGroup = {
     id: 'led-1',
     name: 'LED Wall 1',
-    specId: 'indoor-p26-500x500',
+    specId: 'absen-pl25-pro-v10',
     cols: 4,
     rows: 3,
     origin: { x: -2, y: 0, z: -3 },
@@ -59,7 +59,7 @@ describe('Unified scene items (projector + Lighting & FX + LED wall)', () => {
     expect(byId.get('pj-a')?.kind).toBe('projector');
     expect(byId.get('fx-par')?.kind).toBe('fixture');
     expect(byId.get('fx-fog')?.kind).toBe('fixture');
-    expect(byId.get('fx-fog')?.subKind).toBe('fog-machine');
+    expect(byId.get('fx-fog')?.subKind).toBe('fog');
     expect(byId.get('led-1')?.kind).toBe('led-wall');
     expect(byId.get('led-1')?.position).toEqual({ x: -2, y: 0, z: -3 });
     for (const it of items) {
@@ -97,7 +97,7 @@ describe('Unified scene items (projector + Lighting & FX + LED wall)', () => {
     expect(s.fixtures.map((f) => f.id)).toEqual(['fx-par', 'fx-fog', 'fx-par-copy', 'fx-fog-copy']);
     expect((s.ledWalls ?? []).map((w) => w.id)).toEqual(['led-1', 'led-1-copy']);
     expect(findSceneItem(s, 'fx-fog-copy')?.name).toBe('Hazer 1 Copy');
-    expect(findSceneItem(s, 'fx-fog-copy')?.subKind).toBe('fog-machine');
+    expect(findSceneItem(s, 'fx-fog-copy')?.subKind).toBe('fog');
     // Copies are offset on X so they never overlap the original
     expect(findSceneItem(s, 'led-1-copy')?.position.x).toBeCloseTo(-1.4, 6);
     // A second duplicate never collides

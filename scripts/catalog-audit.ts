@@ -4,7 +4,9 @@ import {
   AVOIP_CATALOG,
   CABLE_CATALOG,
   CONTROL_DEVICE_CATALOG,
+  CONTROL_POWER_CATALOG,
   DISPLAY_CONTROLLER_CATALOG,
+  LED_PROCESSOR_CATALOG,
   LED_WALL_CATALOG,
   LIGHTING_CATALOG,
   MEDIA_SERVER_CATALOG,
@@ -44,7 +46,9 @@ const stats = {
   infra: infraCount,
   lighting: Object.keys(LIGHTING_CATALOG).length,
   ledWalls: Object.keys(LED_WALL_CATALOG).length,
+  ledProcessors: Object.keys(LED_PROCESSOR_CATALOG).length,
   atmosphere: Object.keys(ATMOSPHERE_CATALOG).length,
+  controlPower: Object.keys(CONTROL_POWER_CATALOG).length,
 };
 
 let verifiedPriceCount = 0;
@@ -78,5 +82,5 @@ if (!audit.valid) {
 }
 
 console.log(
-  `✅ catalog:audit passed (strict=${strict}) — projectors=${stats.projectors} sensors=${stats.sensors} audio=${stats.audio} infra=${stats.infra} lighting=${stats.lighting} ledWalls=${stats.ledWalls} atmosphere=${stats.atmosphere} | verifiedIdr=${verifiedPriceCount} unverifiedIdr=${unverifiedPriceCount} singleSource=${singleSourceCount} staleQuotes=${stalePriceCount} wideSpread=${wideSpreadCount}`,
+  `✅ catalog:audit passed (strict=${strict}) — projectors=${stats.projectors} sensors=${stats.sensors} audio=${stats.audio} infra=${stats.infra} lighting=${stats.lighting} ledWalls=${stats.ledWalls} ledProcessors=${stats.ledProcessors} atmosphere=${stats.atmosphere} controlPower=${stats.controlPower} | verifiedIdr=${verifiedPriceCount} unverifiedIdr=${unverifiedPriceCount} singleSource=${singleSourceCount} staleQuotes=${stalePriceCount} wideSpread=${wideSpreadCount}`,
 );

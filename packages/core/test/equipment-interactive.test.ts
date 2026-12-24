@@ -50,7 +50,7 @@ describe('Phase 4 interactive equipment, stage datum & DMX workflows', () => {
     const wall: LedWallGroup = {
       id: 'led-main',
       name: 'Main Center LED',
-      specId: 'indoor-p26-500x500',
+      specId: 'absen-pl25-pro-v10',
       cols: 8,
       rows: 4,
       origin: { x: 0, y: 0, z: 0 },
@@ -64,8 +64,8 @@ describe('Phase 4 interactive equipment, stage datum & DMX workflows', () => {
     const eval1 = evaluateLedWallGroup(store.getState().ledWalls![0]!);
     expect(eval1.valid).toBe(true);
     expect(eval1.cabinetCount).toBe(32);
-    expect(eval1.totalRes).toEqual({ w: 1536, h: 768 });
-    expect(eval1.powerWattsMax.value).toBe(5280);
+    expect(eval1.totalRes).toEqual({ w: 1600, h: 800 });
+    expect(eval1.powerWattsMax.value).toBe(5440);
 
     // Update cols/rows & check round-trip
     store.dispatch({
@@ -103,7 +103,7 @@ describe('Phase 4 interactive equipment, stage datum & DMX workflows', () => {
         {
           id: 'led-blocked',
           name: 'Blocked LED',
-          specId: 'indoor-p26-500x500',
+          specId: 'absen-pl25-pro-v10',
           cols: 2,
           rows: 2,
           origin: { x: 0, y: 0, z: 0 },

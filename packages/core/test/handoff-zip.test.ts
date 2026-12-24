@@ -105,7 +105,7 @@ describe('A04 handoff ZIP package (slice 6)', () => {
 
   test('buildHandoffZip is deterministic with fixed entry order', () => {
     const inv = computeEquipmentInventory(
-      [syntheticFixture({ id: 'f1', kind: 'fog-machine' })],
+      [syntheticFixture({ id: 'f1', kind: 'fog' })],
       [syntheticHead({ id: 'p1', specId: 'epson-eb-l630u' })],
     );
     const project = createProjectFromPreset('blank-studio');

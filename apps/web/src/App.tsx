@@ -10,7 +10,7 @@ import {
   hasVenueMeshBuffers,
   importFlxJson,
   findSceneItem,
-  LED_WALL_CATALOG,
+  DEFAULT_LED_CABINET_ID,
   planDuplicateSceneItemIds,
   loadVenueFrom3DAsset,
   parseDxfToFloorPlan,
@@ -22,6 +22,13 @@ import {
   toMediaLibraryRef,
   type FixtureKind,
   type CameraMode,
+  type ControlPowerDevice,
+  type ControlPowerKind,
+  type ProductionCable,
+  defaultPortUniverses,
+  fixtureFieldsFromCatalog,
+  hydrateStageFixture,
+  withAutoPatch,
   type FloorPlanSpec,
   type LayerRole,
   type StageFixture,
@@ -39,6 +46,7 @@ import { InspectorPanel } from './components/InspectorPanel';
 import LeftToolRail from './components/LeftToolRail';
 import type { GizmoTransformMode } from './components/ProjectionGizmo';
 import { LayersPanel } from './components/LayersPanel';
+import type { CatalogFixturePick } from './components/AddEquipmentPopover';
 import { PlayDock } from './components/PlayDock';
 import {
   FloorPlanStudioModal,
@@ -98,9 +106,14 @@ import {
   exportRiderPdfBytes,
   exportRiderText,
 } from './lib/handoffExport';
+import {
+  HelpPanelModal,
+  OnboardingTour,
+} from './components/guide';
 import { clearTabPresence, publishTabPresence } from './lib/crossTabCoordinator';
 
 const LOCAL_DRAFT_KEY = 'veldlux_studio_v2_saved_snapshot';
+const ONBOARDING_TOUR_KEY = 'veldlux_onboarding_tour_completed';
 
 export const App: React.FC = () => {
   const [settings, setSettings] = useState<VeldLuxSettings>(() => loadLocalSettings());
@@ -143,6 +156,7 @@ export const App: React.FC = () => {
     setGizmoMode((prev) => (prev === 'aim' ? 'translate' : prev));
   }, [selectedId]);
   const [addProjectorOpen, setAddProjectorOpen] = useState(false);
+  const [addProjectorSpecId, setAddProjectorSpecId] = useState<string | undefined>(undefined);
   const [importBanner, setImportBanner] = useState<Import3DBannerState | null>(null);
   const lastImportRef = useRef<{ bytes: ArrayBuffer; fileName: string; modelUrl?: string } | null>(null);
   const [measureMode, setMeasureMode] = useState(false);
@@ -163,6 +177,15 @@ export const App: React.FC = () => {
   const [feasibilityOpen, setFeasibilityOpen] = useState(false);
   const [qcModalOpen, setQcModalOpen] = useState(false);
   const [mcpModalOpen, setMcpModalOpen] = useState(false);
+  const [helpModalOpen, setHelpModalOpen] = useState(false);
+  const [helpTopicId, setHelpTopicId] = useState<string | null>(null);
+  const [tourOpen, setTourOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('tour') === '1') return true;
+    if (navigator.webdriver) return false;
+    return localStorage.getItem(ONBOARDING_TOUR_KEY) !== 'true';
+  });
   const [mediaManagerOpen, setMediaManagerOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
@@ -640,6 +663,9 @@ export const App: React.FC = () => {
         e.preventDefault();
         dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'simulate' });
         flashNotice('Simulate Workspace — design edits locked (Shift+2)');
+      } else if (e.key === 'F1') {
+        e.preventDefault();
+        setHelpModalOpen((v) => !v);
       } else if (e.key === 'Escape') {
         if (
           projectsOpen ||
@@ -652,6 +678,8 @@ export const App: React.FC = () => {
           addProjectorOpen ||
           qcModalOpen ||
           mcpModalOpen ||
+          helpModalOpen ||
+          tourOpen ||
           Boolean(lensViewHeadId)
         ) {
           return;
@@ -1261,7 +1289,7 @@ export const App: React.FC = () => {
           id,
           name: `${kind.toUpperCase()}-${project.fixtures.length + 1}`,
           kind,
-          position: { x: cx, y: kind === 'fog-machine' ? 0.35 : 3.8, z: cz },
+          position: { x: cx, y: kind === 'fog' || kind === 'hazer' ? 0.35 : 3.8, z: cz },
           target: { x: cx, y: 0.1, z: cz - 1.5 },
         },
       ],
@@ -1269,7 +1297,63 @@ export const App: React.FC = () => {
     setSelectedId(id);
   };
 
-  const handleAddQuickLedWall = () => {
+  /** "+ Perangkat": catalog model (specId, default DMX mode) + sequential auto-patch, one undo step. */
+  const handleAddCatalogFixture = (pick: CatalogFixturePick) => {
+    if (project.workspaceMode === 'simulate') return;
+    const b = project.venue.bounds;
+    const n = project.fixtures.length;
+    const cx = Math.round(((b.min.x + b.max.x) / 2 + (n % 6) * 0.6 - 1.5) * 10) / 10;
+    const cz = Math.round(((b.min.z + b.max.z) / 2) * 10) / 10;
+    const fields = fixtureFieldsFromCatalog(pick.specId, pick.kind);
+    const kind = fields.kind;
+    const id = `fx-${kind}-${Date.now().toString(36).slice(-5)}`;
+    const base = (fields.name ?? pick.name).trim();
+    const sameModel = project.fixtures.filter((f) => (pick.specId ? f.specId === pick.specId : f.kind === kind && !f.specId)).length;
+    const low = kind === 'fog' || kind === 'hazer' || kind === 'speaker';
+    const fixture = hydrateStageFixture({
+      ...fields,
+      id,
+      kind,
+      name: `${base} ${sameModel + 1}`,
+      power: true,
+      position: { x: cx, y: low ? (kind === 'speaker' ? 1.8 : 0.35) : 3.8, z: cz },
+      target: { x: cx, y: 0.1, z: cz - 1.5 },
+    } as StageFixture);
+    const patched = withAutoPatch(store.getState(), fixture);
+    dispatch({ type: 'UPSERT_FIXTURES', fixtures: [patched] });
+    setSelectedId(id);
+    setSelectedLayerId(null);
+    flashNotice(
+      patched.dmxUniverse != null && patched.dmxAddress != null
+        ? `Added ${patched.name} — auto-patch DMX U${patched.dmxUniverse}.${patched.dmxAddress}`
+        : `Added ${patched.name}`,
+    );
+  };
+
+  const handleAddControlDevice = (pick: { kind: ControlPowerKind; specId: string; name: string }) => {
+    if (project.workspaceMode === 'simulate') return;
+    const b = project.venue.bounds;
+    const count = (project.controlDevices ?? []).length;
+    const cx = Math.round(((b.min.x + b.max.x) / 2 + count * 0.8) * 10) / 10;
+    const cz = Math.round((b.max.z - 1) * 10) / 10;
+    const id = `cp-${pick.kind}-${Date.now().toString(36).slice(-5)}`;
+    const sameModel = (project.controlDevices ?? []).filter((d) => d.specId === pick.specId).length;
+    const device: ControlPowerDevice = {
+      id,
+      name: `${pick.name} ${sameModel + 1}`,
+      kind: pick.kind,
+      specId: pick.specId,
+      position: { x: cx, y: pick.kind === 'lighting-console' ? 0.9 : 0.2, z: cz },
+      power: true,
+      ...(defaultPortUniverses(pick) ? { portUniverses: defaultPortUniverses(pick) } : {}),
+    };
+    dispatch({ type: 'UPSERT_CONTROL_DEVICES', devices: [device] });
+    setSelectedId(id);
+    setSelectedLayerId(null);
+    flashNotice(`Added ${device.name}`);
+  };
+
+  const handleAddQuickLedWall = (specId?: string, name?: string) => {
     const idx = (project.ledWalls ?? []).length + 1;
     const id = `led-${Date.now().toString(36)}-${idx}`;
     dispatch({
@@ -1277,8 +1361,8 @@ export const App: React.FC = () => {
       ledWalls: [
         {
           id,
-          name: `LED Wall ${idx}`,
-          specId: Object.keys(LED_WALL_CATALOG)[0] ?? 'indoor-p26-500x500',
+          name: name ? `${name} ${idx}` : `LED Wall ${idx}`,
+          specId: specId ?? DEFAULT_LED_CABINET_ID,
           cols: 4,
           rows: 3,
           origin: { x: 0, y: 0, z: 0 },
@@ -1481,6 +1565,10 @@ export const App: React.FC = () => {
         onEnable1to1={() => dispatch({ type: 'ENABLE_CALIBRATION_1TO1' })}
         onWorkspaceMode={(mode) => dispatch({ type: 'SET_WORKSPACE_MODE', mode })}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenHelp={() => {
+          setHelpTopicId(null);
+          setHelpModalOpen(true);
+        }}
         activeProfileLabel={profiles.find((p) => p.active)?.displayName?.split(' ')[0] ?? 'Profile'}
       />
 
@@ -1547,21 +1635,33 @@ export const App: React.FC = () => {
               onRestoreLayer={(layerId) => dispatch({ type: 'RESTORE_VENUE_LAYER', layerId })}
               onRestoreAllLayers={() => dispatch({ type: 'RESTORE_ALL_VENUE_LAYERS' })}
               onUpdateGroup={(grp) => dispatch({ type: 'UPSERT_GROUPS', groups: [grp] })}
-              onCreateGroupFromSelection={(name, ids, orientation = 'custom', color = '#22d3ee') => {
+              onCreateGroupFromSelection={(name, ids, orientation = 'custom', color = '#22d3ee', role) => {
                 const current = store.getState();
+                const groupIds = new Set(current.groups.map((g) => g.id));
                 const projectorIds = ids.filter((id) => current.projectors.some((p) => p.id === id));
+                const childGroupIds = ids.filter((id) => groupIds.has(id));
+                const groupId = `grp-${Date.now().toString(36).slice(-5)}`;
                 dispatch({
                   type: 'CREATE_GROUP_FROM_SELECTION',
-                  groupId: `grp-${Date.now().toString(36).slice(-4)}`,
+                  groupId,
                   name,
                   orientation,
                   color,
                   projectorIds,
-                  itemIds: ids.filter((id) => !projectorIds.includes(id)),
+                  itemIds: ids.filter((id) => !projectorIds.includes(id) && !groupIds.has(id)),
                   blendEnabled: false,
+                  role: role ?? (childGroupIds.length > 0 ? 'folder' : undefined),
                 });
+                for (const gid of childGroupIds) dispatch({ type: 'MOVE_GROUP', groupId: gid, targetParentId: groupId });
               }}
+              onCreateFolder={(name, parentId) =>
+                dispatch({ type: 'CREATE_FOLDER', groupId: `fld-${Date.now().toString(36).slice(-5)}`, name, parentId })
+              }
+              onMoveGroupToGroup={(groupId, targetParentId) => dispatch({ type: 'MOVE_GROUP', groupId, targetParentId })}
+              onUndo={handleUndo}
               onAddQuickFixture={handleAddQuickFixture}
+              onAddCatalogFixture={handleAddCatalogFixture}
+              onAddControlDevice={handleAddControlDevice}
               onAddLedWall={handleAddQuickLedWall}
               onRenameItem={(id, name) => dispatch({ type: 'RENAME_SCENE_ITEM', id, name })}
               onDuplicateItems={(ids) => {
@@ -1594,7 +1694,10 @@ export const App: React.FC = () => {
                 })
               }
               onDeleteGroup={(groupId) => dispatch({ type: 'DELETE_GROUP', groupId })}
-              onOpenAddProjector={() => setAddProjectorOpen(true)}
+              onOpenAddProjector={(specId) => {
+                setAddProjectorSpecId(specId);
+                setAddProjectorOpen(true);
+              }}
               onImport3DFile={(file) => void handleImport3DModel(file)}
               onUngroupProjectors={(projectorIds) => dispatch({ type: 'UNGROUP_PROJECTORS', projectorIds })}
               onRemoveGroupMembers={(groupId, projectorIds) =>
@@ -1952,6 +2055,27 @@ export const App: React.FC = () => {
           }
         />
 
+        <HelpPanelModal
+          isOpen={helpModalOpen}
+          initialTopicId={helpTopicId}
+          onClose={() => setHelpModalOpen(false)}
+          onRestartTour={() => {
+            setTourOpen(true);
+          }}
+        />
+
+        <OnboardingTour
+          isOpen={tourOpen}
+          onComplete={() => {
+            localStorage.setItem(ONBOARDING_TOUR_KEY, 'true');
+            setTourOpen(false);
+          }}
+          onSkip={() => {
+            localStorage.setItem(ONBOARDING_TOUR_KEY, 'true');
+            setTourOpen(false);
+          }}
+        />
+
         <AccountSettingsModal
           open={settingsOpen}
           onClose={() => setSettingsOpen(false)}
@@ -2195,6 +2319,18 @@ export const App: React.FC = () => {
                 if (id) setSelectedLayerId(null);
               }}
               onCameraMode={(mode) => dispatch({ type: 'SET_CAMERA_MODE', mode })}
+              onUpsertControlDevices={(devices: ControlPowerDevice[]) => dispatch({ type: 'UPSERT_CONTROL_DEVICES', devices })}
+              onDeleteControlDevices={(ids: string[]) => {
+                if (project.workspaceMode === 'simulate') return;
+                dispatch({ type: 'DELETE_CONTROL_DEVICES', ids });
+                if (selectedId && ids.includes(selectedId)) setSelectedId(null);
+              }}
+              onConnectCables={(cables: ProductionCable[]) => dispatch({ type: 'CONNECT_CABLES', cables })}
+              onDisconnectCables={(ids: string[]) => dispatch({ type: 'DISCONNECT_CABLES', ids })}
+              onAutoPatchDmx={(fixtureIds?: string[]) => dispatch({ type: 'AUTO_PATCH_DMX', fixtureIds })}
+              onAutoChainDmx={(sourceId: string, port: string, fixtureIds: string[]) =>
+                dispatch({ type: 'AUTO_CHAIN_DMX', sourceId, port, fixtureIds })
+              }
               gridSnapM={settings.gridSnapM}
             />
           </>
@@ -2436,7 +2572,11 @@ export const App: React.FC = () => {
 
       <AddProjectorPopover
         open={addProjectorOpen}
-        onClose={() => setAddProjectorOpen(false)}
+        initialSpecId={addProjectorSpecId}
+        onClose={() => {
+          setAddProjectorOpen(false);
+          setAddProjectorSpecId(undefined);
+        }}
         venue={project.venue}
         targetPartitions={project.targetPartitions}
         recentSpecs={settings.recentProjectorSpecs}

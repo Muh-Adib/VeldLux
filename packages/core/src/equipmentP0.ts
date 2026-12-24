@@ -17,10 +17,16 @@ import {
 } from './catalogs/infrastructure';
 import { SENSOR_CATALOG } from './catalogs/sensors';
 import { SIGNAL_PROCESSOR_CATALOG } from './catalogs/signalPath';
+import { CONTROL_POWER_CATALOG } from './catalogs/controlPower';
+import { LED_PROCESSOR_CATALOG, LED_SYSTEM_CABLE_CATALOG, LED_WALL_CATALOG } from './catalogs/ledWall';
+import { resolveLedProcessorId } from './ledWall';
 import type {
+  ControlPowerSpec,
+  PowerLinkSpec,
   AtmosphereDeviceSpec,
   CableReachRule,
   CableSpec,
+  DeviceDimensionsMm,
   EquipmentBase,
   FieldProvenance,
   LedWallGroup,
@@ -37,17 +43,22 @@ import type {
 
 const POWER_HEADROOM_PCT = 20;
 
+/** ADR-0006 research §7 (accessed 2026-12-24). */
+const CHAUVET_R2X_LINK_REF =
+  'Chauvet Rogue R2X Wash product page: "4 units @ 120 V; 7 units @ 208 V; 8 units @ 230 V" (QRG Rev3 snippet says 9 @ 230 V, unverified)';
+const SLIMPAR_Q12_LINK_REF = 'Chauvet DJ SlimPAR Q12 BT: "Power Linking: 11 units @ 120 V; 20 units @ 230 V"';
+
 export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
   'generic-led-par-rgbw': {
     id: 'generic-led-par-rgbw',
-    brand: 'Chauvet-Class',
-    model: 'COLORdash Par-Quad 18 Class',
+    brand: 'Generic',
+    model: 'LED PAR RGBW (kelas umum, estimasi — tanpa datasheet)',
     category: 'led-par',
     datasheetUrl: 'in-repo://catalog/lighting/generic-led-par-rgbw',
-    lumens: { value: 4500, provenance: 'datasheet', sourceRef: 'manufacturer-photometry' },
-    powerWattsMax: { value: 180, provenance: 'datasheet', sourceRef: 'manufacturer-electrical' },
-    beamAngleDeg: { value: 25, provenance: 'datasheet', sourceRef: 'manufacturer-optics' },
-    fieldAngleDeg: { value: 40, provenance: 'datasheet', sourceRef: 'manufacturer-optics' },
+    lumens: { value: 4500, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
+    powerWattsMax: { value: 180, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
+    beamAngleDeg: { value: 25, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
+    fieldAngleDeg: { value: 40, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
     colorSystem: 'rgbw',
     panRangeDeg: null,
     tiltRangeDeg: null,
@@ -59,14 +70,14 @@ export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
   },
   'generic-spot-moving-head': {
     id: 'generic-spot-moving-head',
-    brand: 'Robe-Class',
-    model: 'Pointe / Hybrid Spot Class',
+    brand: 'Generic',
+    model: 'Spot moving head (kelas umum, estimasi — tanpa datasheet)',
     category: 'moving-head',
     datasheetUrl: 'in-repo://catalog/lighting/generic-spot-moving-head',
-    lumens: { value: 12000, provenance: 'datasheet', sourceRef: 'manufacturer-photometry' },
-    powerWattsMax: { value: 380, provenance: 'datasheet', sourceRef: 'manufacturer-electrical' },
-    beamAngleDeg: { value: 14, provenance: 'datasheet', sourceRef: 'manufacturer-optics' },
-    fieldAngleDeg: { value: 22, provenance: 'datasheet', sourceRef: 'manufacturer-optics' },
+    lumens: { value: 12000, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
+    powerWattsMax: { value: 380, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
+    beamAngleDeg: { value: 14, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
+    fieldAngleDeg: { value: 22, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
     colorSystem: 'cmy',
     panRangeDeg: [0, 540],
     tiltRangeDeg: [0, 270],
@@ -78,14 +89,14 @@ export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
   },
   'generic-fountain-wash': {
     id: 'generic-fountain-wash',
-    brand: 'IP65-Wash-Class',
-    model: 'Architectural Flood IP65',
-    category: 'fountain-wash',
+    brand: 'Generic',
+    model: 'Flood wash IP65 (kelas umum, estimasi — tanpa datasheet)',
+    category: 'wash',
     datasheetUrl: 'in-repo://catalog/lighting/generic-fountain-wash',
-    lumens: { value: 6200, provenance: 'datasheet', sourceRef: 'manufacturer-photometry' },
-    powerWattsMax: { value: 180, provenance: 'datasheet', sourceRef: 'manufacturer-electrical' },
-    beamAngleDeg: { value: 30, provenance: 'datasheet', sourceRef: 'manufacturer-optics' },
-    fieldAngleDeg: { value: 48, provenance: 'datasheet', sourceRef: 'manufacturer-optics' },
+    lumens: { value: 6200, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
+    powerWattsMax: { value: 180, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
+    beamAngleDeg: { value: 30, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
+    fieldAngleDeg: { value: 48, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
     colorSystem: 'rgbw',
     panRangeDeg: null,
     tiltRangeDeg: null,
@@ -96,7 +107,7 @@ export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
     id: 'unknown-lumens-fixture',
     brand: 'Unverified',
     model: 'Custom Unmeasured Fixture (Unknown Lumens)',
-    category: 'fountain-wash',
+    category: 'wash',
     datasheetUrl: 'in-repo://catalog/lighting/unknown-lumens-fixture',
     lumens: { value: null, provenance: 'user-provided', sourceRef: 'missing-datasheet' },
     powerWattsMax: { value: 220, provenance: 'user-provided', sourceRef: 'operator-input' },
@@ -107,22 +118,6 @@ export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
     tiltRangeDeg: null,
     dmxModes: [{ name: '4ch-Basic', channelCount: 4 }],
     ipRequired: false,
-  },
-  'generic-dmx-dimmer-node': {
-    id: 'generic-dmx-dimmer-node',
-    brand: 'Touring-Node-Class',
-    model: '6ch Dimmer / Art-Net Node',
-    category: 'dmx-dimmer',
-    datasheetUrl: 'in-repo://catalog/lighting/generic-dmx-dimmer-node',
-    lumens: { value: null, provenance: 'datasheet', sourceRef: 'not-applicable-controller' },
-    powerWattsMax: { value: 1200, provenance: 'datasheet', sourceRef: 'manufacturer-electrical' },
-    beamAngleDeg: { value: null, provenance: 'datasheet', sourceRef: 'not-applicable-controller' },
-    fieldAngleDeg: { value: null, provenance: 'datasheet', sourceRef: 'not-applicable-controller' },
-    colorSystem: 'fixed',
-    panRangeDeg: null,
-    tiltRangeDeg: null,
-    dmxModes: [{ name: '6ch-Dimmer', channelCount: 6 }],
-    ipRequired: true,
   },
   'chauvet-rogue-r2x-wash': {
     id: 'chauvet-rogue-r2x-wash',
@@ -139,10 +134,70 @@ export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
     tiltRangeDeg: [0, 270],
     dmxModes: [
       { name: '15ch-Basic', channelCount: 15 },
+      { name: '17ch', channelCount: 17 },
       { name: '22ch-Standard', channelCount: 22 },
+      { name: '33ch', channelCount: 33 },
+      { name: '33ch-MS', channelCount: 33 },
+      { name: '54ch', channelCount: 54 },
+      { name: '54ch-MS', channelCount: 54 },
       { name: '56ch-5ZonePixel', channelCount: 56 },
     ],
     ipRequired: true,
+    dimensionsMm: {
+      w: 306,
+      h: 398,
+      d: 218,
+      provenance: 'datasheet',
+      datasheetUrl: 'https://chauvetprofessional.com/product/rogue-r2x-wash/',
+      sourceRef: 'Chauvet "218 x 306 x 398 mm" (axes unlabeled on page; read as Chauvet L x W x H), accessed 2026-12-24',
+    },
+    powerLink: {
+      inputConnector: 'powerCON',
+      outputConnector: 'powerCON',
+      linkMaxUnits: [
+        { voltageV: 120, units: { value: 4, provenance: 'datasheet', sourceRef: CHAUVET_R2X_LINK_REF } },
+        { voltageV: 208, units: { value: 7, provenance: 'datasheet', sourceRef: CHAUVET_R2X_LINK_REF } },
+        { voltageV: 230, units: { value: 8, provenance: 'datasheet', sourceRef: CHAUVET_R2X_LINK_REF } },
+      ],
+      currentA: [
+        { voltageV: 120, amps: { value: 2.85, provenance: 'datasheet', sourceRef: 'Chauvet R2X Wash 342 W, 2.85 A @ 120 V' } },
+        { voltageV: 208, amps: { value: 1.631, provenance: 'datasheet', sourceRef: 'Chauvet R2X Wash 338 W, 1.631 A @ 208 V' } },
+        { voltageV: 230, amps: { value: 1.488, provenance: 'datasheet', sourceRef: 'Chauvet R2X Wash 344 W, 1.488 A @ 230 V' } },
+      ],
+    },
+    specSources: [{ url: 'https://chauvetprofessional.com/product/rogue-r2x-wash/', kind: 'official', checkedAt: '2026-12-24' }],
+  },
+  'chauvet-slimpar-q12-bt': {
+    id: 'chauvet-slimpar-q12-bt',
+    brand: 'Chauvet DJ',
+    model: 'SlimPAR Q12 BT (12x RGBA LED PAR)',
+    category: 'led-par',
+    datasheetUrl: 'https://www.chauvetdj.com/products/slimpar-q12-bt/',
+    lumens: { value: null, provenance: 'datasheet', sourceRef: 'not published on product page' },
+    powerWattsMax: { value: 48, provenance: 'datasheet', sourceRef: 'Chauvet DJ SlimPAR Q12 BT 48 W, .3 A @ 230 V' },
+    beamAngleDeg: { value: null, provenance: 'datasheet', sourceRef: 'not published on product page' },
+    fieldAngleDeg: { value: null, provenance: 'datasheet', sourceRef: 'not published on product page' },
+    colorSystem: 'rgb',
+    panRangeDeg: null,
+    tiltRangeDeg: null,
+    dmxModes: [
+      { name: '12ch', channelCount: 12 },
+      { name: '4ch', channelCount: 4 },
+    ],
+    ipRequired: false,
+    powerLink: {
+      inputConnector: 'unverified',
+      outputConnector: 'unverified',
+      linkMaxUnits: [
+        { voltageV: 120, units: { value: 11, provenance: 'datasheet', sourceRef: SLIMPAR_Q12_LINK_REF } },
+        { voltageV: 230, units: { value: 20, provenance: 'datasheet', sourceRef: SLIMPAR_Q12_LINK_REF } },
+      ],
+      currentA: [
+        { voltageV: 120, amps: { value: 0.7, provenance: 'datasheet', sourceRef: 'Chauvet DJ SlimPAR Q12 BT 49 W, .7 A @ 120 V' } },
+        { voltageV: 230, amps: { value: 0.3, provenance: 'datasheet', sourceRef: 'Chauvet DJ SlimPAR Q12 BT 48 W, .3 A @ 230 V' } },
+      ],
+    },
+    specSources: [{ url: 'https://www.chauvetdj.com/products/slimpar-q12-bt/', kind: 'official', checkedAt: '2026-12-24' }],
   },
   'robe-robin-ledbeam-150': {
     id: 'robe-robin-ledbeam-150',
@@ -165,73 +220,30 @@ export const LIGHTING_CATALOG: Record<string, LightingSpec> = {
   },
 };
 
-export const LED_WALL_CATALOG: Record<string, LedWallSpec> = {
-  'indoor-p26-500x500': {
-    id: 'indoor-p26-500x500',
-    brand: 'Absen-Class',
-    model: 'PL2.5 Pro Class (500x500mm P2.6)',
-    datasheetUrl: 'in-repo://catalog/led/indoor-p26-500x500',
-    cabinetSizeMm: { w: 500, h: 500 },
-    nativeRes: { w: 192, h: 192 },
-    pixelPitchMm: { value: 2.6, provenance: 'derived', sourceRef: '500/192' },
-    weightKgPerCabinet: { value: 7.5, provenance: 'datasheet', sourceRef: 'cabinet-spec' },
-    powerWPerCabinetMax: { value: 165, provenance: 'datasheet', sourceRef: 'max-draw-spec' },
-    brightnessNitMax: { value: 1000, provenance: 'datasheet', sourceRef: 'nits-spec' },
-    processorModel: 'Novastar MX40 / MCTRL4K Class',
-    processorBandwidthMbps: { value: 650, provenance: 'datasheet', sourceRef: 'port-bandwidth' },
-  },
-  'outdoor-p39-500x1000': {
-    id: 'outdoor-p39-500x1000',
-    brand: 'ROE-Class',
-    model: 'Touring P3.9 500x1000mm',
-    datasheetUrl: 'in-repo://catalog/led/outdoor-p39-500x1000',
-    cabinetSizeMm: { w: 500, h: 1000 },
-    nativeRes: { w: 128, h: 256 },
-    pixelPitchMm: { value: 3.91, provenance: 'derived', sourceRef: '500/128' },
-    weightKgPerCabinet: { value: 14.5, provenance: 'datasheet', sourceRef: 'cabinet-spec' },
-    powerWPerCabinetMax: { value: 320, provenance: 'datasheet', sourceRef: 'max-draw-spec' },
-    brightnessNitMax: { value: 4500, provenance: 'datasheet', sourceRef: 'nits-spec' },
-    processorModel: 'Brompton SX40 / Tessera Class',
-    processorBandwidthMbps: { value: 1000, provenance: 'datasheet', sourceRef: '10g-uplink' },
-  },
-  'absen-pl25-pro': {
-    id: 'absen-pl25-pro',
-    brand: 'Absen',
-    model: 'Polaris PL2.5 Pro V10 (500x500mm P2.5)',
-    datasheetUrl: 'https://www.usabsen.com/product/pl-series/',
-    cabinetSizeMm: { w: 500, h: 500 },
-    nativeRes: { w: 200, h: 200 },
-    pixelPitchMm: { value: 2.5, provenance: 'datasheet', sourceRef: 'Absen PL2.5 Pro 2.5mm pitch' },
-    weightKgPerCabinet: { value: null, provenance: 'user-provided', sourceRef: 'varies by V2/V10 magnesium frame' },
-    powerWPerCabinetMax: { value: 180, provenance: 'datasheet', sourceRef: 'Absen PL2.5 Pro 540-720 W/m2 max (~135-180 W/panel)' },
-    brightnessNitMax: { value: 1200, provenance: 'datasheet', sourceRef: 'Absen PL2.5 Pro 1200 nits' },
-    processorModel: 'NovaStar / Brompton (cabinet-dependent)',
-    processorBandwidthMbps: { value: 650, provenance: 'derived', sourceRef: '1GbE cabinet link budget' },
-  },
-};
+export { LED_WALL_CATALOG, LED_PROCESSOR_CATALOG, LED_SYSTEM_CABLE_CATALOG } from './catalogs/ledWall';
 
 export const ATMOSPHERE_CATALOG: Record<string, AtmosphereDeviceSpec> = {
   'generic-touring-hazer': {
     id: 'generic-touring-hazer',
-    brand: 'MDG-Class',
-    model: 'Water-Based Touring Hazer 1500W',
+    brand: 'Generic',
+    model: 'Hazer berbasis air 1500 W (kelas umum, estimasi — tanpa datasheet)',
     datasheetUrl: 'in-repo://catalog/atmosphere/generic-touring-hazer',
     fluidType: 'water-based',
-    outputM3Min: { value: 28, provenance: 'datasheet', sourceRef: 'output-cfm-converted' },
-    warmupTimeMin: { value: 8, provenance: 'datasheet', sourceRef: 'manual-warmup' },
-    powerWattsMax: { value: 1500, provenance: 'datasheet', sourceRef: 'electrical-label' },
+    outputM3Min: { value: 28, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
+    warmupTimeMin: { value: 8, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
+    powerWattsMax: { value: 1500, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
     coverageRadiusM: 12,
     fogDensityModelHint: 0.15,
   },
   'generic-oil-hazer': {
     id: 'generic-oil-hazer',
-    brand: 'TourHaze-Class',
-    model: 'Oil-Cracked Fine Mist Hazer',
+    brand: 'Generic',
+    model: 'Hazer berbasis minyak (kelas umum, estimasi — tanpa datasheet)',
     datasheetUrl: 'in-repo://catalog/atmosphere/generic-oil-hazer',
     fluidType: 'oil',
     outputM3Min: { value: null, provenance: 'user-provided', sourceRef: 'unrated-cfm' },
-    warmupTimeMin: { value: 2, provenance: 'datasheet', sourceRef: 'compressor-spec' },
-    powerWattsMax: { value: 650, provenance: 'datasheet', sourceRef: 'electrical-label' },
+    warmupTimeMin: { value: 2, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
+    powerWattsMax: { value: 650, provenance: 'estimated', sourceRef: 'class estimate (no manufacturer datasheet)' },
     coverageRadiusM: 18,
     fogDensityModelHint: 0.1,
   },
@@ -258,10 +270,32 @@ export const ATMOSPHERE_CATALOG: Record<string, AtmosphereDeviceSpec> = {
     powerWattsMax: { value: 1500, provenance: 'datasheet', sourceRef: 'Look Solutions Unique 2.1 1500 W' },
     coverageRadiusM: 15,
     fogDensityModelHint: 0.14,
+    dimensionsMm: {
+      w: 250,
+      h: 250,
+      d: 470,
+      provenance: 'datasheet',
+      datasheetUrl: 'https://www.looksolutions.com/produkte/unique_2_1/2.html',
+      sourceRef: 'Look Solutions "Maße (L x B x H) 47 x 25 x 25 cm" (accessed 2026-12-24)',
+    },
   },
 };
 
-const VALID_PROVENANCE = new Set<FieldProvenance>(['datasheet', 'user-provided', 'derived']);
+const VALID_PROVENANCE = new Set<FieldProvenance>(['datasheet', 'user-provided', 'derived', 'estimated']);
+
+/** Optional 3D-model body size: finite positive mm; datasheet values must cite an https datasheet. */
+function checkDeviceDimensions(label: string, dims: DeviceDimensionsMm | undefined, errors: string[]): void {
+  if (!dims) return;
+  for (const axis of ['w', 'h', 'd'] as const) {
+    if (!Number.isFinite(dims[axis]) || dims[axis] <= 0) errors.push(`${label}.${axis}: must be a finite positive mm value`);
+  }
+  if (dims.provenance !== 'datasheet' && dims.provenance !== 'estimated') {
+    errors.push(`${label}: invalid provenance "${String(dims.provenance)}"`);
+  }
+  if (dims.provenance === 'datasheet' && !/^https:\/\/.+/i.test(dims.datasheetUrl ?? '')) {
+    errors.push(`${label}: datasheet dimensions need an https datasheetUrl`);
+  }
+}
 
 function checkProvenancedField(
   name: string,
@@ -363,6 +397,52 @@ function auditReachRules(label: string, rules: CableReachRule[] | undefined, err
       errors.push(`${label}.reachRules[${i}]: invalid format`);
     }
   }
+}
+
+function auditPowerLink(label: string, link: PowerLinkSpec | undefined, errors: string[]): void {
+  if (!link) return;
+  if (!link.inputConnector?.trim()) errors.push(`${label}: inputConnector required`);
+  for (const [i, e] of (link.linkMaxUnits ?? []).entries()) {
+    checkProvenancedField(`${label}.linkMaxUnits[${i}]`, e.units, errors);
+    if (!(e.voltageV > 0)) errors.push(`${label}.linkMaxUnits[${i}]: voltageV must be > 0`);
+    if (e.units.value !== null && (!Number.isInteger(e.units.value) || e.units.value < 1)) {
+      errors.push(`${label}.linkMaxUnits[${i}]: units must be an integer >= 1`);
+    }
+  }
+  for (const [i, e] of (link.currentA ?? []).entries()) {
+    checkProvenancedField(`${label}.currentA[${i}]`, e.amps, errors);
+    if (!(e.voltageV > 0)) errors.push(`${label}.currentA[${i}]: voltageV must be > 0`);
+  }
+}
+
+/** ADR-0006: Control & Power entries — port counts, kind/category parity, circuit sanity. */
+export function auditControlPowerCatalog(catalog: Record<string, ControlPowerSpec>): string[] {
+  const errors: string[] = [];
+  for (const [id, s] of Object.entries(catalog)) {
+    const label = `CONTROL_POWER_CATALOG.${id}`;
+    if (s.id !== id) errors.push(`${label}: id mismatch`);
+    for (const n of [s.dmxOutputPorts, s.dmxInputPorts]) {
+      if (!Number.isInteger(n) || n < 0) errors.push(`${label}: DMX port counts must be integers >= 0`);
+    }
+    checkProvenancedField(`${label}.universesMax`, s.universesMax, errors);
+    if (s.maxLoadA) checkProvenancedField(`${label}.maxLoadA`, s.maxLoadA, errors);
+    if (s.supplyCurrentA) checkProvenancedField(`${label}.supplyCurrentA`, s.supplyCurrentA, errors);
+    auditPowerLink(`${label}.powerLink`, s.powerLink, errors);
+    if ((s.kind === 'lighting-console' || s.kind === 'dmx-node' || s.kind === 'dmx-splitter') && s.dmxOutputPorts < 1) {
+      errors.push(`${label}: ${s.kind} needs at least one DMX output`);
+    }
+    if (s.kind === 'power-distro') {
+      if (s.category !== 'power') errors.push(`${label}: power-distro must use category 'power'`);
+      if (!s.circuits?.length) errors.push(`${label}: power-distro needs circuits[]`);
+      for (const c of s.circuits ?? []) if (!(c.breakerA > 0)) errors.push(`${label}: circuit breakerA must be > 0`);
+    } else if (s.category !== 'control-device') {
+      errors.push(`${label}: ${s.kind} must use category 'control-device'`);
+    }
+    if (s.provenance === 'manufacturer-verified' && s.specSources.length === 0) {
+      errors.push(`${label}: manufacturer-verified entry missing specSources`);
+    }
+  }
+  return errors;
 }
 
 /**
@@ -521,17 +601,52 @@ export function validateCatalogProvenance(
     checkProvenancedField(`LIGHTING.${id}.powerWattsMax`, spec.powerWattsMax, errors);
     checkProvenancedField(`LIGHTING.${id}.beamAngleDeg`, spec.beamAngleDeg, errors);
     checkProvenancedField(`LIGHTING.${id}.fieldAngleDeg`, spec.fieldAngleDeg, errors);
+    checkDeviceDimensions(`LIGHTING.${id}.dimensionsMm`, spec.dimensionsMm, errors);
   }
+  for (const [id, spec] of Object.entries(LIGHTING_CATALOG)) {
+    auditPowerLink(`LIGHTING.${id}.powerLink`, spec.powerLink, errors);
+    auditQuotesAndSources(`LIGHTING.${id}`, [], spec.specSources, isHttpsUrl, errors, options);
+  }
+  errors.push(...auditControlPowerCatalog(CONTROL_POWER_CATALOG));
   for (const [id, spec] of Object.entries(LED_WALL_CATALOG)) {
     if (!spec.datasheetUrl) errors.push(`LED_WALL_CATALOG.${id}: missing datasheetUrl`);
-    if (requireStrict && !spec.brand.endsWith('-Class') && !isHttpsUrl(spec.datasheetUrl)) {
-      errors.push(`LED_WALL_CATALOG.${id}: real brand entry must have https datasheetUrl`);
+    if (requireStrict && !isHttpsUrl(spec.datasheetUrl)) {
+      errors.push(`LED_WALL_CATALOG.${id}: LED cabinet must have https datasheetUrl`);
     }
     checkProvenancedField(`LED.${id}.pixelPitchMm`, spec.pixelPitchMm, errors);
     checkProvenancedField(`LED.${id}.weightKgPerCabinet`, spec.weightKgPerCabinet, errors);
     checkProvenancedField(`LED.${id}.powerWPerCabinetMax`, spec.powerWPerCabinetMax, errors);
+    checkProvenancedField(`LED.${id}.powerWPerCabinetAvg`, spec.powerWPerCabinetAvg, errors);
     checkProvenancedField(`LED.${id}.brightnessNitMax`, spec.brightnessNitMax, errors);
-    checkProvenancedField(`LED.${id}.processorBandwidthMbps`, spec.processorBandwidthMbps, errors);
+    checkProvenancedField(`LED.${id}.maxHangCount`, spec.maxHangCount, errors);
+    checkDeviceDimensions(`LED.${id}.dimensionsMm`, spec.dimensionsMm, errors);
+    if (spec.dimensionsMm && (spec.dimensionsMm.w !== spec.cabinetSizeMm.w || spec.dimensionsMm.h !== spec.cabinetSizeMm.h)) {
+      errors.push(`LED.${id}.dimensionsMm: w/h must match cabinetSizeMm`);
+    }
+    const pitch = spec.pixelPitchMm.value;
+    if (pitch !== null && Math.abs(spec.cabinetSizeMm.w / spec.nativeRes.w - pitch) > 0.05) {
+      errors.push(`LED.${id}: cabinet width / resolution (${(spec.cabinetSizeMm.w / spec.nativeRes.w).toFixed(3)}) disagrees with pixel pitch ${pitch}`);
+    }
+    for (const pid of spec.compatibleProcessorIds) {
+      if (!LED_PROCESSOR_CATALOG[pid]) errors.push(`LED.${id}: unknown compatible processor ${pid}`);
+    }
+  }
+  for (const [id, p] of Object.entries(LED_PROCESSOR_CATALOG)) {
+    const label = `LED_PROCESSOR_CATALOG.${id}`;
+    checkProvenancedField(`${label}.pixelsPerPort`, p.pixelsPerPort, errors);
+    checkProvenancedField(`${label}.pixelsPerPortHighBit`, p.pixelsPerPortHighBit, errors);
+    checkProvenancedField(`${label}.totalPixelCapacity`, p.totalPixelCapacity, errors);
+    checkProvenancedField(`${label}.dataPortLinkMaxM`, p.dataPortLinkMaxM, errors);
+    if (p.provenance !== 'manufacturer-verified' || p.specSources.length === 0) {
+      errors.push(`${label}: LED processors must be manufacturer-verified with specSources`);
+    }
+    if (p.distributionUnitId && !LED_PROCESSOR_CATALOG[p.distributionUnitId]) {
+      errors.push(`${label}: unknown distribution unit ${p.distributionUnitId}`);
+    }
+    const dataOut = p.ports.filter((x) => x.signal === 'data' && x.direction === 'out').reduce((s, x) => s + x.count, 0);
+    if (!p.distributionUnitId && p.role !== 'distribution-unit' && dataOut < p.dataPortCount) {
+      errors.push(`${label}: dataPortCount ${p.dataPortCount} exceeds declared data outputs ${dataOut}`);
+    }
   }
   for (const [id, spec] of Object.entries(ATMOSPHERE_CATALOG)) {
     if (!spec.datasheetUrl) errors.push(`ATMOSPHERE_CATALOG.${id}: missing datasheetUrl`);
@@ -541,6 +656,7 @@ export function validateCatalogProvenance(
     checkProvenancedField(`ATMOSPHERE.${id}.outputM3Min`, spec.outputM3Min, errors);
     checkProvenancedField(`ATMOSPHERE.${id}.warmupTimeMin`, spec.warmupTimeMin, errors);
     checkProvenancedField(`ATMOSPHERE.${id}.powerWattsMax`, spec.powerWattsMax, errors);
+    checkDeviceDimensions(`ATMOSPHERE.${id}.dimensionsMm`, spec.dimensionsMm, errors);
   }
 
   for (const [id, s] of Object.entries(SENSOR_CATALOG)) {
@@ -568,6 +684,10 @@ export function validateCatalogProvenance(
         ['SUPPORTING_EQUIPMENT_CATALOG', SUPPORTING_EQUIPMENT_CATALOG],
         ['AUDIO_CATALOG', AUDIO_CATALOG],
         ['SIGNAL_PROCESSOR_CATALOG', SIGNAL_PROCESSOR_CATALOG],
+        ['CONTROL_POWER_CATALOG', CONTROL_POWER_CATALOG],
+        ['LED_WALL_CATALOG', LED_WALL_CATALOG],
+        ['LED_PROCESSOR_CATALOG', LED_PROCESSOR_CATALOG],
+        ['LED_SYSTEM_CABLE_CATALOG', LED_SYSTEM_CABLE_CATALOG],
       ],
     },
     options,
@@ -653,7 +773,7 @@ export function validateDmxPatch(
   const warnings: DmxPatchIssue[] = [];
 
   for (const fx of fixtures) {
-    if (fx.kind === 'audio-speaker') continue;
+    if (fx.kind === 'speaker') continue;
     const spec = fx.specId ? lightingCatalog[fx.specId] : undefined;
     let modeSpec = fx.dmxModeName
       ? spec?.dmxModes?.find((m) => m.name === fx.dmxModeName)
@@ -766,6 +886,9 @@ export interface LedWallEvaluation {
   physicalSizeM: { w: number; h: number } | null;
   pixelPitchMm: number | null;
   powerWattsMax: ProvenancedValue<number>;
+  powerWattsAvg: ProvenancedValue<number>;
+  weightKg: number | null;
+  processorSpecId: string;
   processorCount: number;
   mappingValid: boolean;
   valid: boolean;
@@ -822,6 +945,9 @@ export function evaluateLedWallGroup(
       physicalSizeM: null,
       pixelPitchMm: null,
       powerWattsMax: { value: null, provenance: 'user-provided', sourceRef: 'unresolved-spec' },
+      powerWattsAvg: { value: null, provenance: 'user-provided', sourceRef: 'unresolved-spec' },
+      weightKg: null,
+      processorSpecId: resolveLedProcessorId(group),
       processorCount: group.processorCount,
       mappingValid,
       valid: false,
@@ -830,6 +956,8 @@ export function evaluateLedWallGroup(
   }
 
   const maxW = spec.powerWPerCabinetMax.value;
+  const avgW = spec.powerWPerCabinetAvg.value;
+  const kg = spec.weightKgPerCabinet.value;
   return {
     groupId: group.id,
     name: group.name,
@@ -845,6 +973,13 @@ export function evaluateLedWallGroup(
       provenance: spec.powerWPerCabinetMax.provenance,
       sourceRef: `${spec.id} (${cabinetCount} cabinets × max draw)`,
     },
+    powerWattsAvg: {
+      value: avgW !== null ? Math.round(cabinetCount * avgW) : null,
+      provenance: spec.powerWPerCabinetAvg.provenance,
+      sourceRef: `${spec.id} (${cabinetCount} cabinets × average draw)`,
+    },
+    weightKg: kg !== null ? Math.round(cabinetCount * kg * 10) / 10 : null,
+    processorSpecId: resolveLedProcessorId(group),
     processorCount: group.processorCount,
     mappingValid,
     valid: issues.length === 0,
@@ -871,7 +1006,7 @@ export function summarizeAtmosphereDevices(
   fixtures: StageFixture[],
   catalog: Record<string, AtmosphereDeviceSpec> = ATMOSPHERE_CATALOG,
 ): AtmosphereSummary {
-  const foggers = fixtures.filter((f) => f.kind === 'fog-machine');
+  const foggers = fixtures.filter((f) => f.kind === 'fog' || f.kind === 'hazer');
   return {
     count: foggers.length,
     devices: foggers.map((f) => {
@@ -988,13 +1123,13 @@ export function computePowerAndNetworkSummary(
       installedLoadW += evalWall.powerWattsMax.value;
       if (wall.power !== false) operatingLoadW += evalWall.powerWattsMax.value;
     }
-    const spec = LED_WALL_CATALOG[wall.specId];
+    const proc = LED_PROCESSOR_CATALOG[resolveLedProcessorId(wall)];
     for (let p = 0; p < Math.max(0, wall.processorCount); p++) {
       networkDevices.push({
         label: `${wall.name} Processor #${p + 1}`,
-        role: spec?.processorModel ?? 'LED Processor (Unknown spec)',
-        bandwidthHintMbps: spec?.processorBandwidthMbps.value ?? null,
-        provenance: spec ? spec.datasheetUrl : 'unresolved-spec',
+        role: proc ? `${proc.brand} ${proc.model}` : 'LED Processor (Unknown spec)',
+        bandwidthHintMbps: null, // LED data ports carry a proprietary 1G pixel stream, not LAN traffic
+        provenance: proc?.specSources[0]?.url ?? 'unresolved-spec',
       });
     }
   }

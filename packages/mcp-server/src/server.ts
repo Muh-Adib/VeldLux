@@ -4,7 +4,15 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
   assignShowMedia,
+  planProjectLedWalls,
   ATMOSPHERE_PRESETS,
+  auditProductionRig,
+  autoChainDmx,
+  autoChainPower,
+  autoPatchDmx,
+  CONTROL_POWER_KINDS,
+  FIXTURE_KINDS,
+  ProjectSchemaError,
   auditAudioChain,
   auditSensorCoverage,
   auditSignalChain,
@@ -48,7 +56,7 @@ import {
 import { z } from 'zod';
 import { registerLoadedVenueAsset, startLiveSyncBridge } from './bridge';
 
-export const MCP_TOOL_COUNT = 40;
+export const MCP_TOOL_COUNT = 42;
 
 export function registerVeldLuxTools(server: McpServer, store: ProjectStore): McpServer {
 
@@ -569,13 +577,15 @@ server.tool(
 
 server.tool(
   'lighting_upsert_batch',
-  'Add or update StageFixtures (LED PAR, LED Panel, Fountain Wash, Moving Head, Fog Machine) with automatic soffit/shadow-budget validation.',
+  'Add or update Stage Fixtures (Lighting: led-par/wash/moving-head, Atmosphere: fog/hazer, Audio: speaker) with optional datasheet specId/DMX mode and automatic soffit/shadow-budget validation.',
   {
     fixtures: z.array(
       z.object({
         id: z.string(),
         name: z.string(),
-        kind: z.enum(['led-par', 'led-panel', 'fountain-wash', 'moving-head', 'fog-machine']),
+        kind: z.enum(FIXTURE_KINDS),
+        specId: z.string().max(120).optional(),
+        dmxModeName: z.string().max(60).optional(),
         x: z.number(),
         y: z.number(),
         z: z.number(),
@@ -598,6 +608,8 @@ server.tool(
       colorHex: f.colorHex,
       intensity: f.intensity,
       beamAngleDeg: f.beamAngleDeg,
+      ...(f.specId ? { specId: f.specId } : {}),
+      ...(f.dmxModeName ? { dmxModeName: f.dmxModeName } : {}),
     }));
     store.dispatch({ type: 'UPSERT_FIXTURES', fixtures: built });
     const qc = store.runQcAudit();
@@ -617,7 +629,15 @@ server.tool(
   async ({ action, filePath }) => {
     if (action === 'import') {
       const raw = JSON.parse(await Bun.file(filePath).text()) as Record<string, unknown>;
-      const converted = importFlxJson(raw, store.getState().venue);
+      let converted;
+      try {
+        converted = importFlxJson(raw, store.getState().venue);
+      } catch (err) {
+        if (err instanceof ProjectSchemaError) {
+          return { content: [{ type: 'text', text: JSON.stringify({ error: err.message, code: err.code, details: err.details }, null, 2) }] };
+        }
+        throw err;
+      }
       store.dispatch({ type: 'REPLACE_PROJECT', project: converted });
       return {
         content: [{ type: 'text', text: JSON.stringify({ imported: converted.projectors.length, name: converted.name }, null, 2) }],
@@ -1642,7 +1662,7 @@ server.tool(
 
 server.tool(
   'get_signal_chain',
-  'Return the current AV signal chain topology (nodes, video/control/sync links, power circuits) or synthesize a preview for the active rig.',
+  'Return the current AV signal chain topology (nodes, video/control/sync links, power circuits) or synthesize a preview for the active rig, plus per-LED-wall system plans (cabinet layout, processor data ports, power chains per MCB, rigging weight, source→processor cable, issues).',
   {},
   async () => {
     const project = store.getState();
@@ -1656,6 +1676,10 @@ server.tool(
               persisted: Boolean(project.avRig),
               avRig: rig,
               audit: auditSignalChain(project, rig),
+              ledWalls: planProjectLedWalls(project).map(({ layout, ...plan }) => ({
+                ...plan,
+                layout: layout ? { ...layout, cabinets: undefined } : null,
+              })),
             },
             null,
             2,
@@ -1807,6 +1831,115 @@ server.tool(
           },
         ],
       };
+    },
+  );
+
+  const vec3 = z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() });
+  const endpoint = z.object({ itemId: z.string().min(1).max(120), port: z.string().min(1).max(40) });
+
+  server.tool(
+    'manage_production_cabling',
+    'ADR-0006 real DMX and power cabling: upsert/delete Control & Power devices (lighting-console, dmx-node, dmx-splitter, dimmer-pack, power-distro), connect/disconnect DMX or power cables between ports, auto-patch DMX addresses, and auto-chain DMX (nearest daisy chain + terminator) or power (distro circuits, datasheet link limits). Undoable.',
+    {
+      action: z.enum(['upsert_devices', 'delete_devices', 'connect', 'disconnect', 'auto_patch', 'auto_chain_dmx', 'auto_chain_power']),
+      devices: z
+        .array(
+          z.object({
+            id: z.string().min(1).max(120),
+            name: z.string().min(1).max(120),
+            kind: z.enum(CONTROL_POWER_KINDS),
+            specId: z.string().max(120).optional(),
+            position: vec3,
+            portUniverses: z.record(z.string(), z.number().int().min(1).max(63999)).optional(),
+            dmxUniverse: z.number().int().min(1).optional(),
+            dmxAddress: z.number().int().min(1).max(512).optional(),
+            dmxTerminated: z.boolean().optional(),
+          }),
+        )
+        .max(200)
+        .optional(),
+      cables: z
+        .array(
+          z.object({
+            id: z.string().min(1).max(120),
+            kind: z.enum(['dmx', 'power']),
+            from: endpoint,
+            to: endpoint,
+            lengthM: z.number().finite().positive().max(2000).optional(),
+            specId: z.string().max(120).optional(),
+          }),
+        )
+        .max(500)
+        .optional(),
+      ids: z.array(z.string().max(120)).max(500).optional(),
+      startUniverse: z.number().int().min(1).max(63999).optional(),
+      sourceId: z.string().max(120).optional(),
+      port: z.string().max(40).optional(),
+      itemIds: z.array(z.string().max(120)).max(500).optional(),
+    },
+    async ({ action, devices, cables, ids, startUniverse, sourceId, port, itemIds }) => {
+      const before = store.getState();
+      let preview: unknown;
+      switch (action) {
+        case 'upsert_devices':
+          store.dispatch({ type: 'UPSERT_CONTROL_DEVICES', devices: devices ?? [] });
+          break;
+        case 'delete_devices':
+          store.dispatch({ type: 'DELETE_CONTROL_DEVICES', ids: ids ?? [] });
+          break;
+        case 'connect':
+          store.dispatch({ type: 'CONNECT_CABLES', cables: cables ?? [] });
+          break;
+        case 'disconnect':
+          store.dispatch({ type: 'DISCONNECT_CABLES', ids: ids ?? [] });
+          break;
+        case 'auto_patch':
+          preview = autoPatchDmx(before.fixtures, { startUniverse, fixtureIds: itemIds, project: before });
+          store.dispatch({ type: 'AUTO_PATCH_DMX', startUniverse, fixtureIds: itemIds });
+          break;
+        case 'auto_chain_dmx':
+          if (!sourceId || !port) return { content: [{ type: 'text', text: JSON.stringify({ error: 'sourceId and port are required' }) }] };
+          preview = autoChainDmx(before, { sourceId, port, fixtureIds: itemIds ?? [] });
+          store.dispatch({ type: 'AUTO_CHAIN_DMX', sourceId, port, fixtureIds: itemIds ?? [] });
+          break;
+        case 'auto_chain_power':
+          if (!sourceId) return { content: [{ type: 'text', text: JSON.stringify({ error: 'sourceId (distro id) is required' }) }] };
+          preview = autoChainPower(before, { distroId: sourceId, itemIds: itemIds ?? [] });
+          store.dispatch({ type: 'AUTO_CHAIN_POWER', distroId: sourceId, itemIds: itemIds ?? [] });
+          break;
+      }
+      const after = store.getState();
+      const audit = auditProductionRig(after);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                action,
+                changed: after !== before,
+                controlDevices: after.controlDevices?.length ?? 0,
+                cables: after.cables?.length ?? 0,
+                result: preview,
+                errors: audit.findings.filter((f) => f.severity === 'error').length,
+                warnings: audit.findings.filter((f) => f.severity === 'warning').length,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    'audit_production_rig',
+    'ADR-0006 audit of DMX chains (512-slot overflow, address overlap, 32 unit loads per segment, terminator, Y-split, 300 m segment length, universe mismatch) and power chains (MCB circuit load, connector rating, datasheet link-through limits).',
+    {},
+    async () => {
+      const report = auditProductionRig(store.getState());
+      return { content: [{ type: 'text', text: JSON.stringify(report, null, 2) }] };
     },
   );
 
