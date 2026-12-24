@@ -98,9 +98,14 @@ import {
   exportRiderPdfBytes,
   exportRiderText,
 } from './lib/handoffExport';
+import {
+  HelpPanelModal,
+  OnboardingTour,
+} from './components/guide';
 import { clearTabPresence, publishTabPresence } from './lib/crossTabCoordinator';
 
 const LOCAL_DRAFT_KEY = 'veldlux_studio_v2_saved_snapshot';
+const ONBOARDING_TOUR_KEY = 'veldlux_onboarding_tour_completed';
 
 export const App: React.FC = () => {
   const [settings, setSettings] = useState<VeldLuxSettings>(() => loadLocalSettings());
@@ -163,6 +168,15 @@ export const App: React.FC = () => {
   const [feasibilityOpen, setFeasibilityOpen] = useState(false);
   const [qcModalOpen, setQcModalOpen] = useState(false);
   const [mcpModalOpen, setMcpModalOpen] = useState(false);
+  const [helpModalOpen, setHelpModalOpen] = useState(false);
+  const [helpTopicId, setHelpTopicId] = useState<string | null>(null);
+  const [tourOpen, setTourOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('tour') === '1') return true;
+    if (navigator.webdriver) return false;
+    return localStorage.getItem(ONBOARDING_TOUR_KEY) !== 'true';
+  });
   const [mediaManagerOpen, setMediaManagerOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
@@ -640,6 +654,9 @@ export const App: React.FC = () => {
         e.preventDefault();
         dispatch({ type: 'SET_WORKSPACE_MODE', mode: 'simulate' });
         flashNotice('Simulate Workspace — design edits locked (Shift+2)');
+      } else if (e.key === 'F1') {
+        e.preventDefault();
+        setHelpModalOpen((v) => !v);
       } else if (e.key === 'Escape') {
         if (
           projectsOpen ||
@@ -652,6 +669,8 @@ export const App: React.FC = () => {
           addProjectorOpen ||
           qcModalOpen ||
           mcpModalOpen ||
+          helpModalOpen ||
+          tourOpen ||
           Boolean(lensViewHeadId)
         ) {
           return;
@@ -1481,6 +1500,10 @@ export const App: React.FC = () => {
         onEnable1to1={() => dispatch({ type: 'ENABLE_CALIBRATION_1TO1' })}
         onWorkspaceMode={(mode) => dispatch({ type: 'SET_WORKSPACE_MODE', mode })}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenHelp={() => {
+          setHelpTopicId(null);
+          setHelpModalOpen(true);
+        }}
         activeProfileLabel={profiles.find((p) => p.active)?.displayName?.split(' ')[0] ?? 'Profile'}
       />
 
@@ -1950,6 +1973,27 @@ export const App: React.FC = () => {
               mediaKind: undefined,
             })
           }
+        />
+
+        <HelpPanelModal
+          isOpen={helpModalOpen}
+          initialTopicId={helpTopicId}
+          onClose={() => setHelpModalOpen(false)}
+          onRestartTour={() => {
+            setTourOpen(true);
+          }}
+        />
+
+        <OnboardingTour
+          isOpen={tourOpen}
+          onComplete={() => {
+            localStorage.setItem(ONBOARDING_TOUR_KEY, 'true');
+            setTourOpen(false);
+          }}
+          onSkip={() => {
+            localStorage.setItem(ONBOARDING_TOUR_KEY, 'true');
+            setTourOpen(false);
+          }}
         />
 
         <AccountSettingsModal
