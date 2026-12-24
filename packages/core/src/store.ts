@@ -1,3 +1,4 @@
+import { validateMoveToGroup, isProjectionGroup, type GroupRole } from './sceneTree';
 import { resolveGroupMediaKind } from './media';
 import {
   auditFloorCoverage,
@@ -155,9 +156,22 @@ export type ProjectCommand =
       orientation: ScreenGroup['orientation'];
       color: string;
       projectorIds: string[];
-      /** Optional fixture / LED wall ids joining the same group (organisational only). */
       itemIds?: string[];
       blendEnabled?: boolean;
+      parentId?: string;
+      role?: GroupRole;
+    }
+  | {
+      type: 'CREATE_FOLDER';
+      groupId: string;
+      name: string;
+      color?: string;
+      parentId?: string;
+    }
+  | {
+      type: 'MOVE_GROUP';
+      groupId: string;
+      targetParentId: string | null;
     }
   | {
       type: 'SET_GROUP_MEDIA';
@@ -868,6 +882,34 @@ function reduceProjectCommand(state: VeldLuxProject, cmd: ProjectCommand): VeldL
           explicitTarget,
         ),
       );
+    }
+    case 'CREATE_FOLDER': {
+      const folder: ScreenGroup = {
+        id: cmd.groupId,
+        name: cmd.name,
+        orientation: 'custom',
+        color: cmd.color ?? '#6b7280',
+        blendEnabled: false,
+        blendCurve: 's-curve',
+        mediaMode: 'calibration-1to1',
+        fitMode: 'stretch',
+        parentId: cmd.parentId,
+        role: 'folder',
+      };
+      return {
+        ...state,
+        groups: [...state.groups.filter((g) => g.id !== cmd.groupId), folder],
+      };
+    }
+    case 'MOVE_GROUP': {
+      const val = validateMoveToGroup(state, cmd.groupId, 'group', cmd.targetParentId);
+      if (!val.ok) return state;
+      return {
+        ...state,
+        groups: state.groups.map((g) =>
+          g.id === cmd.groupId ? { ...g, parentId: cmd.targetParentId ?? undefined } : g,
+        ),
+      };
     }
     case 'CREATE_GROUP_FROM_SELECTION': {
       const newGrp: ScreenGroup = {

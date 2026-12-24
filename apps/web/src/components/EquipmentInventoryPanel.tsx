@@ -9,6 +9,7 @@
  */
 import React from 'react';
 import {
+  auditProductionRig,
   auditAudioChain,
   auditSensorCoverage,
   auditSignalChain,
@@ -841,6 +842,80 @@ export const EquipmentInventoryPanel: React.FC<{
           </div>
         </div>
       )}
+
+      
+      {/* Panel Rig Produksi Ringkas */}
+      {(() => {
+        const rigReport = auditProductionRig(project);
+        return (
+          <div
+            data-testid="production-rig-summary-section"
+            className="space-y-2 rounded-xl border border-white/[0.08] bg-[#15171C]/90 px-2.5 py-2 text-[10px] text-[#F5F6FA]"
+          >
+            <div className="flex items-center justify-between border-b border-white/[0.06] pb-1">
+              <span className="font-semibold uppercase tracking-wider text-cyan-400">
+                Rig Produksi (DMX & Electrical Power)
+              </span>
+              <span className="font-mono text-[9px] text-slate-400">
+                {rigReport.segments.length} Univ · {rigReport.circuits.length} Sirkuit
+              </span>
+            </div>
+
+            <div className="space-y-1">
+              <div className="font-semibold text-slate-300 text-[9.5px]">Ringkasan DMX Universe:</div>
+              {rigReport.segments.length === 0 ? (
+                <div className="text-[9px] text-slate-500 italic">Belum ada universe terkonfigurasi.</div>
+              ) : (
+                rigReport.segments.map((seg, i) => (
+                  <div key={i} className="flex items-center justify-between font-mono text-[9px] bg-[#101216] px-2 py-1 rounded">
+                    <span className="text-cyan-300">Univ {seg.universe}</span>
+                    <span>Alamat: {seg.unitLoads}/512</span>
+                    <span>Beban: {seg.receiverIds.length}/32 unit</span>
+                    <span className={seg.terminated ? "text-emerald-400" : "text-amber-400"}>
+                      {seg.terminated ? "120Ω Terminated" : "No Terminator"}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="space-y-1 pt-1 border-t border-white/[0.06]">
+              <div className="font-semibold text-slate-300 text-[9.5px]">Ringkasan Sirkuit Daya:</div>
+              {rigReport.circuits.length === 0 ? (
+                <div className="text-[9px] text-slate-500 italic">Belum ada sirkuit terkonfigurasi.</div>
+              ) : (
+                rigReport.circuits.map((circ, i) => (
+                  <div key={i} className="flex items-center justify-between font-mono text-[9px] bg-[#101216] px-2 py-1 rounded">
+                    <span className="text-amber-300">Sirkuit {circ.distroId} ({circ.phase})</span>
+                    <span>Beban: {circ.loadA.toFixed(1)}A / {circ.breakerA}A</span>
+                    <span className={circ.loadA > circ.breakerA ? "text-rose-400 font-bold" : "text-emerald-400"}>
+                      {circ.loadA > circ.breakerA ? "OVERLOAD" : "OK"}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {rigReport.findings.length > 0 && (
+              <div className="pt-1 border-t border-white/[0.06] space-y-1">
+                <div className="font-semibold text-amber-400 text-[9.5px]">
+                  Temuan Validation Rig ({rigReport.findings.length}):
+                </div>
+                {rigReport.findings.slice(0, 3).map((f) => (
+                  <div
+                    key={f.id}
+                    className={`p-1.5 rounded text-[9px] ${
+                      f.severity === "error" ? "bg-rose-500/10 text-rose-300" : "bg-amber-500/10 text-amber-300"
+                    }`}
+                  >
+                    {f.message}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       <div className="grid grid-cols-2 gap-1.5">
         <button

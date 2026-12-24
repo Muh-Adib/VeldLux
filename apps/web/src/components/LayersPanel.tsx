@@ -1,17 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowUp,
+  ArrowRight,
   Box,
   ChevronDown,
   ChevronRight,
   CloudFog,
-  Crosshair,
+  Cpu,
   Eye,
   EyeOff,
+  Flame,
+  Folder,
   FolderPlus,
   Lightbulb,
   Lock,
+  Monitor,
   MoreHorizontal,
   Plus,
   Projector,
@@ -19,34 +21,37 @@ import {
   Search,
   Trash2,
   Tv,
-  Unlink,
-  Upload,
   Volume2,
-  VolumeX,
+  Wind,
   X,
 } from 'lucide-react';
-import { findSceneItem, listSceneItems } from '@veldlux/core';
-import type {
-  FixtureKind,
-  LayerRole,
-  ProjectorHead,
-  SceneItem,
-  ScreenGroup,
-  VeldLuxProject,
+import {
+  buildUnifiedTree,
+  countItemsByCategory,
+  isProjectionGroup,
+  itemCategoryOf,
+  validateMoveToGroup,
+    type ProductionCategory,
+  type SceneItem,
+  type ScreenGroup,
+  type UnifiedTreeNode,
+  type VeldLuxProject,
 } from '@veldlux/core';
+import { AddEquipmentPopover } from './AddEquipmentPopover';
 
 interface LayersPanelProps {
   project: VeldLuxProject;
   selectedId: string | null;
   onSelect: (id: string) => void;
-  onToggleLayer: (layerId: string, visible: boolean) => void;
-  onIsolateLayer: (layerId: string | null) => void;
-  onSetLayerRole: (layerId: string, role: LayerRole) => void;
+  onToggleLayer?: (layerId: string, visible: boolean) => void;
+  onIsolateLayer?: (layerId: string | null) => void;
+  onSetLayerRole?: (layerId: string, role: any) => void;
   onDeleteLayer?: (layerId: string) => void;
   onRestoreLayer?: (layerId: string) => void;
   onRestoreAllLayers?: () => void;
   onUpdateGroup: (grp: ScreenGroup) => void;
   onCreateEmptyGroup: (name: string) => void;
+  onCreateFolder?: (name: string, parentId?: string) => void;
   onDeleteGroup: (groupId: string) => void;
   onCreateGroupFromSelection: (
     name: string,
@@ -54,1208 +59,654 @@ interface LayersPanelProps {
     orientation?: ScreenGroup['orientation'],
     color?: string,
   ) => void;
-  onAddQuickFixture: (kind: FixtureKind) => void;
+  onAddQuickFixture: (kind: any) => void;
+  onAddLedWall?: (specId: string, name: string) => void;
+  onAddControlDevice?: (device: any) => void;
   onOpenAddProjector?: () => void;
   onImport3DFile?: (file: File) => void;
   onUngroupProjectors?: (projectorIds: string[]) => void;
   onRemoveGroupMembers?: (groupId: string, projectorIds: string[]) => void;
   onReorderGroupMembers?: (groupId: string, orderedProjectorIds: string[]) => void;
-  onUpdateProjector?: (head: Partial<ProjectorHead> & { id: string }) => void;
-  /** Unified scene items (projector, Lighting & FX fixture, atmosphere, LED wall). */
-  onAddLedWall?: () => void;
+  onUpdateProjector?: (patch: any) => void;
   onRenameItem?: (id: string, name: string) => void;
   onDuplicateItems?: (ids: string[]) => void;
   onDeleteItems?: (ids: string[]) => void;
   onSetItemFlags?: (ids: string[], flags: { locked?: boolean; hidden?: boolean }) => void;
   onSetItemsGroup?: (ids: string[], groupId: string) => void;
+  onMoveGroupToGroup?: (groupId: string, targetGroupId: string | null) => void;
   widthPx?: number;
 }
 
-const GROUP_COLORS = ['#22d3ee', '#a78bfa', '#34d399', '#fbbf24', '#fb7185'];
+const CATEGORY_CONFIG: Record<
+  ProductionCategory,
+  { label: string; colorClass: string; badgeClass: string; icon: React.FC<{ className?: string }> }
+> = {
+  display: {
+    label: 'Display',
+    colorClass: 'text-cyan-400',
+    badgeClass: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20',
+    icon: Monitor,
+  },
+  lighting: {
+    label: 'Lighting',
+    colorClass: 'text-amber-400',
+    badgeClass: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
+    icon: Flame,
+  },
+  atmosphere: {
+    label: 'Atmosphere',
+    colorClass: 'text-purple-400',
+    badgeClass: 'bg-purple-500/10 text-purple-400 border-purple-500/20',
+    icon: Wind,
+  },
+  audio: {
+    label: 'Audio',
+    colorClass: 'text-emerald-400',
+    badgeClass: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
+    icon: Volume2,
+  },
+  'control-power': {
+    label: 'Control & Power',
+    colorClass: 'text-rose-400',
+    badgeClass: 'bg-rose-500/10 text-rose-400 border-rose-500/20',
+    icon: Cpu,
+  },
+};
 
 export const LayersPanel: React.FC<LayersPanelProps> = ({
   project,
   selectedId,
   onSelect,
-  onToggleLayer,
-  onIsolateLayer,
-  onSetLayerRole,
-  onDeleteLayer,
-  onRestoreLayer,
-  onRestoreAllLayers,
   onUpdateGroup,
   onCreateEmptyGroup,
+  onCreateFolder,
   onDeleteGroup,
   onCreateGroupFromSelection,
   onAddQuickFixture,
-  onOpenAddProjector,
-  onImport3DFile,
-  onUngroupProjectors,
-  onRemoveGroupMembers,
-  onReorderGroupMembers,
-  onUpdateProjector,
   onAddLedWall,
+  onAddControlDevice,
+  onOpenAddProjector,
   onRenameItem,
   onDuplicateItems,
   onDeleteItems,
   onSetItemFlags,
   onSetItemsGroup,
+  onMoveGroupToGroup,
   widthPx,
 }) => {
   const [query, setQuery] = useState('');
-  const [sectorFilter, setSectorFilter] = useState<string>('ALL');
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState('');
-  const [ctxMenu, setCtxMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState<ProductionCategory | 'all'>('all');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [multiIds, setMultiIds] = useState<string[]>([]);
-  const [groupPopoverOpen, setGroupPopoverOpen] = useState(false);
+  const [addEquipmentOpen, setAddEquipmentOpen] = useState(false);
+  const [moveModalItem, setMoveModalItem] = useState<{ id: string; type: 'item' | 'group'; name: string } | null>(null);
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const [targetGroupId, setTargetGroupId] = useState<string>('');
+  const [focusedIndex, setFocusedIndex] = useState<number>(0);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
-  const [newGroupOrientation, setNewGroupOrientation] =
-    useState<ScreenGroup['orientation']>('custom');
-  const [newGroupColor, setNewGroupColor] = useState('#22d3ee');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState('');
 
-  const isSimulate = project.workspaceMode === 'simulate';
-  const q = query.trim().toLowerCase();
-
-  const groupNameMap = useMemo(
-    () => new Map(project.groups.map((g) => [g.id, g.name])),
-    [project.groups],
+  const tree = useMemo(
+    () => buildUnifiedTree(project, categoryFilter),
+    [project, categoryFilter],
   );
 
-  // Dynamically derive sector/zone chips from active projectors (sectorId or groupId)
-  const sectorChips = useMemo(() => {
-    const counts = new Map<string, { key: string; label: string; count: number }>();
-    for (const p of project.projectors) {
-      const rawSector = p.sectorId?.trim();
-      let key: string | null = null;
-      let label: string | null = null;
-      if (rawSector) {
-        key = `sector:${rawSector}`;
-        label = rawSector;
-      } else if (p.groupId && groupNameMap.has(p.groupId)) {
-        key = `group:${p.groupId}`;
-        label = groupNameMap.get(p.groupId)!;
+  const categoryTotals = useMemo(() => countItemsByCategory(project), [project]);
+
+  // Filter flat nodes for query search & collapsed state
+  const visibleNodes = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const result: UnifiedTreeNode[] = [];
+
+    function isNodeVisible(node: UnifiedTreeNode): boolean {
+      if (!q) return true;
+      if (node.name.toLowerCase().includes(q)) return true;
+      if (node.item) {
+        if (node.item.subKind.toLowerCase().includes(q)) return true;
       }
-      if (!key || !label) continue;
-      const existing = counts.get(key);
-      if (existing) existing.count += 1;
-      else counts.set(key, { key, label, count: 1 });
+      return node.children.some(isNodeVisible);
     }
-    return Array.from(counts.values());
-  }, [project.projectors, groupNameMap]);
 
-  useEffect(() => {
-    if (sectorFilter !== 'ALL' && !sectorChips.some((c) => c.key === sectorFilter)) {
-      setSectorFilter('ALL');
-    }
-  }, [sectorFilter, sectorChips]);
-
-  const matchesSector = (p: ProjectorHead): boolean => {
-    if (sectorFilter === 'ALL') return true;
-    if (sectorFilter.startsWith('sector:')) {
-      return (p.sectorId?.trim() ?? '') === sectorFilter.slice('sector:'.length);
-    }
-    if (sectorFilter.startsWith('group:')) {
-      return p.groupId === sectorFilter.slice('group:'.length);
-    }
-    return true;
-  };
-
-  const venueSemanticCounts = useMemo(() => {
-    const active = project.venue.layers.filter((l) => !l.deleted);
-    const receivers = active.filter((l) => l.role === 'receiver').length;
-    const occluders = active.filter((l) => l.role === 'occluder').length;
-    const trussLayers = active.filter((l) => l.role === 'truss').length;
-    const trusses = Math.max(trussLayers, project.venue.trusses.length);
-    const soffits = project.venue.soffits.length;
-    return { receivers, occluders, trusses, soffits };
-  }, [project.venue.layers, project.venue.trusses.length, project.venue.soffits.length]);
-
-  const toggle = (key: string) => setCollapsed((c) => ({ ...c, [key]: !c[key] }));
-  const groupIdsSet = new Set(project.groups.map((g) => g.id));
-  const independentProjectors = project.projectors.filter(
-    (p) =>
-      (!p.groupId || !groupIdsSet.has(p.groupId)) &&
-      matchesSector(p) &&
-      (!q || p.name.toLowerCase().includes(q)),
-  );
-
-  const sceneItems = listSceneItems(project);
-  const fxItems = sceneItems.filter(
-    (it) =>
-      it.kind !== 'projector' &&
-      (!it.groupId || !groupIdsSet.has(it.groupId)) &&
-      (!q || it.name.toLowerCase().includes(q)),
-  );
-
-  const startRename = (id: string, name: string) => {
-    if (isSimulate || !onRenameItem) return;
-    setRenamingId(id);
-    setRenameDraft(name);
-  };
-
-  const commitRename = (id: string, prevName: string) => {
-    const trimmed = renameDraft.trim();
-    if (trimmed && trimmed !== prevName && onRenameItem && !isSimulate) {
-      onRenameItem(id, trimmed);
-    }
-    setRenamingId(null);
-  };
-
-  const openItemMenu = (id: string, anchor: HTMLElement) => {
-    const r = anchor.getBoundingClientRect();
-    onSelect(id);
-    setCtxMenu({ id, x: r.left, y: r.bottom + 4 });
-  };
-
-  const itemIcon = (it: SceneItem) => {
-    const dim = it.power ? '' : ' opacity-50';
-    if (it.kind === 'led-wall') return <Tv aria-hidden className={`h-3 w-3 shrink-0 text-[#C084FC]${dim}`} />;
-    if (it.subKind === 'fog' || it.subKind === 'hazer') return <CloudFog aria-hidden className={`h-3 w-3 shrink-0 text-[#2EE6A6]${dim}`} />;
-    return <Lightbulb aria-hidden className={`h-3 w-3 shrink-0 text-[#FACC15]${dim}`} />;
-  };
-
-  /** Shared row for Lighting & FX fixtures, atmosphere and LED walls (same affordances as projectors). */
-  const renderSceneItemRow = (it: SceneItem) => (
-    <div
-      key={it.id}
-      data-testid={`scene-item-row-${it.id}`}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        onSelect(it.id);
-        setCtxMenu({ id: it.id, x: e.clientX, y: e.clientY });
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'F2') {
-          e.preventDefault();
-          startRename(it.id, it.name);
+    function collect(nodes: UnifiedTreeNode[]) {
+      for (const node of nodes) {
+        if (!isNodeVisible(node)) continue;
+        result.push(node);
+        if (node.type === 'group' && !collapsed[node.id]) {
+          collect(node.children);
         }
-      }}
-      className={`mx-1 flex items-center gap-1 rounded-lg px-1.5 py-0.5 transition ${
-        selectedId === it.id ? 'bg-[#FF7849]/18 text-[#FF7849]' : 'text-[#F5F6FA] hover:bg-white/[0.06]'
-      } ${it.hidden ? 'opacity-60' : ''}`}
-    >
-      <label className="inline-flex min-h-[24px] min-w-[24px] shrink-0 cursor-pointer items-center justify-center">
-        <input
-          type="checkbox"
-          aria-label={`Select ${it.name} for grouping`}
-          data-testid={`scene-item-select-${it.id}`}
-          checked={multiIds.includes(it.id)}
-          onChange={() => toggleMulti(it.id)}
-          className="h-3.5 w-3.5 shrink-0 accent-[#C084FC]"
-        />
-      </label>
-      {renamingId === it.id ? (
-        <input
-          type="text"
-          autoFocus
-          aria-label={`Rename ${it.name}`}
-          data-testid={`scene-item-rename-${it.id}`}
-          value={renameDraft}
-          onChange={(e) => setRenameDraft(e.target.value)}
-          onBlur={() => commitRename(it.id, it.name)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') commitRename(it.id, it.name);
-            if (e.key === 'Escape') setRenamingId(null);
-          }}
-          className="min-w-0 flex-1 rounded-lg border border-[#2EE6A6] bg-[#0C0D10] px-1.5 py-0.5 text-[11px] text-[#F5F6FA] outline-none"
-        />
-      ) : (
-        <button
-          type="button"
-          data-testid={`scene-item-name-${it.id}`}
-          onClick={(e) => {
-            setCtxMenu(null);
-            handleProjectorClick(e, it.id);
-          }}
-          onDoubleClick={() => startRename(it.id, it.name)}
-          className="flex min-h-[26px] min-w-0 flex-1 items-center gap-1.5 text-left"
-        >
-          {itemIcon(it)}
-          <span className="truncate">{it.name}</span>
-          {it.locked && (
-            <span role="img" aria-label="Locked" title="Locked" className="inline-flex shrink-0">
-              <Lock aria-hidden className="h-2.5 w-2.5 text-[#A6ABB8]" />
-            </span>
-          )}
-          {it.kind === 'fixture' && (
-            <span
-              aria-hidden
-              className="ml-auto h-2 w-2 shrink-0 rounded-full"
-              style={{ backgroundColor: project.fixtures.find((f) => f.id === it.id)?.colorHex }}
-            />
-          )}
-        </button>
-      )}
-      {onSetItemFlags && (
-        <button
-          type="button"
-          disabled={isSimulate}
-          data-testid={`scene-item-visibility-${it.id}`}
-          aria-label={`${it.hidden ? 'Show' : 'Hide'} ${it.name}`}
-          aria-pressed={it.hidden}
-          title={it.hidden ? 'Show in viewport' : 'Hide in viewport'}
-          onClick={() => onSetItemFlags([it.id], { hidden: !it.hidden })}
-          className="inline-flex min-h-[24px] min-w-[24px] shrink-0 items-center justify-center rounded-lg text-[#A6ABB8] hover:text-[#F5F6FA] disabled:opacity-40"
-        >
-          {it.hidden ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-        </button>
-      )}
-      <button
-        type="button"
-        data-testid={`scene-item-menu-${it.id}`}
-        aria-label={`More actions for ${it.name}`}
-        aria-haspopup="menu"
-        aria-expanded={ctxMenu?.id === it.id}
-        onClick={(e) => openItemMenu(it.id, e.currentTarget)}
-        className="inline-flex min-h-[24px] min-w-[24px] shrink-0 items-center justify-center rounded-lg text-[#A6ABB8] hover:bg-white/[0.08] hover:text-[#F5F6FA]"
-      >
-        <MoreHorizontal className="h-3 w-3" />
-      </button>
-    </div>
-  );
+      }
+    }
 
-  const toggleMulti = (id: string) => {
-    setMultiIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
+    collect(tree.rootNodes);
+    return result;
+  }, [tree, query, collapsed]);
+
+  const treeContainerRef = useRef<HTMLDivElement>(null);
+
+  // Keyboard navigation for WCAG 2.2 AA tree role
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (visibleNodes.length === 0) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setFocusedIndex((prev) => {
+        const next = Math.min(prev + 1, visibleNodes.length - 1);
+        const node = visibleNodes[next];
+        if (node) onSelect(node.id);
+        return next;
+      });
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setFocusedIndex((prev) => {
+        const next = Math.max(prev - 1, 0);
+        const node = visibleNodes[next];
+        if (node) onSelect(node.id);
+        return next;
+      });
+    } else if (e.key === 'ArrowRight') {
+      const current = visibleNodes[focusedIndex];
+      if (current && current.type === 'group') {
+        e.preventDefault();
+        setCollapsed((prev) => ({ ...prev, [current.id]: false }));
+      }
+    } else if (e.key === 'ArrowLeft') {
+      const current = visibleNodes[focusedIndex];
+      if (current && current.type === 'group' && !collapsed[current.id]) {
+        e.preventDefault();
+        setCollapsed((prev) => ({ ...prev, [current.id]: true }));
+      }
+    } else if (e.key === 'F2') {
+      const current = visibleNodes[focusedIndex];
+      if (current) {
+        e.preventDefault();
+        setEditingId(current.id);
+        setEditingName(current.name);
+      }
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      const current = visibleNodes[focusedIndex];
+      if (current) {
+        e.preventDefault();
+        if (current.type === 'item') {
+          onDeleteItems?.([current.id]);
+        } else {
+          onDeleteGroup(current.id);
+        }
+      }
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') {
+      const current = visibleNodes[focusedIndex];
+      if (current && current.type === 'item') {
+        e.preventDefault();
+        onDuplicateItems?.([current.id]);
+      }
+    }
   };
 
-  const handleProjectorClick = (e: React.MouseEvent, id: string) => {
-    onSelect(id);
-    if (e.shiftKey || e.metaKey || e.ctrlKey) {
-      toggleMulti(id);
+  const handleToggleHide = (node: UnifiedTreeNode, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (node.type === 'item' && node.item) {
+      onSetItemFlags?.([node.id], { hidden: !node.item.hidden });
     }
+  };
+
+  const handleToggleLock = (node: UnifiedTreeNode, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (node.type === 'item' && node.item) {
+      onSetItemFlags?.([node.id], { locked: !node.item.locked });
+    }
+  };
+
+  const handleSaveRename = (id: string) => {
+    if (editingName.trim()) {
+      const node = visibleNodes.find((n) => n.id === id);
+      if (node?.type === 'item') {
+        onRenameItem?.(id, editingName.trim());
+      } else if (node?.type === 'group' && node.group) {
+        onUpdateGroup({ ...node.group, name: editingName.trim() });
+      }
+    }
+    setEditingId(null);
+  };
+
+  const handleExecuteMove = () => {
+    if (!moveModalItem) return;
+    const target = targetGroupId.trim() || null;
+    const val = validateMoveToGroup(project, moveModalItem.id, moveModalItem.type, target);
+    if (!val.ok) {
+      setMoveError(val.error ?? 'Gagal memindahkan.');
+      return;
+    }
+
+    if (moveModalItem.type === 'item') {
+      onSetItemsGroup?.([moveModalItem.id], target ?? '');
+    } else {
+      if (onMoveGroupToGroup) {
+        onMoveGroupToGroup(moveModalItem.id, target);
+      } else {
+        const grp = project.groups.find((g) => g.id === moveModalItem.id);
+        if (grp) {
+          onUpdateGroup({ ...grp, parentId: target ?? undefined });
+        }
+      }
+    }
+    setMoveModalItem(null);
+    setMoveError(null);
   };
 
   return (
-    <aside
-      id="scene-layers-panel"
-      tabIndex={-1}
-      aria-label="Scene layers"
-      style={widthPx ? { width: `${widthPx}px` } : undefined}
-      className="flex h-full w-64 shrink-0 flex-col overflow-hidden rounded-2xl border border-white/[0.09] bg-[#15171C]/92 text-xs shadow-[0_12px_32px_rgba(0,0,0,0.45)] backdrop-blur-md"
+    <div
+      className="flex h-full flex-col bg-neutral-900 border-r border-neutral-800 text-neutral-100 select-none overflow-hidden"
+      style={{ width: widthPx ? `${widthPx}px` : '320px' }}
+      data-testid="unified-worksheet-panel"
     >
-      <div className="flex items-center justify-between border-b border-white/[0.08] px-3 py-2">
-        <span className="font-semibold uppercase tracking-wider text-[#F5F6FA]">Scene Layers</span>
-        <span className="rounded-full border border-white/[0.08] bg-[#1F222A] px-2 py-0.5 font-mono text-[10px] text-[#A6ABB8]">
-          {project.projectors.length} PJ · {project.fixtures.length} FX
-          {(project.ledWalls ?? []).length > 0 ? ` · ${(project.ledWalls ?? []).length} LED` : ''}
-        </span>
+      {/* Panel Header */}
+      <div className="flex items-center justify-between px-3 py-2.5 border-b border-neutral-800 bg-neutral-950/40">
+        <div className="flex items-center gap-2">
+          <Folder className="h-4 w-4 text-cyan-400" />
+          <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-200" data-testid="layers-panel-title">
+            Lembar Kerja Perangkat
+          </h2>
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => setAddEquipmentOpen(true)}
+            className="flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30 border border-cyan-500/30 transition-colors min-h-[28px]"
+            title="Tambah Perangkat"
+            data-testid="add-equipment-btn"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>+ Perangkat</span>
+          </button>
+        </div>
       </div>
 
-      <div className="space-y-1.5 border-b border-white/[0.08] p-2">
-        <div className="flex gap-1.5">
-          {onOpenAddProjector && (
-            <button
-              type="button"
-              disabled={isSimulate}
-              data-testid="layers-add-projector-btn"
-              onClick={onOpenAddProjector}
-              className="flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#FF7849] py-1.5 font-semibold text-[#0C0D10] transition hover:bg-[#ff8a61] disabled:opacity-40"
-              title="Add Independent Projector (no group required)"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add Projector
-            </button>
-          )}
-          {onImport3DFile && (
-            <label
-              className={`flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-white/[0.09] bg-[#1F222A] px-2.5 py-1.5 font-medium text-[#F5F6FA] transition hover:border-[#C084FC]/50 hover:text-[#E9D5FF] ${
-                isSimulate ? 'pointer-events-none opacity-40' : ''
-              }`}
-              title="Import 3D Venue (.fbx, .glb, .gltf, .obj, .dxf)"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              <span>3D</span>
-              <input
-                type="file"
-                accept=".fbx,.glb,.gltf,.obj,.dxf,.dwg"
-                disabled={isSimulate}
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = '';
-                  if (f) onImport3DFile(f);
-                }}
-              />
-            </label>
-          )}
-        </div>
+      {/* Action Toolbar */}
+      <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-neutral-800 bg-neutral-900/60">
+        <button
+          onClick={() => setNewFolderOpen(true)}
+          className="flex items-center gap-1 rounded px-2 py-1 text-[10px] font-medium text-neutral-300 hover:bg-neutral-800 border border-neutral-700 transition-colors min-h-[26px]"
+          title="Buat Folder Bersarang"
+          data-testid="create-folder-btn"
+        >
+          <FolderPlus className="h-3 w-3 text-amber-400" />
+          <span>+ Folder</span>
+        </button>
+        <button
+          onClick={() => setNewGroupOpen(true)}
+          className="flex items-center gap-1 rounded px-2 py-1 text-[10px] font-medium text-neutral-300 hover:bg-neutral-800 border border-neutral-700 transition-colors min-h-[26px]"
+          title="Buat Projection Group (Screen)"
+          data-testid="create-projection-group-btn"
+        >
+          <Tv className="h-3 w-3 text-cyan-400" />
+          <span>+ Projection Group</span>
+        </button>
+      </div>
 
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#A6ABB8]" />
+      {/* Search Input */}
+      <div className="px-3 py-2 border-b border-neutral-800">
+        <div className="relative flex items-center">
+          <Search className="absolute left-2.5 h-3.5 w-3.5 text-neutral-500" />
           <input
-            type="search"
+            type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter projectors, lights, meshes..."
-            aria-label="Filter scene layers"
-            className="w-full rounded-xl border border-white/[0.08] bg-[#0C0D10]/90 py-1.5 pl-8 pr-2.5 text-xs text-[#F5F6FA] placeholder:text-[#A6ABB8]/70 focus:border-[#2EE6A6]"
+            placeholder="Cari item atau model..."
+            className="w-full rounded bg-neutral-950/80 pl-8 pr-7 py-1 text-xs text-neutral-200 placeholder-neutral-500 border border-neutral-800 focus:border-cyan-500 focus:outline-hidden"
           />
-        </div>
-
-        {sectorChips.length > 1 && (
-          <div
-            data-testid="layers-sector-filter"
-            role="group"
-            aria-label="Filter projectors by sector or zone"
-            className="flex flex-wrap gap-1 pt-0.5"
-          >
+          {query && (
             <button
-              type="button"
-              data-testid="sector-filter-all"
-              aria-pressed={sectorFilter === 'ALL'}
-              onClick={() => setSectorFilter('ALL')}
-              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
-                sectorFilter === 'ALL'
-                  ? 'bg-[#FF7849]/20 text-[#FF7849] ring-1 ring-[#FF7849]/50'
-                  : 'bg-[#1F222A] text-[#A6ABB8] hover:text-[#F5F6FA]'
+              onClick={() => setQuery('')}
+              className="absolute right-2 text-neutral-400 hover:text-white"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Filter Chips Bar */}
+      <div className="flex items-center gap-1 overflow-x-auto px-3 py-2 border-b border-neutral-800 bg-neutral-950/30 scrollbar-none" data-testid="filter-chips-bar">
+        <button
+          onClick={() => setCategoryFilter('all')}
+          className={`px-2 py-1 text-[10px] font-semibold rounded-full border transition-colors whitespace-nowrap min-h-[24px] ${
+            categoryFilter === 'all'
+              ? 'bg-neutral-100 text-neutral-900 border-neutral-100'
+              : 'bg-neutral-800/60 text-neutral-400 border-neutral-700 hover:text-neutral-200'
+          }`}
+          data-testid="filter-chip-all"
+        >
+          Semua ({tree.totalItems})
+        </button>
+        {(Object.keys(CATEGORY_CONFIG) as ProductionCategory[]).map((cat) => {
+          const cfg = CATEGORY_CONFIG[cat];
+          const count = categoryTotals[cat];
+          const active = categoryFilter === cat;
+          return (
+            <button
+              key={cat}
+              onClick={() => setCategoryFilter(cat)}
+              className={`px-2 py-1 text-[10px] font-semibold rounded-full border transition-colors whitespace-nowrap min-h-[24px] ${
+                active
+                  ? `${cfg.badgeClass} border-current font-bold`
+                  : 'bg-neutral-800/60 text-neutral-400 border-neutral-700 hover:text-neutral-200'
               }`}
+              data-testid={`filter-chip-${cat}`}
             >
-              All ({project.projectors.length})
+              {cfg.label} ({count})
             </button>
-            {sectorChips.map((chip) => (
-              <button
-                key={chip.key}
-                type="button"
-                data-testid={`sector-filter-${chip.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
-                aria-pressed={sectorFilter === chip.key}
-                onClick={() => setSectorFilter(chip.key)}
-                className={`max-w-[120px] truncate rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
-                  sectorFilter === chip.key
-                    ? 'bg-[#FF7849]/20 text-[#FF7849] ring-1 ring-[#FF7849]/50'
-                    : 'bg-[#1F222A] text-[#A6ABB8] hover:text-[#F5F6FA]'
+          );
+        })}
+      </div>
+
+      {/* Tree View Section */}
+      <div
+        ref={treeContainerRef}
+        role="tree"
+        aria-label="Hierarki Lembar Kerja Scene"
+        tabIndex={0}
+        onKeyDown={handleKeyDown}
+        className="flex-1 overflow-y-auto p-1 focus:outline-hidden"
+        data-testid="unified-tree-container"
+      >
+        {visibleNodes.length === 0 ? (
+          <div className="p-4 text-center text-xs text-neutral-500">
+            Tidak ada perangkat atau folder yang cocok.
+          </div>
+        ) : (
+          visibleNodes.map((node, idx) => {
+            const isFocused = focusedIndex === idx;
+            const isSelected = selectedId === node.id;
+            const isGroup = node.type === 'group';
+            const isScreenGrp = isGroup && node.group && isProjectionGroup(node.group);
+            const isColl = isGroup ? Boolean(collapsed[node.id]) : false;
+
+            const category = node.category ?? (isScreenGrp ? 'display' : undefined);
+            const catCfg = category ? CATEGORY_CONFIG[category] : null;
+            const CatIcon = catCfg?.icon ?? (isScreenGrp ? Tv : Folder);
+
+            return (
+              <div
+                key={node.id}
+                role="treeitem"
+                aria-expanded={isGroup ? !isColl : undefined}
+                aria-level={node.depth + 1}
+                tabIndex={isSelected || isFocused ? 0 : -1}
+                onClick={() => {
+                  setFocusedIndex(idx);
+                  onSelect(node.id);
+                }}
+                className={`group flex items-center justify-between rounded px-2 py-1.5 text-xs transition-colors cursor-pointer min-h-[30px] my-0.5 ${
+                  isSelected
+                    ? 'bg-cyan-950/60 text-cyan-200 border-l-2 border-cyan-400'
+                    : isFocused
+                    ? 'bg-neutral-800/80 text-neutral-100'
+                    : 'hover:bg-neutral-800/40 text-neutral-300'
                 }`}
-                title={`${chip.label} (${chip.count})`}
+                style={{ paddingLeft: `${node.depth * 14 + 8}px` }}
+                data-testid={`tree-item-${node.id}`}
               >
-                {chip.label} ({chip.count})
-              </button>
-            ))}
-          </div>
-        )}
-
-        {multiIds.length >= 2 && (
-          <div className="space-y-1.5 rounded-xl border border-[#C084FC]/40 bg-[#C084FC]/10 p-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-[#E9D5FF]">
-                {multiIds.length} selected
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={isSimulate}
-                  data-testid="layers-group-selected-btn"
-                  onClick={() => {
-                    setNewGroupName(`Group ${project.groups.length + 1}`);
-                    setGroupPopoverOpen((o) => !o);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#C084FC] px-2 py-0.5 text-[11px] font-semibold text-[#0C0D10] hover:bg-[#d8b4fe] disabled:opacity-40"
-                >
-                  <FolderPlus className="h-3 w-3" />
-                  Group Selected
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMultiIds([]);
-                    setGroupPopoverOpen(false);
-                  }}
-                  className="rounded px-1.5 py-0.5 text-[10px] text-[#A6ABB8] hover:text-[#F5F6FA]"
-                >
-                  Clear
-                </button>
-              </div>
-            </div>
-
-            {groupPopoverOpen && (
-              <div className="space-y-1.5 border-t border-[#C084FC]/25 pt-1.5">
-                <input
-                  type="text"
-                  data-testid="layers-new-group-name"
-                  value={newGroupName}
-                  onChange={(e) => setNewGroupName(e.target.value)}
-                  placeholder="Group Name"
-                  className="w-full rounded-lg border border-white/[0.1] bg-[#0C0D10] px-2 py-1 text-xs text-[#F5F6FA]"
-                />
-                <div className="grid grid-cols-2 gap-1.5">
-                  <select
-                    aria-label="Group orientation"
-                    value={newGroupOrientation}
-                    onChange={(e) =>
-                      setNewGroupOrientation(e.target.value as ScreenGroup['orientation'])
-                    }
-                    className="rounded-lg border border-white/[0.1] bg-[#0C0D10] px-1.5 py-1 text-[11px] text-[#F5F6FA]"
-                  >
-                    <option value="custom">Custom Wall</option>
-                    <option value="wall-left">Wall Left</option>
-                    <option value="wall-right">Wall Right</option>
-                    <option value="floor">Floor</option>
-                  </select>
-                  <div className="flex items-center gap-1">
-                    {GROUP_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        aria-label={`Color ${c}`}
-                        aria-pressed={newGroupColor === c}
-                        onClick={() => setNewGroupColor(c)}
-                        className={`h-6 w-6 min-h-[24px] min-w-[24px] rounded-full ${
-                          newGroupColor === c ? 'ring-2 ring-white' : ''
-                        }`}
-                        style={{ backgroundColor: c }}
-                      />
-                    ))}
-                  </div>
-                </div>
-                <p className="text-[10px] text-[#A6ABB8]">
-                  Soft-edge blending starts <strong className="text-[#F5F6FA]">OFF</strong> — toggle explicitly later.
-                </p>
-                <button
-                  type="button"
-                  data-testid="layers-confirm-group-btn"
-                  onClick={() => {
-                    onCreateGroupFromSelection(
-                      newGroupName.trim() || `Group ${project.groups.length + 1}`,
-                      multiIds,
-                      newGroupOrientation,
-                      newGroupColor,
-                    );
-                    setMultiIds([]);
-                    setGroupPopoverOpen(false);
-                  }}
-                  className="w-full rounded-xl bg-[#FF7849] py-1 text-[11px] font-semibold text-[#0C0D10] hover:bg-[#ff8a61]"
-                >
-                  Create Optional Group
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      <div className="flex-1 space-y-2 overflow-y-auto px-2 py-2">
-        {/* Section 1: Independent Projectors (Default Primary Section) */}
-        <div
-          data-testid="layers-independent-section"
-          className="rounded-xl border border-white/[0.08] bg-[#0C0D10]/75"
-        >
-          <div className="flex items-center justify-between px-2.5 py-1.5">
-            <button
-              type="button"
-              onClick={() => toggle('independent')}
-              className="flex items-center gap-1.5 text-left font-semibold text-[#F5F6FA]"
-            >
-              {collapsed.independent ? (
-                <ChevronRight className="h-3.5 w-3.5 text-[#A6ABB8]" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5 text-[#A6ABB8]" />
-              )}
-              <Projector className="h-3.5 w-3.5 text-[#FF7849]" />
-              <span>Independent Projectors</span>
-            </button>
-            <span className="font-mono text-[10px] text-[#A6ABB8]">
-              {independentProjectors.length}
-            </span>
-          </div>
-
-          {!collapsed.independent && (
-            <div className="border-t border-white/[0.06] py-1">
-              {independentProjectors.length === 0 ? (
-                <div className="px-3 py-1.5 text-[11px] text-[#A6ABB8]/80">
-                  No standalone projectors. Click + Add Projector above.
-                </div>
-              ) : (
-                independentProjectors.map((pj) => {
-                  const isMulti = multiIds.includes(pj.id);
-                  return (
-                    <div
-                      key={pj.id}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        onSelect(pj.id);
-                        setCtxMenu({ id: pj.id, x: e.clientX, y: e.clientY });
+                {/* Left side: Expand arrow + Icon + Name + Subkind */}
+                <div className="flex items-center gap-1.5 overflow-hidden flex-1 mr-2">
+                  {isGroup ? (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCollapsed((prev) => ({ ...prev, [node.id]: !isColl }));
                       }}
+                      className="p-0.5 text-neutral-400 hover:text-white rounded"
+                    >
+                      {isColl ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                    </button>
+                  ) : (
+                    <div className="w-3.5 shrink-0" />
+                  )}
+
+                  <CatIcon className={`h-4 w-4 shrink-0 ${catCfg ? catCfg.colorClass : 'text-neutral-400'}`} />
+
+                  {editingId === node.id ? (
+                    <input
+                      type="text"
+                      value={editingName}
+                      onChange={(e) => setEditingName(e.target.value)}
+                      onBlur={() => handleSaveRename(node.id)}
                       onKeyDown={(e) => {
-                        if (e.key === 'F2') {
-                          e.preventDefault();
-                          startRename(pj.id, pj.name);
-                        }
+                        if (e.key === 'Enter') handleSaveRename(node.id);
+                        if (e.key === 'Escape') setEditingId(null);
                       }}
-                      className={`mx-1 flex items-center gap-1.5 rounded-lg px-1.5 py-1 transition ${
-                        selectedId === pj.id
-                          ? 'bg-[#FF7849]/18 text-[#FF7849]'
-                          : 'text-[#F5F6FA] hover:bg-white/[0.06]'
-                      }`}
-                    >
-                      <label className="inline-flex min-h-[24px] min-w-[24px] shrink-0 cursor-pointer items-center justify-center">
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${pj.name} for grouping`}
-                          data-testid={`independent-select-${pj.id}`}
-                          checked={isMulti}
-                          onChange={() => toggleMulti(pj.id)}
-                          className="h-3.5 w-3.5 shrink-0 accent-[#C084FC]"
-                        />
-                      </label>
-                      {renamingId === pj.id ? (
-                        <input
-                          type="text"
-                          autoFocus
-                          aria-label={`Rename ${pj.name}`}
-                          value={renameDraft}
-                          onChange={(e) => setRenameDraft(e.target.value)}
-                          onBlur={() => commitRename(pj.id, pj.name)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') commitRename(pj.id, pj.name);
-                            if (e.key === 'Escape') setRenamingId(null);
-                          }}
-                          className="min-w-0 flex-1 rounded-lg border border-[#2EE6A6] bg-[#0C0D10] px-1.5 py-0.5 text-[11px] text-[#F5F6FA] outline-none"
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            setCtxMenu(null);
-                            handleProjectorClick(e, pj.id);
-                          }}
-                          onDoubleClick={() => startRename(pj.id, pj.name)}
-                          className="flex min-h-[26px] min-w-0 flex-1 items-center justify-between text-left"
-                        >
-                          <span className="flex min-w-0 items-center gap-1.5 truncate">
-                            <Projector
-                              className={`h-3 w-3 shrink-0 ${
-                                pj.power ? 'text-[#2EE6A6]' : 'text-[#A6ABB8]/50'
-                              }`}
-                            />
-                            <span className="truncate">{pj.name}</span>
-                          </span>
-                          <span className="ml-1 shrink-0 font-mono text-[10px] text-[#A6ABB8]">
-                            {pj.throwRatio.toFixed(2)}
-                          </span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        data-testid={`scene-item-menu-${pj.id}`}
-                        aria-label={`More actions for ${pj.name}`}
-                        aria-haspopup="menu"
-                        aria-expanded={ctxMenu?.id === pj.id}
-                        onClick={(e) => openItemMenu(pj.id, e.currentTarget)}
-                        className="inline-flex min-h-[24px] min-w-[24px] shrink-0 items-center justify-center rounded-lg text-[#A6ABB8] hover:bg-white/[0.08] hover:text-[#F5F6FA]"
-                      >
-                        <MoreHorizontal className="h-3 w-3" />
-                      </button>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Section 2: Optional Projection Groups */}
-        <div
-          data-testid="layers-groups-section"
-          className="space-y-1.5 rounded-xl border border-white/[0.08] bg-[#0C0D10]/75 p-2"
-        >
-          <div className="flex items-center justify-between px-0.5 py-0.5">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#A6ABB8]">
-              Projection Groups ({project.groups.length})
-            </span>
-            <button
-              type="button"
-              disabled={isSimulate}
-              onClick={() => onCreateEmptyGroup(`Group ${project.groups.length + 1}`)}
-              title="Create optional empty Projection Group"
-              className="inline-flex min-h-[24px] items-center gap-1 rounded-full border border-white/[0.08] bg-[#1F222A] px-2 py-0.5 text-[10px] text-[#F5F6FA] hover:border-[#C084FC]/50 disabled:opacity-40"
-            >
-              <FolderPlus className="h-2.5 w-2.5 text-[#C084FC]" />
-              New
-            </button>
-          </div>
-
-          {project.groups.length === 0 && (
-            <p className="px-1 pb-0.5 text-[10px] text-[#A6ABB8]/75">
-              Optional — select 2+ independent projectors above to group for blending or shared playback.
-            </p>
-          )}
-
-          {project.groups.map((grp) => {
-            const members = project.projectors.filter(
-              (p) =>
-                p.groupId === grp.id &&
-                matchesSector(p) &&
-                (!q || p.name.toLowerCase().includes(q)),
-            );
-            const allGroupMembers = project.projectors.filter((p) => p.groupId === grp.id);
-            const itemMembers = sceneItems.filter(
-              (it) =>
-                it.kind !== 'projector' &&
-                it.groupId === grp.id &&
-                (!q || it.name.toLowerCase().includes(q)),
-            );
-            const isCol = !!collapsed[grp.id];
-            return (
-              <div key={grp.id} className="rounded-xl border border-white/[0.07] bg-[#15171C]/90">
-                <div className="flex items-center justify-between px-1.5 py-1">
-                  <button
-                    type="button"
-                    onClick={() => toggle(grp.id)}
-                    className="flex min-h-[24px] min-w-0 flex-1 items-center gap-1.5 text-left font-semibold text-[#F5F6FA]"
-                  >
-                    {isCol ? (
-                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#A6ABB8]" />
-                    ) : (
-                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#A6ABB8]" />
-                    )}
-                    <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: grp.color }}
+                      autoFocus
+                      className="rounded bg-neutral-950 px-1 py-0.5 text-xs text-neutral-100 border border-cyan-500 focus:outline-hidden"
                     />
-                    <span className="truncate">{grp.name}</span>
-                  </button>
+                  ) : (
+                    <div className="flex items-center gap-1.5 overflow-hidden">
+                      <span className="font-medium truncate text-neutral-100">{node.name}</span>
+                      {isGroup && (
+                        <span className={`text-[9px] px-1.5 py-0.2 rounded border font-semibold ${
+                          isScreenGrp ? 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20' : 'bg-neutral-800 text-neutral-400 border-neutral-700'
+                        }`}>
+                          {isScreenGrp ? 'Layar' : 'Folder'} ({node.itemCount})
+                        </span>
+                      )}
+                      {node.type === 'item' && node.item && (
+                        <span className="text-[10px] text-neutral-500 truncate hidden sm:inline">
+                          ({node.item.subKind})
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
 
-                  <div className="flex items-center gap-0.5">
-                    <button
-                      type="button"
-                      onClick={() => onUpdateGroup({ ...grp, solo: !grp.solo })}
-                      aria-label={`Solo ${grp.name}`}
-                      aria-pressed={grp.solo}
-                      title="Solo this Group"
-                      className={`inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-lg px-1 font-mono text-[9px] font-bold ${
-                        grp.solo ? 'bg-[#FACC15] text-[#0C0D10]' : 'bg-[#1F222A] text-[#A6ABB8] hover:text-[#F5F6FA]'
-                      }`}
-                    >
-                      S
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onUpdateGroup({ ...grp, muted: !grp.muted })}
-                      aria-label={`Mute ${grp.name}`}
-                      aria-pressed={grp.muted}
-                      title="Mute/Blackout Group"
-                      className={`inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-lg p-0.5 ${
-                        grp.muted ? 'bg-[#FB7185]/22 text-[#FB7185]' : 'text-[#A6ABB8] hover:text-[#F5F6FA]'
-                      }`}
-                    >
-                      {grp.muted ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
-                    </button>
-                    {onUngroupProjectors && allGroupMembers.length > 0 && (
+                {/* Right side: Quick status & action buttons */}
+                <div className="flex items-center gap-1 shrink-0">
+                  {node.type === 'item' && node.item && (
+                    <>
                       <button
-                        type="button"
-                        disabled={isSimulate}
-                        data-testid={`layers-ungroup-all-${grp.id}`}
-                        onClick={() => onUngroupProjectors(allGroupMembers.map((m) => m.id))}
-                        aria-label={`Ungroup all in ${grp.name}`}
-                        title="Ungroup members back to Independent (keep empty group or delete)"
-                        className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-lg p-0.5 text-[#A6ABB8] hover:bg-white/[0.08] hover:text-[#2EE6A6] disabled:opacity-40"
-                      >
-                        <Unlink className="h-3 w-3" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={isSimulate}
-                      data-testid={`layers-delete-group-${grp.id}`}
-                      onClick={() => onDeleteGroup(grp.id)}
-                      aria-label={`Delete ${grp.name}`}
-                      title="Delete Group (returns all members cleanly to Independent)"
-                      className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-lg p-0.5 text-[#A6ABB8] hover:bg-[#FB7185]/18 hover:text-[#FB7185] disabled:opacity-40"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                    <span className="ml-0.5 font-mono text-[10px] text-[#A6ABB8]">
-                      {members.length + itemMembers.length}
-                    </span>
-                  </div>
-                </div>
-
-                {!isCol && (
-                  <div className="border-t border-white/[0.06] py-1">
-                    {members.map((pj, idx) => (
-                      <div
-                        key={pj.id}
-                        className={`mx-1 flex items-center justify-between gap-1 rounded-lg px-1.5 py-1 transition ${
-                          selectedId === pj.id
-                            ? 'bg-[#FF7849]/18 text-[#FF7849]'
-                            : 'text-[#F5F6FA] hover:bg-white/[0.06]'
+                        onClick={(e) => handleToggleHide(node, e)}
+                        className={`p-1 rounded hover:bg-neutral-700 transition-colors ${
+                          node.item.hidden ? 'text-neutral-500' : 'text-neutral-400 hover:text-white'
                         }`}
+                        title={node.item.hidden ? 'Tampilkan' : 'Sembunyikan'}
                       >
-                        <button
-                          type="button"
-                          onClick={() => onSelect(pj.id)}
-                          className="flex min-h-[26px] min-w-0 flex-1 items-center gap-1.5 text-left"
-                        >
-                          <Projector
-                            className={`h-3 w-3 shrink-0 ${
-                              pj.power ? 'text-[#2EE6A6]' : 'text-[#A6ABB8]/50'
-                            }`}
-                          />
-                          <span className="truncate">{pj.name}</span>
-                        </button>
-                        <div className="flex shrink-0 items-center gap-0.5">
-                          {onReorderGroupMembers && members.length > 1 && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={isSimulate || idx === 0}
-                                aria-label={`Move ${pj.name} up`}
-                                onClick={() => {
-                                  const ids = allGroupMembers.map((m) => m.id);
-                                  const pos = ids.indexOf(pj.id);
-                                  if (pos > 0) {
-                                    [ids[pos - 1], ids[pos]] = [ids[pos]!, ids[pos - 1]!];
-                                    onReorderGroupMembers(grp.id, ids);
-                                  }
-                                }}
-                                className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded p-0.5 text-[#A6ABB8] hover:text-[#F5F6FA] disabled:opacity-30"
-                              >
-                                <ArrowUp className="h-3 w-3" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isSimulate || idx === members.length - 1}
-                                aria-label={`Move ${pj.name} down`}
-                                onClick={() => {
-                                  const ids = allGroupMembers.map((m) => m.id);
-                                  const pos = ids.indexOf(pj.id);
-                                  if (pos >= 0 && pos < ids.length - 1) {
-                                    [ids[pos], ids[pos + 1]] = [ids[pos + 1]!, ids[pos]!];
-                                    onReorderGroupMembers(grp.id, ids);
-                                  }
-                                }}
-                                className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded p-0.5 text-[#A6ABB8] hover:text-[#F5F6FA] disabled:opacity-30"
-                              >
-                                <ArrowDown className="h-3 w-3" />
-                              </button>
-                            </>
-                          )}
-                          {onRemoveGroupMembers && (
-                            <button
-                              type="button"
-                              disabled={isSimulate}
-                              data-testid={`layers-ungroup-member-${pj.id}`}
-                              aria-label={`Ungroup ${pj.name}`}
-                              title="Return to Independent"
-                              onClick={() => onRemoveGroupMembers(grp.id, [pj.id])}
-                              className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded p-0.5 text-[#A6ABB8] hover:text-[#2EE6A6] disabled:opacity-40"
-                            >
-                              <Unlink className="h-3 w-3" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                    {itemMembers.map((it) => (
-                      <div
-                        key={it.id}
-                        data-testid={`group-item-member-${it.id}`}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          onSelect(it.id);
-                          setCtxMenu({ id: it.id, x: e.clientX, y: e.clientY });
-                        }}
-                        className={`mx-1 flex items-center justify-between gap-1 rounded-lg px-1.5 py-1 transition ${
-                          selectedId === it.id
-                            ? 'bg-[#FF7849]/18 text-[#FF7849]'
-                            : 'text-[#F5F6FA] hover:bg-white/[0.06]'
-                        } ${it.hidden ? 'opacity-60' : ''}`}
+                        {node.item.hidden ? <EyeOff className="h-3.5 w-3.5 text-rose-400" /> : <Eye className="h-3.5 w-3.5" />}
+                      </button>
+
+                      <button
+                        onClick={(e) => handleToggleLock(node, e)}
+                        className={`p-1 rounded hover:bg-neutral-700 transition-colors ${
+                          node.item.locked ? 'text-amber-400' : 'text-neutral-500 hover:text-white'
+                        }`}
+                        title={node.item.locked ? 'Buka Kunci' : 'Kunci Position'}
                       >
-                        <button
-                          type="button"
-                          onClick={() => onSelect(it.id)}
-                          className="flex min-h-[26px] min-w-0 flex-1 items-center gap-1.5 text-left"
-                        >
-                          {itemIcon(it)}
-                          <span className="truncate">{it.name}</span>
-                        </button>
-                        {onSetItemsGroup && (
-                          <button
-                            type="button"
-                            disabled={isSimulate}
-                            data-testid={`layers-ungroup-member-${it.id}`}
-                            aria-label={`Ungroup ${it.name}`}
-                            title="Return to Lighting & FX"
-                            onClick={() => onSetItemsGroup([it.id], '')}
-                            className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded p-0.5 text-[#A6ABB8] hover:text-[#2EE6A6] disabled:opacity-40"
-                          >
-                            <Unlink className="h-3 w-3" />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
+                        <Lock className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  )}
+
+                  {/* Context Move / Action Button */}
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMoveModalItem({ id: node.id, type: node.type, name: node.name });
+                      setTargetGroupId(node.parentId ?? '');
+                      setMoveError(null);
+                    }}
+                    className="p-1 text-neutral-400 hover:text-cyan-400 hover:bg-neutral-800 rounded transition-colors"
+                    title="Pindah ke grup/folder..."
+                  >
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditingId(node.id);
+                      setEditingName(node.name);
+                    }}
+                    className="p-1 text-neutral-400 hover:text-white hover:bg-neutral-800 rounded transition-colors"
+                    title="Rename (F2)"
+                  >
+                    <MoreHorizontal className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
             );
-          })}
-        </div>
-
-        {/* Lighting & FX: fixtures, atmosphere (fog/hazer) and LED walls as unified scene items */}
-        <div data-testid="layers-fx-section" className="rounded-xl border border-white/[0.08] bg-[#0C0D10]/75">
-          <div className="flex items-center justify-between px-2.5 py-1.5">
-            <button
-              type="button"
-              onClick={() => toggle('fixtures')}
-              className="flex items-center gap-1.5 text-left font-semibold text-[#F5F6FA]"
-            >
-              {collapsed.fixtures ? (
-                <ChevronRight className="h-3.5 w-3.5 text-[#A6ABB8]" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5 text-[#A6ABB8]" />
-              )}
-              <Lightbulb className="h-3.5 w-3.5 text-[#FACC15]" />
-              <span>Lighting & FX</span>
-            </button>
-            <span className="font-mono text-[10px] text-[#A6ABB8]">
-              {fxItems.length}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-1 border-t border-white/[0.06] px-2 py-1.5">
-            <button
-              type="button"
-              onClick={() => onAddQuickFixture('led-par')}
-              title="Add LED PAR Fixture"
-              aria-label="Add LED PAR Fixture"
-              className="inline-flex items-center gap-0.5 rounded-full border border-white/[0.08] bg-[#1F222A] px-2 py-0.5 text-[10px] font-medium text-[#FACC15] transition hover:border-[#FACC15]/50"
-            >
-              <Plus className="inline h-2.5 w-2.5" /> PAR
-            </button>
-            <button
-              type="button"
-              onClick={() => onAddQuickFixture('fog')}
-              title="Add Fog Machine"
-              aria-label="Add Fog Machine"
-              className="inline-flex items-center rounded-full border border-white/[0.08] bg-[#1F222A] px-2 py-0.5 text-[10px] font-medium text-[#2EE6A6] transition hover:border-[#2EE6A6]/50"
-            >
-              + Fog
-            </button>
-            <button
-              type="button"
-              onClick={() => onAddQuickFixture('speaker')}
-              title="Add Speaker"
-              aria-label="Add Speaker"
-              className="inline-flex items-center rounded-full border border-white/[0.08] bg-[#1F222A] px-2 py-0.5 text-[10px] font-medium text-[#E9D5FF] transition hover:border-[#C084FC]/50"
-            >
-              + Audio
-            </button>
-            {onAddLedWall && (
-              <button
-                type="button"
-                disabled={isSimulate}
-                onClick={onAddLedWall}
-                data-testid="layers-add-led-wall-btn"
-                title="Add LED Wall"
-                aria-label="Add LED Wall"
-                className="inline-flex items-center rounded-full border border-white/[0.08] bg-[#1F222A] px-2 py-0.5 text-[10px] font-medium text-[#C084FC] transition hover:border-[#C084FC]/50 disabled:opacity-40"
-              >
-                + LED
-              </button>
-            )}
-          </div>
-
-          {!collapsed.fixtures && (
-            <div className="border-t border-white/[0.06] py-1">
-              {fxItems.length === 0 ? (
-                <div className="px-3 py-1.5 text-[11px] text-[#A6ABB8]/80">
-                  No lights, atmosphere or LED walls yet. Use the + buttons above.
-                </div>
-              ) : (
-                fxItems.map(renderSceneItemRow)
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Venue 3D Structural Layers */}
-        <div className="rounded-xl border border-white/[0.08] bg-[#0C0D10]/75">
-          <div className="flex items-center justify-between px-2.5 py-1.5 font-semibold text-[#F5F6FA]">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <Box className="h-3.5 w-3.5 shrink-0 text-[#C084FC]" />
-              <span className="truncate">{project.venue.fileName}</span>
-            </span>
-            <span className="font-mono text-[10px] text-[#2EE6A6]">1:1 m</span>
-          </div>
-          <div
-            data-testid="venue-semantic-badges"
-            aria-label="Venue structural layer counts"
-            className="flex flex-wrap gap-1 border-t border-white/[0.06] px-2 py-1.5 font-mono text-[9px]"
-          >
-            <span
-              className="rounded-full bg-[#2EE6A6]/15 px-1.5 py-0.5 text-[#2EE6A6]"
-              title="Projection receiver surfaces (walls, floors, props)"
-            >
-              Receivers {venueSemanticCounts.receivers}
-            </span>
-            <span
-              className="rounded-full bg-[#FACC15]/15 px-1.5 py-0.5 text-[#FACC15]"
-              title="Structural pillars and shadow-casting occluders"
-            >
-              Pillars {venueSemanticCounts.occluders}
-            </span>
-            <span
-              className="rounded-full bg-[#C084FC]/15 px-1.5 py-0.5 text-[#E9D5FF]"
-              title="Overhead rigging trusses"
-            >
-              Trusses {venueSemanticCounts.trusses}
-            </span>
-            <span
-              className="rounded-full bg-[#FB7185]/15 px-1.5 py-0.5 text-[#FB7185]"
-              title="Ceiling drops and soffit obstacles"
-            >
-              Soffits {venueSemanticCounts.soffits}
-            </span>
-          </div>
-          <div className="space-y-0.5 border-t border-white/[0.06] py-1">
-            {project.venue.layers
-              .filter((l) => !l.deleted && (!q || l.name.toLowerCase().includes(q)))
-              .map((l) => (
-                <div
-                  key={l.id}
-                  data-testid={`layer-row-${l.id}`}
-                  className={`mx-1 flex items-center justify-between gap-1 rounded-lg px-1.5 py-1 text-[#F5F6FA] ${
-                    selectedId === l.id ? 'bg-[#FF7849]/18 text-[#FF7849]' : 'hover:bg-white/[0.04]'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onSelect(l.id)}
-                    className="min-w-0 flex-1 truncate text-left text-[11px] hover:text-[#FF7849]"
-                    title={`${l.name} (${l.triangleCount} tris)`}
-                  >
-                    {l.name}
-                  </button>
-
-                  <select
-                    aria-label={`${l.name} layer role`}
-                    disabled={isSimulate}
-                    value={l.role}
-                    onChange={(e) => onSetLayerRole(l.id, e.target.value as LayerRole)}
-                    className="rounded-lg border border-white/[0.1] bg-[#1F222A] px-1 py-0.5 text-[9px] uppercase text-[#F5F6FA] disabled:opacity-40"
-                  >
-                    <option value="receiver">receiver</option>
-                    <option value="truss">truss</option>
-                    <option value="occluder">occluder</option>
-                    <option value="excluded">exclude</option>
-                  </select>
-
-                  <button
-                    type="button"
-                    onClick={() => onIsolateLayer(l.isolated ? null : l.id)}
-                    aria-label={`Isolate ${l.name}`}
-                    title="Isolate this 3D layer"
-                    className={`rounded-lg p-0.5 ${
-                      l.isolated ? 'bg-[#2EE6A6]/20 text-[#2EE6A6]' : 'text-[#A6ABB8] hover:text-[#F5F6FA]'
-                    }`}
-                  >
-                    <Crosshair className="h-3 w-3" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onToggleLayer(l.id, !l.visible)}
-                    aria-label={`Toggle ${l.name} visibility`}
-                    className="text-[#A6ABB8] hover:text-[#F5F6FA]"
-                  >
-                    {l.visible ? (
-                      <Eye className="h-3.5 w-3.5" />
-                    ) : (
-                      <EyeOff className="h-3.5 w-3.5 text-[#A6ABB8]/40" />
-                    )}
-                  </button>
-
-                  {onDeleteLayer && (
-                    <button
-                      type="button"
-                      disabled={isSimulate}
-                      data-testid={`delete-layer-${l.id}`}
-                      onClick={() => onDeleteLayer(l.id)}
-                      aria-label={`Delete ${l.name} 3D object`}
-                      title="Delete 3D object from scene (Undoable)"
-                      className="rounded-lg p-0.5 text-[#A6ABB8] hover:bg-[#FB7185]/20 hover:text-[#FB7185] disabled:opacity-40"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  )}
-                </div>
-              ))}
-          </div>
-
-          {(() => {
-            const deletedLayers = project.venue.layers.filter((l) => l.deleted);
-            if (deletedLayers.length === 0) return null;
-            return (
-              <div data-testid="layers-deleted-section" className="border-t border-white/[0.06] px-2 py-1.5">
-                <div className="flex items-center justify-between text-[10px] text-[#A6ABB8]">
-                  <button
-                    type="button"
-                    onClick={() => toggle('deletedLayers')}
-                    className="flex items-center gap-1 hover:text-[#F5F6FA]"
-                  >
-                    {collapsed.deletedLayers ? (
-                      <ChevronRight className="h-3 w-3" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3" />
-                    )}
-                    <span>Deleted 3D Objects ({deletedLayers.length})</span>
-                  </button>
-                  {onRestoreAllLayers && (
-                    <button
-                      type="button"
-                      disabled={isSimulate}
-                      data-testid="restore-all-layers-btn"
-                      onClick={onRestoreAllLayers}
-                      className="rounded-full bg-[#1F222A] px-2 py-0.5 text-[10px] text-[#2EE6A6] hover:bg-white/[0.1] disabled:opacity-40"
-                    >
-                      Restore All
-                    </button>
-                  )}
-                </div>
-                {!collapsed.deletedLayers && (
-                  <div className="mt-1 space-y-1">
-                    {deletedLayers.map((dl) => (
-                      <div
-                        key={dl.id}
-                        className="flex items-center justify-between rounded-lg bg-[#FB7185]/10 px-2 py-1 text-[11px] text-[#A6ABB8]"
-                      >
-                        <span className="truncate line-through">{dl.name}</span>
-                        {onRestoreLayer && (
-                          <button
-                            type="button"
-                            disabled={isSimulate}
-                            data-testid={`restore-layer-${dl.id}`}
-                            onClick={() => onRestoreLayer(dl.id)}
-                            className="inline-flex items-center gap-1 rounded-full bg-[#1F222A] px-2 py-0.5 text-[10px] text-[#2EE6A6] hover:bg-white/[0.1] disabled:opacity-40"
-                          >
-                            <RotateCcw className="h-2.5 w-2.5" />
-                            Restore
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-        </div>
+          })
+        )}
       </div>
 
-      {ctxMenu && (() => {
-        const target = findSceneItem(project, ctxMenu.id);
-        if (!target) return null;
-        const close = () => setCtxMenu(null);
-        const itemCls =
-          'flex min-h-[28px] w-full items-center justify-between px-3 py-1.5 text-left hover:bg-white/[0.06] focus-visible:bg-white/[0.06] disabled:opacity-40';
-        return (
-          <div
-            data-testid="projector-context-menu"
-            role="menu"
-            aria-label={`Actions for ${target.name}`}
-            style={{ left: Math.min(ctxMenu.x, 220), top: Math.min(ctxMenu.y, 640) }}
-            className="fixed z-50 w-44 rounded-2xl border border-white/[0.1] bg-[#15171C]/98 py-1.5 text-xs text-[#F5F6FA] shadow-2xl backdrop-blur-xl"
-            onMouseLeave={close}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.stopPropagation();
-                close();
-              }
-            }}
-          >
-            {onRenameItem && (
+      {/* Add Equipment Popover Modal */}
+      <AddEquipmentPopover
+        open={addEquipmentOpen}
+        onClose={() => setAddEquipmentOpen(false)}
+        onAddProjector={(specId) => {
+          if (onOpenAddProjector) onOpenAddProjector();
+        }}
+        onAddFixture={(fx) => {
+          onAddQuickFixture(fx.kind);
+        }}
+        onAddLedWall={(specId, name) => {
+          if (onAddLedWall) onAddLedWall(specId, name);
+        }}
+        onAddControlDevice={(dev) => {
+          if (onAddControlDevice) onAddControlDevice(dev);
+        }}
+      />
+
+      {/* New Folder Modal */}
+      {newFolderOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-sm rounded-lg border border-neutral-800 bg-neutral-900 p-4 shadow-xl">
+            <h3 className="text-sm font-semibold text-neutral-100 mb-3">Buat Folder Bersarang Baru</h3>
+            <input
+              type="text"
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              placeholder="Nama Folder (mis. Lighting Rig A)"
+              className="w-full rounded bg-neutral-950 p-2 text-xs text-neutral-100 border border-neutral-700 mb-4 focus:border-cyan-500 focus:outline-hidden"
+              autoFocus
+            />
+            <div className="flex justify-end gap-2">
               <button
-                type="button"
-                role="menuitem"
-                autoFocus
-                disabled={isSimulate}
-                onClick={() => {
-                  startRename(target.id, target.name);
-                  close();
-                }}
-                className={itemCls}
+                onClick={() => setNewFolderOpen(false)}
+                className="px-3 py-1.5 text-xs text-neutral-400 hover:text-white"
               >
-                <span>Rename</span>
-                <span className="font-mono text-[10px] text-[#A6ABB8]">F2</span>
+                Batal
               </button>
-            )}
-            {onDuplicateItems && (
               <button
-                type="button"
-                role="menuitem"
-                disabled={isSimulate}
                 onClick={() => {
-                  onDuplicateItems([target.id]);
-                  close();
+                  if (newFolderName.trim()) {
+                    if (onCreateFolder) {
+                      onCreateFolder(newFolderName.trim());
+                    } else {
+                      onCreateEmptyGroup(newFolderName.trim());
+                    }
+                  }
+                  setNewFolderName('');
+                  setNewFolderOpen(false);
                 }}
-                className={itemCls}
+                className="rounded bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500"
               >
-                {target.kind === 'projector' ? 'Duplicate Projector' : 'Duplicate'}
+                Buat Folder
               </button>
-            )}
-            {target.kind === 'projector' && onUpdateProjector && (
-              <button
-                type="button"
-                role="menuitem"
-                disabled={isSimulate}
-                onClick={() => {
-                  onUpdateProjector({ id: target.id, power: !target.power });
-                  close();
-                }}
-                className={itemCls}
-              >
-                {target.power ? 'Power Off' : 'Power On'}
-              </button>
-            )}
-            {onSetItemFlags && (
-              <>
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={isSimulate}
-                  data-testid="scene-item-menu-lock"
-                  onClick={() => {
-                    onSetItemFlags([target.id], { locked: !target.locked });
-                    close();
-                  }}
-                  className={itemCls}
-                >
-                  {target.locked ? 'Unlock' : 'Lock'}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={isSimulate}
-                  data-testid="scene-item-menu-visibility"
-                  onClick={() => {
-                    onSetItemFlags([target.id], { hidden: !target.hidden });
-                    close();
-                  }}
-                  className={itemCls}
-                >
-                  {target.hidden ? 'Show' : 'Hide'}
-                </button>
-              </>
-            )}
-            {onDeleteItems && (
-              <button
-                type="button"
-                role="menuitem"
-                disabled={isSimulate}
-                data-testid="scene-item-menu-delete"
-                onClick={() => {
-                  onDeleteItems([target.id]);
-                  close();
-                }}
-                className={`${itemCls} text-[#FB7185] hover:bg-[#FB7185]/15`}
-              >
-                Delete
-              </button>
-            )}
+            </div>
           </div>
-        );
-      })()}
-    </aside>
+        </div>
+      )}
+
+      {/* New Projection Group (Screen) Modal */}
+      {newGroupOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-sm rounded-lg border border-neutral-800 bg-neutral-900 p-4 shadow-xl">
+            <h3 className="text-sm font-semibold text-neutral-100 mb-3">Buat Projection Group (Screen)</h3>
+            <p className="text-xs text-neutral-400 mb-3">
+              Grup layar/blend khusus proyektor untuk soft-edge blending dan media bersama.
+            </p>
+            <input
+              type="text"
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              placeholder="Nama Layar (mis. Dinding Utama)"
+              className="w-full rounded bg-neutral-950 p-2 text-xs text-neutral-100 border border-neutral-700 mb-4 focus:border-cyan-500 focus:outline-hidden"
+              autoFocus
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setNewGroupOpen(false)}
+                className="px-3 py-1.5 text-xs text-neutral-400 hover:text-white"
+              >
+                Batal
+              </button>
+              <button
+                onClick={() => {
+                  if (newGroupName.trim()) {
+                    onCreateGroupFromSelection(newGroupName.trim(), []);
+                  }
+                  setNewGroupName('');
+                  setNewGroupOpen(false);
+                }}
+                className="rounded bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500"
+              >
+                Buat Layar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Move Item / Group Modal */}
+      {moveModalItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md rounded-lg border border-neutral-800 bg-neutral-900 p-4 shadow-xl">
+            <h3 className="text-sm font-semibold text-neutral-100 mb-2">
+              Pindahkan {moveModalItem.type === 'item' ? 'Perangkat' : 'Grup/Folder'} "{moveModalItem.name}"
+            </h3>
+            <p className="text-xs text-neutral-400 mb-3">
+              Pilih folder atau Projection Group tujuan:
+            </p>
+
+            {moveError && (
+              <div className="p-2 mb-3 rounded bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+                {moveError}
+              </div>
+            )}
+
+            <select
+              value={targetGroupId}
+              onChange={(e) => setTargetGroupId(e.target.value)}
+              className="w-full rounded bg-neutral-950 p-2 text-xs text-neutral-100 border border-neutral-700 mb-4 focus:border-cyan-500 focus:outline-hidden"
+            >
+              <option value="">(Akar / Akar Scene - Tanpa Grup)</option>
+              {project.groups.map((g) => {
+                const isProjGroup = isProjectionGroup(g);
+                return (
+                  <option key={g.id} value={g.id}>
+                    {g.name} [{isProjGroup ? 'Grup Proyeksi (Layar)' : 'Folder'}]
+                  </option>
+                );
+              })}
+            </select>
+
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => {
+                  setMoveModalItem(null);
+                  setMoveError(null);
+                }}
+                className="px-3 py-1.5 text-xs text-neutral-400 hover:text-white"
+              >
+                Batal
+              </button>
+              <button
+                onClick={handleExecuteMove}
+                className="rounded bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500"
+              >
+                Simpan Perpindahan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 };

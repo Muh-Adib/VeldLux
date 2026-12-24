@@ -846,6 +846,12 @@ export interface MediaTransform2D {
 
 export interface ScreenGroup {
   id: string;
+  /** Parent folder/group id if nested in a folder; undefined/'' for top-level. */
+  parentId?: string;
+  /** Group role: 'screen' (Projection group: blend/canvas/media) or 'folder' (General group). Defaults to 'screen'. */
+  role?: 'screen' | 'folder';
+  /** Optional UI collapsed state in tree view. */
+  collapsed?: boolean;
   name: string;
   orientation: PartitionOrientation;
   canvasShape?: SurfaceShape;

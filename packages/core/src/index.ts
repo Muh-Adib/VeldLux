@@ -49,3 +49,4 @@ export * from './sync';
 export * from './sceneItems';
 export * from './deviceModels';
 export * from './store';
+export * from './sceneTree';

@@ -3,6 +3,7 @@ import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
 import { Grid, Line, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
 import * as THREE from 'three';
 import {
+  listProductionItems,
   buildCalibrationSpec,
   buildHeadCalibrationSpec,
   computeProjectorBasis,
@@ -53,7 +54,7 @@ import {
   subscribeMediaTextureChanges,
 } from '../lib/videoTexture';
 import { DrawFloorCanvasLayer, DrawFloorPanel } from './DrawFloorTool';
-import { DeviceModel, LedWallModel, ProjectorModel } from './models';
+import { CableModel, DeviceModel, LedWallModel, ProjectorModel } from './models';
 import type { FloorPlanRoomPolygon } from '@veldlux/core';
 
 export interface MeasurePoints {
@@ -2308,6 +2309,45 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             onSelect={() => onSelect(wall.id)}
           />
         ))}
+        {(project.controlDevices ?? []).filter((d) => !d.hidden).map((d) => (
+          <StageFixtureVisual
+            key={d.id}
+                        fixture={{
+              id: d.id,
+              name: d.name,
+              kind: d.kind as any,
+              position: d.position,
+              target: d.position,
+              power: d.power !== false,
+              specId: d.specId,
+              colorHex: "#f43f5e",
+              intensity: 100,
+              beamAngleDeg: 35,
+              powerWatts: 180,
+              castsShadow: true,
+            }}
+            selected={selectedId === d.id}
+            onSelect={() => onSelect(d.id)}
+          />
+        ))}
+
+        {(() => {
+          const itemsMap = listProductionItems(project);
+          return (project.cables ?? []).map((cable) => {
+            const fromItem = itemsMap.get(cable.from.itemId);
+            const toItem = itemsMap.get(cable.to.itemId);
+            if (!fromItem || !toItem) return null;
+            return (
+              <CableModel
+                key={cable.id}
+                from={fromItem.position}
+                to={toItem.position}
+                signal={cable.kind === "dmx" ? "dmx" : "power"}
+              />
+            );
+          });
+        })()}
+
 
         {splReport && splReport.points.length > 0 && (
           <AcousticSplGridOverlay report={splReport} />
