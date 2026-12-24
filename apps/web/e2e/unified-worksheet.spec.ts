@@ -25,6 +25,8 @@ async function selectOptionContaining(page: Page, testId: string, needle: string
 }
 
 test('worksheet tree: catalog models, rig cabling, groups, filters, undo, venue', async ({ pageA }) => {
+  // Long end-to-end workflow (~35 s locally, slower on CI runners); the default 60 s budget is too tight.
+  test.setTimeout(180_000);
   await pageA.setViewportSize({ width: 1440, height: 900 });
   await pageA.waitForSelector('canvas', { timeout: 20000 });
   await closeAnyModal(pageA);
