@@ -2,7 +2,7 @@
  * Workstream B (Phase 4) E2E — Interactive Stage Datum (F-09),
  * LED Wall Editor (A04), and Fixture Spec / DMX Conflict / Analytical Lighting UI.
  */
-import { closeAnyModal, expect, test } from './harness';
+import { addCatalogDevice, closeAnyModal, expect, test } from './harness';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -44,7 +44,7 @@ test('edits Stage Datum (F-09), adds/updates LED Wall (A04), and detects/resolve
   await expect(pageA.getByTestId('led-wall-editor')).toContainText('18 cab');
 
   // 3. Add two LED PAR fixtures, link specs, trigger & resolve DMX overlap
-  await pageA.getByRole('button', { name: 'Add LED PAR Fixture' }).click();
+  await addCatalogDevice(pageA, 'lighting', 'generic-led-par-rgbw');
   await pageA.getByTestId('fixture-spec-select').selectOption('generic-led-par-rgbw');
   await pageA.getByTestId('fixture-dmx-universe').fill('1');
   await pageA.getByTestId('fixture-dmx-address').fill('1');
@@ -52,7 +52,7 @@ test('edits Stage Datum (F-09), adds/updates LED Wall (A04), and detects/resolve
   await expect(pageA.getByTestId('fixture-sim-readout')).toContainText('analytical-cone-estimate');
 
   // Add second PAR overlapping U1.2 (since 4ch uses 1..4)
-  await pageA.getByRole('button', { name: 'Add LED PAR Fixture' }).click();
+  await addCatalogDevice(pageA, 'lighting', 'generic-led-par-rgbw');
   await pageA.getByTestId('fixture-spec-select').selectOption('generic-led-par-rgbw');
   await pageA.getByTestId('fixture-dmx-universe').fill('1');
   await pageA.getByTestId('fixture-dmx-address').fill('2');

@@ -50,3 +50,4 @@ export * from './sceneItems';
 export * from './deviceModels';
 export * from './store';
 export * from './sceneTree';
+export * from './rigWorkflow';

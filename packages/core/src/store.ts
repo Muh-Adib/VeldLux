@@ -849,11 +849,19 @@ function reduceProjectCommand(state: VeldLuxProject, cmd: ProjectCommand): VeldL
       return recomputeSurfacesInState({ ...state, groups: Array.from(map.values()) });
     }
     case 'DELETE_GROUP': {
-      const remaining = state.groups.filter((g) => g.id !== cmd.groupId);
+      const deleted = state.groups.find((g) => g.id === cmd.groupId);
+      if (!deleted) return state;
+      // Nested folders: child groups move up to the deleted group's parent (never orphaned).
+      const parentId = deleted.parentId && state.groups.some((g) => g.id === deleted.parentId) ? deleted.parentId : undefined;
+      const remaining = state.groups
+        .filter((g) => g.id !== cmd.groupId)
+        .map((g) => (g.parentId === cmd.groupId ? { ...g, parentId } : g));
       const explicitTarget =
         cmd.reassignToGroupId && remaining.some((g) => g.id === cmd.reassignToGroupId)
           ? cmd.reassignToGroupId
-          : null;
+          : deleted.role === 'folder' && parentId
+            ? parentId
+            : null;
       const nextProjectors = state.projectors.map((p) => {
         if (p.groupId !== cmd.groupId) return p;
         if (explicitTarget) {
@@ -921,7 +929,11 @@ function reduceProjectCommand(state: VeldLuxProject, cmd: ProjectCommand): VeldL
         blendCurve: 's-curve',
         mediaMode: 'calibration-1to1',
         fitMode: 'stretch',
+        ...(cmd.parentId ? { parentId: cmd.parentId } : {}),
+        // ADR-0006 §9: a group holding non-projectors is a general folder, never a Projection Group.
+        role: cmd.role ?? (cmd.itemIds && cmd.itemIds.length > 0 ? 'folder' : 'screen'),
       };
+      if (newGrp.role === 'screen' && cmd.itemIds && cmd.itemIds.length > 0) return state;
       const selSet = new Set(cmd.projectorIds);
       const nextProjectors = state.projectors.map((p) => {
         if (!selSet.has(p.id)) return p;
@@ -1264,7 +1276,10 @@ function reduceProjectCommand(state: VeldLuxProject, cmd: ProjectCommand): VeldL
 
     case 'SET_SCENE_ITEMS_GROUP': {
       if (cmd.groupId && !state.groups.some((g) => g.id === cmd.groupId)) return state;
-      const set = new Set(cmd.ids);
+      // Projection Groups accept projectors only (validateMoveToGroup); invalid ids are skipped.
+      const allowed = cmd.ids.filter((id) => validateMoveToGroup(state, id, 'item', cmd.groupId || null).ok);
+      if (allowed.length === 0) return state;
+      const set = new Set(allowed);
       const projectorIds = state.projectors
         .filter((p) => set.has(p.id) && p.groupId !== cmd.groupId)
         .map((p) => p.id);
@@ -1277,7 +1292,7 @@ function reduceProjectCommand(state: VeldLuxProject, cmd: ProjectCommand): VeldL
             : { type: 'UNGROUP_PROJECTORS', projectorIds },
         );
       }
-      return setNonProjectorItemsGroup(next, cmd.ids, cmd.groupId);
+      return setNonProjectorItemsGroup(next, allowed, cmd.groupId);
     }
 
     case 'SET_STAGE_DATUM': {

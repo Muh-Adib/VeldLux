@@ -29,6 +29,8 @@ interface AddProjectorPopoverProps {
   recentSpecs: string[];
   gridSnapM: number;
   disabled?: boolean;
+  /** Pre-selects this catalog model (from "+ Perangkat" → Display). */
+  initialSpecId?: string;
   onAddProjectors: (
     heads: Array<Partial<ProjectorHead> & { id?: string; name?: string }>,
     usedSpecId: string,
@@ -211,6 +213,7 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
   recentSpecs,
   gridSnapM,
   disabled = false,
+  initialSpecId,
   onAddProjectors,
 }) => {
   const customBaselineResolved = resolveProjectorSpec('custom-free-lens');
@@ -234,6 +237,14 @@ export const AddProjectorPopover: React.FC<AddProjectorPopoverProps> = ({
       : DEFAULT_PROJECTOR_SPEC_ID,
   );
   const [useCustomSpec, setUseCustomSpec] = useState(false);
+  useEffect(() => {
+    if (open && initialSpecId && resolveProjectorSpec(initialSpecId).resolved) {
+      setSearch('');
+      setSelectedBrands([]);
+      setUseCustomSpec(false);
+      setSpecId(initialSpecId);
+    }
+  }, [open, initialSpecId]);
   const [customThrowInput, setCustomThrowInput] = useState('0.80');
   const [customLumensInput, setCustomLumensInput] = useState(String(customBaselineSpec?.lumens ?? 7000));
   const [customResXInput, setCustomResXInput] = useState(String(customBaselineSpec?.resX ?? 1920));

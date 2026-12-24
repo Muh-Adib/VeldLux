@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { EquipmentInventoryPanel } from './EquipmentInventoryPanel';
 import { LedWallInspector } from './LedWallInspector';
+import { ControlDeviceInspector, FixtureRigSection } from './ProductionRigInspector';
 import {
   ATMOSPHERE_CATALOG,
   AUDIO_CATALOG,
@@ -37,6 +38,8 @@ import {
   type AvRigLink,
   type AvRigNode,
   type CameraMode,
+  type ControlPowerDevice,
+  type ProductionCable,
   type CornerPinWarp,
   type EnvironmentPatch,
   type InfrastructureMethod,
@@ -91,6 +94,13 @@ interface InspectorPanelProps {
   onCameraMode?: (mode: CameraMode) => void;
   gridSnapM?: number;
   widthPx?: number;
+  /** ADR-0006 production rig (Control & Power devices, DMX/power cables). */
+  onUpsertControlDevices?: (devices: ControlPowerDevice[]) => void;
+  onDeleteControlDevices?: (ids: string[]) => void;
+  onConnectCables?: (cables: ProductionCable[]) => void;
+  onDisconnectCables?: (ids: string[]) => void;
+  onAutoPatchDmx?: (fixtureIds?: string[]) => void;
+  onAutoChainDmx?: (sourceId: string, port: string, fixtureIds: string[]) => void;
 }
 
 const AMBIENT_PRESETS: Array<{ id: AmbientPreset; label: string; lux: number }> = [
@@ -130,6 +140,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onCameraMode,
   gridSnapM = 0,
   widthPx,
+  onUpsertControlDevices,
+  onDeleteControlDevices,
+  onConnectCables,
+  onDisconnectCables,
+  onAutoPatchDmx,
+  onAutoChainDmx,
 }) => {
   const [mediaUploadError, setMediaUploadError] = useState<string | null>(null);
   const isSimulate = project.workspaceMode === 'simulate';
@@ -152,6 +168,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const fx = project.fixtures.find((f) => f.id === selectedId);
   const sf = (project.scaleFigures ?? []).find((s) => s.id === selectedId);
   const ledWall = (project.ledWalls ?? []).find((w) => w.id === selectedId);
+  const controlDevice = (project.controlDevices ?? []).find((d) => d.id === selectedId);
+  const rigCallbacks = { onConnectCables, onDisconnectCables, onAutoPatchDmx, onAutoChainDmx, onSelectObject };
+
+  if (controlDevice) {
+    return (
+      <ControlDeviceInspector
+        project={project}
+        device={controlDevice}
+        isSimulate={isSimulate}
+        asideStyle={asideStyle}
+        onUpsert={onUpsertControlDevices}
+        onDelete={onDeleteControlDevices}
+        {...rigCallbacks}
+      />
+    );
+  }
 
   if (ledWall) {
     return (
@@ -2780,6 +2812,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </label>
         )}
       </div>
+
+      <FixtureRigSection
+        project={project}
+        fixture={fx!}
+        isSimulate={isSimulate}
+        onUpdateFixture={onUpdateFixture}
+        {...rigCallbacks}
+      />
     </aside>
   );
 };

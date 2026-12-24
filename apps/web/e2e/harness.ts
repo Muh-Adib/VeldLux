@@ -60,3 +60,15 @@ export const test = base.extend<{
     { scope: 'worker' },
   ],
 });
+
+/** "+ Perangkat" → category tab → catalog model (by specId; `generic-fog` for the generic fog). */
+export async function addCatalogDevice(
+  page: Page,
+  tab: 'display' | 'lighting' | 'atmosphere' | 'audio' | 'control-power',
+  optionKey: string,
+): Promise<void> {
+  await page.getByTestId('add-equipment-btn').click();
+  await page.getByTestId(`add-equipment-tab-${tab}`).click();
+  await page.getByTestId(`add-equipment-option-${optionKey}`).click();
+  await baseExpect(page.getByRole('dialog', { name: 'Tambah Perangkat Produksi' })).toBeHidden();
+}

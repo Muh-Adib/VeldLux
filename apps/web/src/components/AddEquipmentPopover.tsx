@@ -1,35 +1,58 @@
-import React, { useState } from 'react';
+/**
+ * "+ Perangkat" — add production equipment by catalog MODEL (specId), grouped
+ * by the five ADR-0006 categories. Lists come from @veldlux/core catalogs only.
+ */
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
-  AUDIO_CATALOG,
   CONTROL_POWER_CATALOG,
   LED_WALL_CATALOG,
   PROJECTOR_CATALOG,
-  type ControlPowerDevice,
+  listCatalogFixtureOptions,
   type ControlPowerKind,
   type FixtureKind,
-  type LedWallGroup,
   type ProductionCategory,
-  type ProjectorHead,
-  type StageFixture,
 } from '@veldlux/core';
-import { Plus, X, Monitor, Flame, Wind, Volume2, Cpu } from 'lucide-react';
+import { Cpu, Flame, Monitor, Plus, Search, Volume2, Wind, X } from 'lucide-react';
+
+export interface CatalogFixturePick {
+  kind: FixtureKind;
+  specId: string | null;
+  name: string;
+}
 
 interface AddEquipmentPopoverProps {
   open: boolean;
   onClose: () => void;
   onAddProjector: (specId: string) => void;
-  onAddFixture: (fixture: Partial<StageFixture> & { kind: FixtureKind; name: string }) => void;
+  onAddFixture: (pick: CatalogFixturePick) => void;
   onAddLedWall: (specId: string, name: string) => void;
-  onAddControlDevice: (device: Partial<ControlPowerDevice> & { kind: ControlPowerKind; name: string }) => void;
+  onAddControlDevice: (device: { kind: ControlPowerKind; specId: string; name: string }) => void;
 }
 
-const CATEGORY_TABS: Array<{ id: ProductionCategory; label: string; icon: React.FC<{ className?: string }> }> = [
-  { id: 'display', label: 'Display', icon: Monitor },
-  { id: 'lighting', label: 'Lighting', icon: Flame },
-  { id: 'atmosphere', label: 'Atmosphere', icon: Wind },
-  { id: 'audio', label: 'Audio', icon: Volume2 },
-  { id: 'control-power', label: 'Control & Power', icon: Cpu },
+const TABS: Array<{ id: ProductionCategory; label: string; color: string; icon: React.FC<{ className?: string }> }> = [
+  { id: 'display', label: 'Display', color: '#C084FC', icon: Monitor },
+  { id: 'lighting', label: 'Lighting', color: '#FACC15', icon: Flame },
+  { id: 'atmosphere', label: 'Atmosphere', color: '#2EE6A6', icon: Wind },
+  { id: 'audio', label: 'Audio', color: '#FF7849', icon: Volume2 },
+  { id: 'control-power', label: 'Control & Power', color: '#F5F6FA', icon: Cpu },
 ];
+
+const CP_KIND_LABEL: Record<ControlPowerKind, string> = {
+  'lighting-console': 'Konsol lighting',
+  'dmx-node': 'DMX node',
+  'dmx-splitter': 'DMX splitter',
+  'dimmer-pack': 'Dimmer pack',
+  'power-distro': 'Power distro',
+};
+
+interface Row {
+  key: string;
+  title: string;
+  detail: string;
+  estimated: boolean;
+  onPick: () => void;
+}
 
 export const AddEquipmentPopover: React.FC<AddEquipmentPopoverProps> = ({
   open,
@@ -39,255 +62,189 @@ export const AddEquipmentPopover: React.FC<AddEquipmentPopoverProps> = ({
   onAddLedWall,
   onAddControlDevice,
 }) => {
-  const [activeTab, setActiveTab] = useState<ProductionCategory>('display');
+  const [tab, setTab] = useState<ProductionCategory>('display');
+  const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  const sections = useMemo((): Array<{ title: string; rows: Row[] }> => {
+    const pick = (fn: () => void) => () => {
+      fn();
+      onClose();
+    };
+    if (tab === 'display') {
+      return [
+        {
+          title: 'Proyektor (lanjut ke penempatan)',
+          rows: Object.values(PROJECTOR_CATALOG)
+            .filter((s) => s.id !== 'custom-free-lens')
+            .map((s) => ({
+              key: s.id,
+              title: `${s.brand} ${s.model}`,
+              detail: `${s.lumens.toLocaleString('id-ID')} lm · ${s.resX}×${s.resY}`,
+              estimated: false,
+              onPick: pick(() => onAddProjector(s.id)),
+            })),
+        },
+        {
+          title: 'LED Wall (kabinet)',
+          rows: Object.values(LED_WALL_CATALOG).map((s) => ({
+            key: s.id,
+            title: `${s.brand} ${s.model}`,
+            detail: `Pitch ${s.pixelPitchMm.value} mm · kabinet ${s.cabinetSizeMm.w}×${s.cabinetSizeMm.h} mm`,
+            estimated: false,
+            onPick: pick(() => onAddLedWall(s.id, `LED Wall ${s.model}`)),
+          })),
+        },
+      ];
+    }
+    if (tab === 'control-power') {
+      return [
+        {
+          title: 'Kontrol DMX & distribusi daya',
+          rows: Object.values(CONTROL_POWER_CATALOG).map((d) => ({
+            key: d.id,
+            title: `${d.brand} ${d.model}`,
+            detail: [
+              CP_KIND_LABEL[d.kind],
+              d.dmxOutputPorts ? `${d.dmxOutputPorts}× DMX OUT` : null,
+              d.circuits?.length ? `${d.circuits.length} sirkuit` : null,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            estimated: d.provenance === 'estimated',
+            onPick: pick(() => onAddControlDevice({ kind: d.kind, specId: d.id, name: d.model.split(' (')[0]! })),
+          })),
+        },
+      ];
+    }
+    const opts = listCatalogFixtureOptions(tab);
+    return [
+      {
+        title: tab === 'lighting' ? 'Lampu (mode DMX default = mode pertama datasheet)' : tab === 'atmosphere' ? 'Hazer & fog' : 'Speaker & subwoofer',
+        rows: opts.map((o) => ({
+          key: o.specId ?? `generic-${o.kind}`,
+          title: o.label,
+          detail: o.detail,
+          estimated: o.estimated,
+          onPick: pick(() => onAddFixture({ kind: o.kind, specId: o.specId, name: o.label })),
+        })),
+      },
+    ];
+  }, [tab, onAddControlDevice, onAddFixture, onAddLedWall, onAddProjector, onClose]);
 
   if (!open) return null;
+  const q = query.trim().toLowerCase();
+  const active = TABS.find((t) => t.id === tab)!;
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="add-equipment-title"
-    >
-      <div className="w-full max-w-2xl rounded-xl border border-neutral-800 bg-neutral-900 shadow-2xl text-neutral-100 flex flex-col max-h-[85vh] overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-neutral-800 px-5 py-4">
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-equipment-title"
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-[#15171C] text-[#F5F6FA] shadow-2xl"
+      >
+        <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
           <div className="flex items-center gap-2">
-            <Plus className="h-5 w-5 text-cyan-400" />
-            <h2 id="add-equipment-title" className="text-lg font-semibold text-white">
+            <Plus aria-hidden className="h-4 w-4 text-[#FF7849]" />
+            <h2 id="add-equipment-title" className="text-sm font-semibold">
               Tambah Perangkat Produksi
             </h2>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-neutral-400 hover:bg-neutral-800 hover:text-white transition-colors min-h-[32px] min-w-[32px] flex items-center justify-center"
-            aria-label="Tutup modal"
+            aria-label="Tutup"
+            className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg text-[#A6ABB8] hover:bg-white/[0.08] hover:text-[#F5F6FA]"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Category Tabs */}
-        <div className="flex border-b border-neutral-800 bg-neutral-950/50 px-3 pt-2 gap-1 overflow-x-auto">
-          {CATEGORY_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
+        <div role="tablist" aria-label="Kategori perangkat" className="flex gap-1 overflow-x-auto border-b border-white/[0.08] px-3 pt-2">
+          {TABS.map((t) => {
+            const Icon = t.icon;
+            const on = tab === t.id;
             return (
               <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 px-3 py-2 text-xs font-medium border-b-2 transition-colors min-h-[36px] whitespace-nowrap ${
-                  active
-                    ? 'border-cyan-400 text-cyan-400 bg-neutral-900'
-                    : 'border-transparent text-neutral-400 hover:text-neutral-200 hover:border-neutral-700'
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                data-testid={`add-equipment-tab-${t.id}`}
+                onClick={() => setTab(t.id)}
+                className={`flex min-h-[32px] items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-1.5 text-xs font-medium transition ${
+                  on ? 'text-[#F5F6FA]' : 'border-transparent text-[#A6ABB8] hover:text-[#F5F6FA]'
                 }`}
+                style={on ? { borderColor: t.color } : undefined}
               >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{tab.label}</span>
+                <span style={{ color: t.color }}>
+                  <Icon className="h-3.5 w-3.5" />
+                </span>
+                {t.label}
               </button>
             );
           })}
         </div>
 
-        {/* Content Body */}
-        <div className="p-5 overflow-y-auto flex-1 space-y-4">
-          {activeTab === 'display' && (
-            <div className="space-y-4">
-              <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-cyan-400 mb-2">
-                  Proyektor Proyeksi
+        <div className="border-b border-white/[0.08] px-4 py-2">
+          <div className="relative">
+            <Search aria-hidden className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#A6ABB8]" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Cari model"
+              placeholder="Cari merek atau model…"
+              className="w-full rounded-xl border border-white/[0.08] bg-[#0C0D10] py-1.5 pl-8 pr-2 text-xs text-[#F5F6FA] placeholder:text-[#A6ABB8]/70 focus:border-[#2EE6A6] focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div role="tabpanel" aria-label={active.label} className="flex-1 space-y-4 overflow-y-auto p-4">
+          {sections.map((sec) => {
+            const rows = sec.rows.filter((r) => !q || r.title.toLowerCase().includes(q) || r.detail.toLowerCase().includes(q));
+            return (
+              <div key={sec.title}>
+                <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider" style={{ color: active.color }}>
+                  {sec.title}
                 </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {Object.values(PROJECTOR_CATALOG).map((spec) => (
-                    <button
-                      key={spec.id}
-                      onClick={() => {
-                        onAddProjector(spec.id);
-                        onClose();
-                      }}
-                      className="flex flex-col text-left p-3 rounded-lg border border-neutral-800 bg-neutral-900/80 hover:bg-neutral-800 hover:border-cyan-500/50 transition-all text-xs group min-h-[44px]"
-                    >
-                      <span className="font-semibold text-neutral-100 group-hover:text-cyan-400">
-                        {spec.brand} {spec.model}
-                      </span>
-                      <span className="text-neutral-400 mt-1">
-                        {spec.lumens.toLocaleString()} ANSI Lumens | {spec.resX}x{spec.resY}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+                {rows.length === 0 ? (
+                  <p className="text-[11px] text-[#A6ABB8]">Tidak ada model yang cocok.</p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {rows.map((r) => (
+                      <button
+                        key={r.key}
+                        type="button"
+                        data-testid={`add-equipment-option-${r.key}`}
+                        onClick={r.onPick}
+                        className="flex min-h-[44px] flex-col rounded-xl border border-white/[0.08] bg-[#1F222A] p-2.5 text-left text-xs transition hover:border-[#FF7849]/50"
+                      >
+                        <span className="font-semibold">{r.title}</span>
+                        <span className="mt-0.5 text-[11px] text-[#A6ABB8]">
+                          {r.detail}
+                          {r.estimated && <span className="ml-1 text-[#FACC15]">· estimasi (tanpa datasheet)</span>}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-
-              <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-cyan-400 mb-2">
-                  LED Wall System
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {Object.values(LED_WALL_CATALOG).map((spec) => (
-                    <button
-                      key={spec.id}
-                      onClick={() => {
-                        onAddLedWall(spec.id, `LED Wall ${spec.model}`);
-                        onClose();
-                      }}
-                      className="flex flex-col text-left p-3 rounded-lg border border-neutral-800 bg-neutral-900/80 hover:bg-neutral-800 hover:border-cyan-500/50 transition-all text-xs group min-h-[44px]"
-                    >
-                      <span className="font-semibold text-neutral-100 group-hover:text-cyan-400">
-                        {spec.brand} {spec.model}
-                      </span>
-                      <span className="text-neutral-400 mt-1">
-                        Pitch: {spec.pixelPitchMm.value}mm | Cabinet: {spec.cabinetSizeMm.w}x{spec.cabinetSizeMm.h}mm
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'lighting' && (
-            <div className="space-y-4">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-amber-400 mb-2">
-                Lighting Fixtures
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  onClick={() => {
-                    onAddFixture({ kind: 'led-par', name: 'Chauvet Freedom Par Q4' });
-                    onClose();
-                  }}
-                  className="flex flex-col text-left p-3 rounded-lg border border-neutral-800 bg-neutral-900/80 hover:bg-neutral-800 hover:border-amber-500/50 transition-all text-xs group min-h-[44px]"
-                >
-                  <span className="font-semibold text-neutral-100 group-hover:text-amber-400">
-                    Chauvet Freedom Par Q4 (LED PAR)
-                  </span>
-                  <span className="text-neutral-400 mt-1">4x 5W RGBA LED | DMX 4/10 ch | 180W</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    onAddFixture({ kind: 'wash', name: 'Martin RUSH MH 6 Wash' });
-                    onClose();
-                  }}
-                  className="flex flex-col text-left p-3 rounded-lg border border-neutral-800 bg-neutral-900/80 hover:bg-neutral-800 hover:border-amber-500/50 transition-all text-xs group min-h-[44px]"
-                >
-                  <span className="font-semibold text-neutral-100 group-hover:text-amber-400">
-                    Martin RUSH MH 6 Wash (Wash Fixture)
-                  </span>
-                  <span className="text-neutral-400 mt-1">12x 10W RGBW | DMX 14 ch | 180W</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    onAddFixture({ kind: 'moving-head', name: 'Robe BMFL Blade' });
-                    onClose();
-                  }}
-                  className="flex flex-col text-left p-3 rounded-lg border border-neutral-800 bg-neutral-900/80 hover:bg-neutral-800 hover:border-amber-500/50 transition-all text-xs group min-h-[44px]"
-                >
-                  <span className="font-semibold text-neutral-100 group-hover:text-amber-400">
-                    Robe BMFL Blade (Moving Head)
-                  </span>
-                  <span className="text-neutral-400 mt-1">1700W Short Arc | DMX 49 ch | Framing Shutters</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'atmosphere' && (
-            <div className="space-y-4">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-purple-400 mb-2">
-                Atmosphere & Special FX
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  onClick={() => {
-                    onAddFixture({ kind: 'fog', name: 'Antari Z-1500 II Fogger' });
-                    onClose();
-                  }}
-                  className="flex flex-col text-left p-3 rounded-lg border border-neutral-800 bg-neutral-900/80 hover:bg-neutral-800 hover:border-purple-500/50 transition-all text-xs group min-h-[44px]"
-                >
-                  <span className="font-semibold text-neutral-100 group-hover:text-purple-400">
-                    Antari Z-1500 II (Fog Machine)
-                  </span>
-                  <span className="text-neutral-400 mt-1">1500W Heater | Output 20,000 cu.ft/min | DMX 1 ch</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    onAddFixture({ kind: 'hazer', name: 'Reel EFX Diffusion DF-50' });
-                    onClose();
-                  }}
-                  className="flex flex-col text-left p-3 rounded-lg border border-neutral-800 bg-neutral-900/80 hover:bg-neutral-800 hover:border-purple-500/50 transition-all text-xs group min-h-[44px]"
-                >
-                  <span className="font-semibold text-neutral-100 group-hover:text-purple-400">
-                    Reel EFX Diffusion DF-50 (Hazer)
-                  </span>
-                  <span className="text-neutral-400 mt-1">Continuous Haze | Fluid 35hr/gal | 1500W</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'audio' && (
-            <div className="space-y-4">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400 mb-2">
-                Audio & Sound Systems
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {Object.values(AUDIO_CATALOG).map((spec) => (
-                  <button
-                    key={spec.id}
-                    onClick={() => {
-                      onAddFixture({ kind: 'speaker', name: `${spec.brand} ${spec.model}` });
-                      onClose();
-                    }}
-                    className="flex flex-col text-left p-3 rounded-lg border border-neutral-800 bg-neutral-900/80 hover:bg-neutral-800 hover:border-emerald-500/50 transition-all text-xs group min-h-[44px]"
-                  >
-                    <span className="font-semibold text-neutral-100 group-hover:text-emerald-400">
-                      {spec.brand} {spec.model}
-                    </span>
-                    <span className="text-neutral-400 mt-1">
-                      SPL: {spec.maxSplContinuousDb?.value ?? spec.maxSplPeakDb?.value ?? 'N/A'} dB | Power: {spec.powerW?.value ?? 500}W
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'control-power' && (
-            <div className="space-y-4">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-rose-400 mb-2">
-                Control & Power Infrastructure
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {Object.values(CONTROL_POWER_CATALOG).map((dev) => (
-                  <button
-                    key={dev.id}
-                    onClick={() => {
-                      onAddControlDevice({
-                        kind: dev.kind,
-                        name: `${dev.brand} ${dev.model}`,
-                        specId: dev.id,
-                      });
-                      onClose();
-                    }}
-                    className="flex flex-col text-left p-3 rounded-lg border border-neutral-800 bg-neutral-900/80 hover:bg-neutral-800 hover:border-rose-500/50 transition-all text-xs group min-h-[44px]"
-                  >
-                    <span className="font-semibold text-neutral-100 group-hover:text-rose-400">
-                      {dev.brand} {dev.model}
-                    </span>
-                    <span className="text-neutral-400 mt-1">
-                      {dev.kind} | DMX Out: {dev.dmxOutputPorts ?? 0} | DMX In: {dev.dmxInputPorts ?? 0}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+            );
+          })}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
